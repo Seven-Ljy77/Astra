@@ -66,9 +66,12 @@ void proc_make_first()
     proczero.ustack_npage = 1;
 
     // user.ld 指定用户程序从 0x1000 开始，这里的 0x1000 是虚拟地址
+    // 按要求，第一页留空，第二页放用户代码（下面一部分），因此用户堆的堆顶从第三页开始
     proczero.heap_top = 0x2000;
 
     // 为用户代码 elf 申请一个页，并复制用户代码到这个页
+    // 分配一页存放用户进程的代码
+    // 这里的用户进程的代码即 initcode.h 中的机器码，CPU 进入用户态时执行的内容
     void *elf_data_pg = pmem_alloc(false);
     vm_mappages(proczero.pgtbl , 0x1000 , (uint64)elf_data_pg , PGSIZE , PTE_R | PTE_X | PTE_U);
     assert(initcode_len <= PGSIZE, "initcode too large");
@@ -83,11 +86,16 @@ void proc_make_first()
     // KSTACK 为进程陷入内核后使用的内核内存中的栈，在本 lab4 中，多个进程共同使用同一个内核页表
     proczero.kstack = KSTACK(0); // 内核栈第一个页的虚拟地址
     proczero.ctx.sp = proczero.kstack + PGSIZE;
-    proczero.ctx.ra = (uint64)trap_user_return; // 返回时执行这个函数
+    proczero.ctx.ra = (uint64)trap_user_return; // switch 返回时执行这个函数
+    // ra 寄存器是 RISC-V 规定的存放 ret 地址的寄存器，这里已经替换了 ra , 因此 switch 不会回到 proc_make_first() , 而是会 ret 到 trap_user_return 函数
 
     mycpu()->proc = &proczero;
 
     // 进入 swtch 函数
     // 因为 ra 设置了 trap_user_return ，因此 swtch 结束后进入 trap_user_return 函数
     swtch(&mycpu()->ctx , &proczero.ctx);   
+
+    // switch 函数用于切换 cpu 寄存器上下文，以后当进程切换时会经常调用
+    // 作用就是将一套 cpu 寄存器上下文切换为另一套
+    // 这里 cpu 第一次启动，切换为 proczero 之前还没有别的进程，不算切换进程，但也要切换上下文
 }

@@ -11,12 +11,25 @@ trampoline:
 # 触发用户态trap后的处理过程
 .align 4
 .globl user_vector
+
+# user_vector 函数：
+# 在陷入内核时执行，即 cpu 在用户态执行进程时，trap 进入内核态时执行
+# 函数作用：
+# - 备份 CPU 执行用户态进程时的寄存器上下文，将其存入 trapframe 页
+# - 恢复之前保存的内核执行环境
+# !! 只有在用户态时的 trap 会被 user_vector 处理，在内核态的 trap 会被 kernel_trap 处理
+
+# user_vector 只写入了 trapframe 的前 288 字节，刚好对应 trapframe_t 类型：一个 trapframe_t 类型正好 288 字节
+
 user_vector:
 
 #------------------sd 过程 (begin)-----------------------
 
         # sscratch寄存器存放了p->trapframe
         csrrw a0, sscratch, a0
+
+        # 这里将 ra 寄存器存入 a0 + 40 字节的位置，刚好 trapframe_t 的第 40 个字节被定义为 ra 字段
+        # 这里写入的字节本质和 trapframe_t 中的每个字段完全对应
 
         # 保存通用寄存器到trapframe
         sd ra, 40(a0)
@@ -84,6 +97,13 @@ user_vector:
 # user_return(trapframe, pagetable)
 .globl user_return
 user_return:
+
+# user_return 函数
+# CPU 在内核态处理完 trap 后，切换回用户态时执行的切换函数
+# 函数作用：
+# - 将之前在 trapframe 中备份的用户态寄存器上下文重新写入寄存器
+# - sret 切换为 U-mode
+
 
         # 切换到用户页表
         csrw satp, a1

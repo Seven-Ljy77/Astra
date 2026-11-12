@@ -124,6 +124,11 @@ void trap_user_return()
     // 编码根页表的物理地址与分页格式
     uint64 user_satp = MAKE_SATP(proc->pgtbl);
 
-    // 执行 user_return 函数，通过虚拟地址调用
+    // ========================================
+    // 此时已经做好了 proczero 进入用户态的准备，可以进入用户态
+    // 因为 stvec 里设置了 user_vector 的地址，因此用户态时发生 trap 时自动执行 user_vector 
+    // user_vector 内备份用户态上下文，然后跳转到 trap_user_handler 在其中分类处理 trap
+
+    // 执行 user_return 函数，通过虚拟地址调用 !!!!!!
     ((void (*)(uint64, uint64))user_return_va)(TRAPFRAME, user_satp);
 }
