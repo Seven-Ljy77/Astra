@@ -6,12 +6,45 @@
 // 注意: src dst 不一定是 page-aligned
 void uvm_copyin(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len)
 {
+    assert(src + len < VA_MAX && src + len >= src && src + len >= len , "Invalid Addr");
+
+    // 之前的设定：内核页表是对等映射，因此 dst 既是虚拟地址，也是物理地址
+    uint32 moved = 0;
+    while (moved < len) {
+        uint64 cur_page = (src + moved) / PGSIZE;
+
+        // 剩余字节数 & 当页字节数取小
+        uint32 cur_move = MIN(len - moved , ((cur_page + 1) * PGSIZE - (src + moved)));
+
+        pte_t* pte = vm_getpte(pgtbl , src + moved , false);
+        assert(pte != NULL , "Cannot Find PTE");
+        assert(*pte & PTE_V && *pte & PTE_U && *pte & PTE_R , "Invalid PTE");
+        uint64 PA = PTE_TO_PA(*pte);
+
+        memmove(dst + moved , PA + src + moved - cur_page * PGSIZE , cur_move);
+        moved += cur_move;
+    }
 }
 
 // 内核态地址空间[src, src+len） 拷贝至 用户态地址空间[dst, dst+len)
 // 注意: src dst 不一定是 page-aligned
 void uvm_copyout(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len)
 {
+    assert(dst + len < VA_MAX && dst + len >= dst && dst + len >= len , "Invalid Addr");
+
+    uint32 moved = 0;
+    while (moved < len) {
+        uint64 cur_page = (dst + moved) / PGSIZE;
+        uint32 cur_move = MIN(len - moved , ((cur_page + 1) * PGSIZE - (dst + moved)));
+
+        pte_t* pte = vm_getpte(pgtbl , dst + moved , false);
+        assert(pte != NULL , "Cannot Find PTE");
+        assert(*pte & PTE_V && *pte & PTE_U && *pte & PTE_W , "Invalid PTE");
+        uint64 PA = PTE_TO_PA(*pte);
+
+        memmove(PA + dst + moved - cur_page * PGSIZE , src + moved , cur_move);
+        moved += cur_move;
+    }
 }
 
 // 用户态字符串拷贝到内核态
@@ -19,6 +52,29 @@ void uvm_copyout(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len)
 // 注意: src dst 不一定是 page-aligned
 void uvm_copyin_str(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 maxlen)
 {
+    uint32 moved = 0;
+    while (moved < maxlen) {
+        uint64 cur_page = (src + moved) / PGSIZE;
+
+        assert(src + moved < VA_MAX && src + moved >= src && src + moved >= moved , "Invalid Addr");
+
+        uint32 cur_max_move = MIN(maxlen - moved , ((cur_page + 1) * PGSIZE - (src + moved)));
+
+        pte_t* pte = vm_getpte(pgtbl , src + moved , false);
+        assert(pte != NULL , "Cannot Find PTE");
+        assert(*pte & PTE_V && *pte & PTE_U && *pte & PTE_R , "Invalid PTE");
+        uint64 PA = PTE_TO_PA(*pte);
+
+        uint64 copy_start = PA + (src + moved - cur_page * PGSIZE);
+        for (uint64 i = copy_start ; i < copy_start + cur_max_move ; i++) {
+            if (*((char *)i) == '\0') {
+                *((char *)(dst + moved)) = *((char *)i);
+                return ;
+            }
+            *((char *)(dst + moved)) = *((char *)i);
+            moved ++;
+        }
+    }
 }
 
 /*--------------------part-2: mmap_region相关--------------------*/
