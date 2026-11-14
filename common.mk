@@ -7,7 +7,9 @@ OBJCOPY = ${TOOLPREFIX}objcopy
 OBJDUMP = ${TOOLPREFIX}objdump
 
 # 编译相关配置
-CFLAGS = -Wall -Werror -O -fno-omit-frame-pointer -ggdb -gdwarf-2
+CFLAGS = -Wall
+CFLAGS += -Werror 
+CFLAGS += -O -fno-omit-frame-pointer -ggdb -gdwarf-2
 CFLAGS += -std=gnu17
 CFLAGS += -MD
 CFLAGS += -mcmodel=medany

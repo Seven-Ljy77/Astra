@@ -75,6 +75,11 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 # 不引入它们的话, 修改头文件(例如timer/type.h中的INTERVAL)不会触发重新编译
 -include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d)
 
+.PHONY: cr
+cr:
+	$(MAKE) clean
+	$(MAKE) run
+
 # 生成GDB初始化文件
 .gdbinit: .gdbinit.tmpl-riscv
 	sed "s/:1234/:$(GDBPORT)/" < $^ > $@
