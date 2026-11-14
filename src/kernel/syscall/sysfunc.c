@@ -123,7 +123,23 @@ uint64 sys_brk()
 */
 uint64 sys_mmap()
 {
-    return 0;
+    uint64 start ;
+    uint32 len ;
+
+    arg_uint64(0 , &start);
+    arg_uint32(1 , &len);
+
+    if (start % PGSIZE !=0 || len % PGSIZE != 0 || len == 0)
+        return -1;
+
+    if (start != 0) {
+        if (start < MMAP_BEGIN || start >= MMAP_END)
+            return (uint64)-1;
+        if (len > MMAP_END - start)
+            return (uint64)-1;
+    }
+
+    return uvm_mmap(start , len / PGSIZE , PTE_R | PTE_W | PTE_U);
 }
 
 /*
@@ -134,5 +150,21 @@ uint64 sys_mmap()
 */
 uint64 sys_munmap()
 {
-    return 0;
+    uint64 start ;
+    uint32 len ;
+
+    arg_uint64(0 , &start);
+    arg_uint32(1 , &len);
+
+    if (start % PGSIZE !=0 || len % PGSIZE != 0 || len == 0)
+        return -1;
+
+    if (start != 0) {
+        if (start < MMAP_BEGIN || start >= MMAP_END)
+            return (uint64)-1;
+        if (len > MMAP_END - start)
+            return (uint64)-1;
+    }
+
+    return uvm_munmap(start , len / PGSIZE);
 }

@@ -122,20 +122,169 @@ static void mmap_merge(mmap_region_t *mmap_1, mmap_region_t *mmap_2, bool keep_m
 // 成功返回begin, 失败返回0
 static uint64 uvm_mmap_find(mmap_region_t *head_mmap, uint64 len, mmap_region_t **p_last_mmap, mmap_region_t **p_tmp_mmap)
 {
+    if (head_mmap == NULL) {
+        if (len > MMAP_END - MMAP_BEGIN)
+            return 0;
+        *p_last_mmap = NULL;
+        *p_tmp_mmap = NULL;
+        return MMAP_BEGIN;
+    }
+
+    if (head_mmap->begin - MMAP_BEGIN >= len) {
+        *p_last_mmap = NULL;
+        *p_tmp_mmap = head_mmap;
+        return MMAP_BEGIN;
+    }
+
+    mmap_region_t *cur = head_mmap;
+    while( cur->next != NULL && cur->next->begin - (cur->begin + cur->npages * PGSIZE) < len )
+        cur = cur->next;
+
+    if (cur->next == NULL) {
+        if (MMAP_END - (cur->begin + cur->npages * PGSIZE) >= len) {
+            *p_last_mmap = cur;
+            *p_tmp_mmap = NULL;
+            return (cur->begin + cur->npages * PGSIZE);
+        }
+        return 0;
+    }
+
+    *p_last_mmap = cur;
+    *p_tmp_mmap = cur->next;
+    return (cur->begin + cur->npages * PGSIZE);
 }
 
 // 在用户页表和进程mmap链里新增mmap区域 [begin, begin + npages * PGSIZE)
 // 调用者保证begin是page-aligned的, 页面权限为perm
 // 注意: 如果start==0, 意味着需要内核自主找一块足够大的空间
-// 失败则panic卡死
-void uvm_mmap(uint64 begin, uint32 npages, int perm)
+// 失败则返回 -1
+uint64 uvm_mmap(uint64 begin, uint32 npages, int perm)
 {
+    proc_t *proc = myproc();
+    mmap_region_t *mmap_region = mmap_region_alloc();
+    mmap_region_t *prev = NULL;
+    mmap_region_t *next = NULL;
+
+    if (begin != 0) { // 固定地址
+        if (proc->mmap == NULL) { // 初始 mmap 链表为空
+            mmap_region->begin = begin;
+            mmap_region->npages = npages;
+
+            mmap_region->next = NULL;
+            proc->mmap = mmap_region;
+        } else { // 初始 mmap 链表不为空
+            mmap_region->begin = begin;
+            mmap_region->npages = npages;
+
+            if (mmap_region->begin <= proc->mmap->begin) { // 头插
+                if (mmap_region->begin + mmap_region->npages * PGSIZE > proc->mmap->begin){
+                    mmap_region_free(mmap_region);
+                    return -1;
+                }
+
+                mmap_region->next = proc->mmap;
+                proc->mmap = mmap_region;
+
+                if (mmap_region->begin + mmap_region->npages * PGSIZE == mmap_region->next->begin) {
+                    mmap_region_t *right = mmap_region->next;
+                    mmap_region->next = mmap_region->next->next;
+                    mmap_merge(mmap_region , right , true);
+                }
+            } else { // 非头插
+                mmap_region_t *cur = proc->mmap;
+                while (cur->next != NULL && cur->next->begin < begin)
+                    cur = cur->next;
+                
+                if (cur->begin + cur->npages * PGSIZE > begin){
+                    mmap_region_free(mmap_region);
+                    return -1;
+                }
+
+                if (cur->next == NULL) {
+                    if (mmap_region->begin + mmap_region->npages * PGSIZE > MMAP_END){
+                        mmap_region_free(mmap_region);
+                        return -1;
+                    }
+                }
+                else {
+                    if (mmap_region->begin + mmap_region->npages * PGSIZE > cur->next->begin){
+                        mmap_region_free(mmap_region);
+                        return -1;
+                    }
+                }
+
+                mmap_region->next = cur->next;
+                cur->next = mmap_region;
+
+                if (cur->begin + cur->npages * PGSIZE == mmap_region->begin) {
+                    cur->next = mmap_region->next;
+                    mmap_merge(cur , mmap_region , true);
+                    mmap_region = cur;
+                }
+
+                if (mmap_region->next != NULL && mmap_region->begin + mmap_region->npages * PGSIZE == mmap_region->next->begin) {
+                    mmap_region_t *right = mmap_region->next;
+                    mmap_region->next = mmap_region->next->next;
+                    mmap_merge(mmap_region , right , true);
+                }
+            }
+        }
+    } else {
+        begin = uvm_mmap_find(proc->mmap , PGSIZE * npages , &prev , &next);
+        if (begin == 0){
+            mmap_region_free(mmap_region);
+            return -1;
+        }
+        if (proc->mmap == NULL) {
+            mmap_region->begin = begin;
+            mmap_region->npages = npages;
+
+            mmap_region->next = NULL;
+            proc->mmap = mmap_region;
+        } else {
+            mmap_region->begin = begin;
+            mmap_region->npages = npages;
+
+            if (prev == NULL) {
+                mmap_region->next = proc->mmap;
+                proc->mmap = mmap_region;
+                
+                if (mmap_region->begin + mmap_region->npages * PGSIZE == mmap_region->next->begin) {
+                    mmap_region_t *right = mmap_region->next;
+                    mmap_region->next = mmap_region->next->next;
+                    mmap_merge(mmap_region , right , true);
+                }
+            } else {
+                prev->next = mmap_region;
+                mmap_region->next = next;
+                
+                if (prev->begin + prev->npages * PGSIZE == mmap_region->begin) {
+                    prev->next = mmap_region->next;
+                    mmap_merge(prev , mmap_region , true);
+                    mmap_region = prev;
+                }
+                if (next != NULL && mmap_region->begin + mmap_region->npages * PGSIZE == mmap_region->next->begin) {
+                    mmap_region_t *right = mmap_region->next;
+                    mmap_region->next = mmap_region->next->next;
+                    mmap_merge(mmap_region , right , true);
+                }
+            }
+        }
+    }
+
+    for(int i=0 ; i<npages ; i++) {
+        void *pa = pmem_alloc(false);
+        vm_mappages(proc->pgtbl , begin + i * PGSIZE , (uint64)pa , PGSIZE , perm);
+    }
+
+    return begin;
 }
 
 // 在用户页表和进程mmap链里释放mmap区域 [begin, begin + npages * PGSIZE)
 // 失败则panic卡死
-void uvm_munmap(uint64 begin, uint32 npages)
+uint64 uvm_munmap(uint64 begin, uint32 npages)
 {
+    
 }
 
 /*------------------part-3: 用户空间heap和stack管理相关------------------*/
