@@ -1,4 +1,4 @@
-.DEFAULT_GOAL := build
+.DEFAULT_GOAL := cr
 PLATFORM ?= qemu
 ifneq ($(PLATFORM),qemu)
 ifneq ($(PLATFORM),vf2)
