@@ -143,11 +143,39 @@ void uvm_munmap(uint64 begin, uint32 npages)
 // 用户堆空间增加, 返回新的堆顶地址 (注意栈顶最大值限制)
 uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len)
 {
+    if (cur_heap_top + len > MMAP_BEGIN)
+        return -1;
+    
+    uint64 start_va = cur_heap_top % PGSIZE == 0 ? cur_heap_top : cur_heap_top / PGSIZE * PGSIZE; // 向下对齐
+    uint64 end_va = (cur_heap_top + len) % PGSIZE == 0 ? (cur_heap_top + len) : ((cur_heap_top + len) / PGSIZE + 1) * PGSIZE; // 向上对齐
+
+    for (uint64 pte = start_va ; pte < end_va ; pte += PGSIZE) {
+        pte_t *tmp = vm_getpte(pgtbl , (uint64)pte , false);
+        bool mapped = tmp != NULL && (*tmp & PTE_V) != 0;
+
+        if (!mapped) {
+            void *pa = pmem_alloc(false);
+            vm_mappages(pgtbl , pte , (uint64)pa , PGSIZE , PTE_R | PTE_W | PTE_U);
+        }
+    }
+
+    return cur_heap_top + len;
 }
 
 // 用户堆空间减少, 返回新的堆顶地址
 uint64 uvm_heap_ungrow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len)
 {
+    if (cur_heap_top - len < 0x2000)
+        return -1;
+
+    uint64 unnecessary_va = (cur_heap_top - len) % PGSIZE == 0 ? cur_heap_top - len : ((cur_heap_top - len) / PGSIZE + 1) * PGSIZE;
+
+    if (unnecessary_va >= cur_heap_top) // 页内收缩
+        return cur_heap_top - len;
+
+    vm_unmappages(pgtbl , unnecessary_va , cur_heap_top - unnecessary_va , true);
+        
+    return cur_heap_top - len;
 }
 
 // 处理函数栈增长导致的page fault事件

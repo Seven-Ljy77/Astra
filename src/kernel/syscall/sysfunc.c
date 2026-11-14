@@ -72,7 +72,32 @@ uint64 sys_copyinstr()
 */
 uint64 sys_brk()
 {
-    return -1;
+    proc_t *proc = myproc();
+    uint64 new_heap_top ;
+    arg_uint64(0 , &new_heap_top);
+
+    if (new_heap_top == 0 || new_heap_top == proc->heap_top)
+        return proc->heap_top;
+
+    if (new_heap_top > MMAP_BEGIN || new_heap_top < 0x2000)
+        return -1;
+    
+    uint64 heap_top_delta_uint64 = new_heap_top > proc->heap_top ? new_heap_top - proc->heap_top : proc->heap_top - new_heap_top;
+    if (heap_top_delta_uint64 > 0xffffffffULL)
+        return -1;
+    
+    uint32 heap_top_delta_uint32 = (uint32)(heap_top_delta_uint64);
+
+    if (new_heap_top > proc->heap_top)
+        new_heap_top = uvm_heap_grow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32);
+    else
+        new_heap_top = uvm_heap_ungrow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32);
+
+    if (new_heap_top == -1)
+        return -1;
+
+    proc->heap_top = new_heap_top;
+    return new_heap_top;
 }
 
 /*
