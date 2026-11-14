@@ -21,7 +21,7 @@ void uvm_copyin(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len)
         assert(*pte & PTE_V && *pte & PTE_U && *pte & PTE_R , "Invalid PTE");
         uint64 PA = PTE_TO_PA(*pte);
 
-        memmove(dst + moved , PA + src + moved - cur_page * PGSIZE , cur_move);
+        memmove((void *)(dst + moved) , (const void *)(PA + src + moved - cur_page * PGSIZE) , cur_move);
         moved += cur_move;
     }
 }
@@ -42,7 +42,7 @@ void uvm_copyout(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len)
         assert(*pte & PTE_V && *pte & PTE_U && *pte & PTE_W , "Invalid PTE");
         uint64 PA = PTE_TO_PA(*pte);
 
-        memmove(PA + dst + moved - cur_page * PGSIZE , src + moved , cur_move);
+        memmove((void *)(PA + dst + moved - cur_page * PGSIZE) , (const void *)(src + moved) , cur_move);
         moved += cur_move;
     }
 }
