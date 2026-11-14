@@ -8,6 +8,20 @@
 */
 uint64 sys_copyin()
 {
+    // ??? 只能复制 int ?
+    uint64 addr;
+    uint32 len;
+
+    arg_uint64(0 , &addr);
+    arg_uint32(1 , &len);
+
+    proc_t *proc = myproc();
+    int buf[len];
+    uvm_copyin(proc->pgtbl , (uint64)buf , addr , len * sizeof(int));
+
+    for (int i=0 ; i<len ; i++)
+        printf("%d " , buf[i]);
+    
     return 0;
 }
 
@@ -18,7 +32,14 @@ uint64 sys_copyin()
 */
 uint64 sys_copyout()
 {
-    return 0;
+    uint64 addr;
+    arg_uint64(0 , &addr);
+
+    proc_t *proc = myproc();
+    int buf[5] = {1, 2, 3, 4, 5};
+    uvm_copyout(proc->pgtbl , addr , (uint64)buf , sizeof(buf));
+
+    return sizeof(buf) / sizeof(buf[0]);
 }
 
 /*
@@ -28,6 +49,19 @@ uint64 sys_copyout()
 */
 uint64 sys_copyinstr()
 {
+    char buf[128];
+    arg_str(0, buf, sizeof(buf));
+
+    bool valid = false;
+    for (int i=0 ; i<128 ; i++)
+        if (buf[i] == '\0') {
+            valid = true;
+            break;
+        }
+    if (!valid)
+        return 1;
+
+    printf("%s" , buf);
     return 0;
 }
 

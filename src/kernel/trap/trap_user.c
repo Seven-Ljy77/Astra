@@ -56,8 +56,20 @@ void trap_user_handler()
         switch (trap_id) // 异常产生原因分类
         {
             // TODO(Lab5): 增加 load/store page fault 处理。
+            case 13 :
+            case 15 : {
+                uint64 new_ustack_npage = uvm_ustack_grow(proc->pgtbl , proc->ustack_npage , stval);
+                if (new_ustack_npage != (uint64)(-1)) {
+                    proc->ustack_npage = new_ustack_npage;
+                    break;
+                } else
+                    goto user_fault;
+            }
+
             case 8: {
                 // TODO(Lab5): 接入 syscall()；下方仅保留 Lab4 实现作为学习记录。
+                syscall();
+
 #if 0
                 uint64 a7 = proc->tf->a7;
                 switch (a7)
@@ -72,13 +84,12 @@ void trap_user_handler()
                         break;
                 }
 #endif
-                // 通用系统调用尚未实现，暂返回失败。
-                proc->tf->a0 = (uint64)-1;
                 proc->tf->user_to_kern_epc += 4;
                 break;
             }
 
             default: // 例外处理
+            user_fault:
                 printf("\nunexpected exception: %s\n", trap_id < 16 ? exception_info[trap_id] : "unknown exception");
                 printf("trap_id = %x, sepc = %x, stval = %x\n", trap_id, sepc, stval);
                 printf("process %d stopped; kernel remains active\n", proc->pid);
