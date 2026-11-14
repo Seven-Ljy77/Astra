@@ -20,7 +20,7 @@ uint64 sys_copyin()
     uvm_copyin(proc->pgtbl , (uint64)buf , addr , len * sizeof(int));
 
     for (int i=0 ; i<len ; i++)
-        printf("%d " , buf[i]);
+        printf("get a number from user: %d\n" , buf[i]);
     
     return 0;
 }
@@ -61,7 +61,7 @@ uint64 sys_copyinstr()
     if (!valid)
         return 1;
 
-    printf("%s" , buf);
+    printf("get string from user: %s\n" , buf);
     return 0;
 }
 
