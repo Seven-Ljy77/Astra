@@ -58,8 +58,11 @@ void trap_user_handler()
             // TODO(Lab5): 增加 load/store page fault 处理。
             case 13 :
             case 15 : {
+                printf("page fault occurred ! trap id = %d\n" , trap_id);
+
                 uint64 new_ustack_npage = uvm_ustack_grow(proc->pgtbl , proc->ustack_npage , stval);
                 if (new_ustack_npage != (uint64)(-1)) {
+                    printf("unstack_page : %d -> %d" , proc->ustack_npage , new_ustack_npage);
                     proc->ustack_npage = new_ustack_npage;
                     break;
                 } else
