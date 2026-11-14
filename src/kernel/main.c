@@ -18,6 +18,7 @@ void main(void)
         printf("cpu %d is booting with OpenSBI!\n", (int)hartid);
         pmem_init();
         kvm_init();
+        mmap_init();
 
         // trap中各个CPU共享的初始化: PLIC和系统时钟
         // 必须放在其他hart启动之前, 否则它们可能在初始化完成前就走进中断
@@ -48,23 +49,15 @@ void main(void)
     }
 
     // 以下初始化是每个CPU各自独有的
-
-    // 切换到内核页表 (必须等启动核把内核页表建好)
     kvm_inithart();
-
-    // PLIC开关, 中断入口stvec, 中断使能位
     trap_kernel_inithart();
-    if (hartid == boot_hartid)
-        uart_enable_rx_interrupt();
-
-    // 设置本CPU的第一次时钟事件, 并打开S-mode时钟中断
     timer_init();
 
-    // 保留 Lab4 首进程入口，由实际启动核执行。
-    if (hartid == boot_hartid)
+    if (hartid == boot_hartid) {
+        uart_enable_rx_interrupt();
         proc_make_first();
+    }
 
-    // TODO(Lab5): 使用 mmap 前完成节点池初始化。
     while (1)
         asm volatile("wfi");
 }
