@@ -182,6 +182,17 @@ uint64 uvm_heap_ungrow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len)
 // 成功返回new_ustack_npage，失败返回-1
 uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr)
 {
+    if (fault_addr < MMAP_END || fault_addr >= TRAPFRAME - PGSIZE * old_ustack_npage)
+        return -1;
+
+    uint64 new_ustack_npage = old_ustack_npage;
+    while (TRAPFRAME - PGSIZE * new_ustack_npage > fault_addr) {
+        void *new_page = pmem_alloc(false);
+        vm_mappages(pgtbl , TRAPFRAME - PGSIZE * new_ustack_npage - PGSIZE , (uint64)new_page , PGSIZE , PTE_R | PTE_W | PTE_U);
+        new_ustack_npage ++;
+    }
+
+    return new_ustack_npage;
 }
 
 /*----------------------part-4: 用户页表管理相关----------------------*/
