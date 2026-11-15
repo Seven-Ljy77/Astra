@@ -456,12 +456,23 @@ uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr
 // ps: 顶级页表level = 3
 static void destroy_pgtbl(pgtbl_t pgtbl, uint32 level)
 {
+    for (int i = 0; i < 512; i++) {
+        pte_t pte = pgtbl[i];
+        if ((pte & PTE_V) == 0) // 无效项
+            continue;
+        
+        if (level != 1)
+            destroy_pgtbl((pgtbl_t)PTE_TO_PA(pte) , level - 1);
+        else 
+            pmem_free(PTE_TO_PA(pte) , false);
+    }
+    pmem_free((uint64)pgtbl , true);
 }
 
 // 页表销毁
 void uvm_destroy_pgtbl(pgtbl_t pgtbl)
 {
-    vm_unmappages(pgtbl, TRAPFRAME, PGSIZE, true);   // 可以释放，因为trapframe是每个进程独有的
+    vm_unmappages(pgtbl, TRAPFRAME, PGSIZE, false);   // 可以释放，因为trapframe是每个进程独有的
     vm_unmappages(pgtbl, TRAMPOLINE, PGSIZE, false); // 不能释放，因为所有进程共用区域
     destroy_pgtbl(pgtbl, 3);
 }
@@ -493,4 +504,5 @@ static void copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
 // 拷贝的页表管理的物理页是原来页表的复制品
 void uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap)
 {
+
 }
