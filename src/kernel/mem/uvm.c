@@ -504,5 +504,12 @@ static void copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
 // 拷贝的页表管理的物理页是原来页表的复制品
 void uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap)
 {
-
+    copy_range(old , new , USER_BASE , heap_top % PGSIZE == 0 ? heap_top : (heap_top / PGSIZE + 1) * PGSIZE);
+    copy_range(old , new , TRAPFRAME - ustack_npage * PGSIZE , TRAPFRAME);
+    
+    mmap_region_t *ptr = mmap;
+    while (ptr != NULL){
+        copy_range(old , new , ptr->begin , ptr->begin + ptr->npages * PGSIZE);
+        ptr = ptr->next;
+    }
 }
