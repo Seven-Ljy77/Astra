@@ -4,106 +4,112 @@ owns:
   - src/kernel/mem/mmap.c
 state:
   用户页表: 独占用户数据页及页表页；trampoline物理页和trapframe物理页由其他所有者持有。
-  用户地址布局: 低地址第一页无映射；代码位于USER_BASE；堆为[USER_HEAP_BASE, heap_top)，mmap为[MMAP_BEGIN, MMAP_END)，栈为[USER_STACK_TOP - ustack_npage * PAGE_SIZE, USER_STACK_TOP)。
-  mmap节点池: MMAP_REGION_COUNT个可复用节点；节点唯一属于空闲池、某进程链或尚未发布的操作。
+  用户地址布局: 低地址第一页无映射；代码位于USER_BASE；堆为[0x2000, heap_top)，mmap为[MMAP_BEGIN, MMAP_END)，栈为[TRAPFRAME - ustack_npage * PGSIZE, TRAPFRAME)。
+  mmap节点池: N_MMAP个可复用节点；节点唯一属于空闲池、某进程链或尚未发布的操作。
 rules:
-  - 地址和长度运算先检查上界及溢出，再进行加法、乘法或页对齐；用户请求非法和资源耗尽返回失败，所有权、页表结构等内核不变量损坏才panic。
+  - 本模块函数条目描述当前源码。课程对可恢复分配和失败回滚的验收要求另见 patches/lab5.yaml。
   - 用户页必须为有效叶项并带PTE_U；读取需要PTE_R，写入需要PTE_W；禁止通过copy访问trampoline或trapframe。
-  - heap、stack、mmap及页表复制只有完整成功后才发布新状态；失败保留操作前已发布映射和元数据并释放本次临时资源，临时资源如何组织由实现决定。
-  - 用户复制逐页验证后复制该页片段；后续页面失败可留下已复制前缀，不承诺回滚目标内容。
-  - 每个mmap链只含非空页对齐区间，按begin递增且互不重叠；权限相同的相邻区间合并；链描述的映射必须与页表一致。
+  - 页分配及节点池耗尽会 panic。堆栈边界和 mmap 区间的可检查错误按各函数的返回值约定处理。
+  - 用户复制逐页验证后复制该页片段；后续页面检查失败时可能已写入前缀。
+  - 每个mmap链只含非空页对齐区间，按begin递增且互不重叠；相邻区间合并，当前系统调用使用固定的用户读写权限；链描述的映射必须与页表一致。
   - mmap及堆栈事务由调用者在当前进程独占地址空间修改上下文中执行；节点池分配回收受自身锁保护。
   - 用户页表销毁不释放trampoline和trapframe物理页；进程另行回收trapframe、内核栈及mmap节点，任何资源只回收一次。
 functions:
-  'int uvm_copyin(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len);':
+  'void uvm_copyin(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len);':
     pre:
-      - 
+      - "pgtbl 为有效用户页表，dst 为可写的 len 字节内核缓冲区。"
     effects:
-      - 
+      - "逐页检查源映射的 V/U/R 位，再复制到内核缓冲区。"
     post:
-      - 
-  'int uvm_copyout(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len);':
+      - "成功写入 len 字节。用户地址或映射检查失败时断言，可能已写入前缀。"
+  'void uvm_copyout(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len);':
     pre:
-      - 
+      - "pgtbl 为有效用户页表，src 为可读的 len 字节内核缓冲区。"
     effects:
-      - 
+      - "逐页检查目标映射的 V/U/W 位，再从内核缓冲区写入。"
     post:
-      - 
-  'int uvm_copyin_str(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 maxlen);':
+      - "成功写入 len 字节。用户地址或映射检查失败时断言，可能已写入前缀。"
+  'void uvm_copyin_str(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 maxlen);':
     pre:
-      - 
+      - "dst 为可写的 maxlen 字节内核缓冲区，pgtbl 为有效用户页表。"
     effects:
-      - 
+      - "经 V/U/R 检查逐页复制字符串，遇到 NUL 时连同 NUL 一起复制。"
     post:
-      - 
+      - "最多复制 maxlen 字节，达到上限时不额外补 NUL。地址或映射检查失败时断言。"
   'uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len);':
     pre:
-      - 
+      - "pgtbl 与当前堆顶一致，调用者独占修改地址空间。"
     effects:
-      - 
+      - "从用户池申请并映射新覆盖的堆页。"
     post:
-      - 
+      - "返回 cur_heap_top + len，边界检查失败返回 (uint64)-1。"
   'uint64 uvm_heap_ungrow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len);':
     pre:
-      - 
+      - "pgtbl 与当前堆顶一致，调用者独占修改地址空间。"
     effects:
-      - 
+      - "解除并回收收缩后不再覆盖的整页。"
     post:
-      - 
-  'int64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr);':
+      - "返回 cur_heap_top - len，低于初始堆边界时返回 (uint64)-1。"
+  'uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr);':
     pre:
-      - 
+      - "pgtbl 与现有连续用户栈一致，fault_addr 为缺页 VA。"
     effects:
-      - 
+      - "向低地址逐页分配和映射，直到覆盖目标页。"
     post:
-      - 
+      - "返回扩展后的总页数，地址检查失败返回 (uint64)-1。"
   'void uvm_destroy_pgtbl(pgtbl_t pgtbl);':
     pre:
-      - 
+      - "pgtbl 已完成特殊页映射，且没有 hart 继续使用该页表。"
     effects:
-      - 
+      - "撤销 TRAPFRAME 和 TRAMPOLINE 映射，递归回收普通用户页及各级页表页。"
     post:
-      - 
-  'int uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap);':
+      - "根页表失效。共享 trampoline 保留，trapframe 物理页由调用方归还内核池。"
+  'void uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap);':
     pre:
-      - 
+      - "old 的映射与传入元数据一致，new 为独立页表且目标普通用户范围尚未映射。"
     effects:
-      - 
+      - "分段复制代码和堆、用户栈及每段 mmap，为各页分配独立物理页并映射到原 VA。"
     post:
-      - 
+      - "目标普通页与源页内容和访问权限一致。特殊映射与 mmap 描述符由调用方管理。"
   'void mmap_init(void);':
     pre:
-      - 
+      - "启动时调用一次，节点池尚未供其他 hart 使用。"
     effects:
-      - 
+      - "初始化锁，将 N_MMAP 个静态节点串入空闲链。"
     post:
-      - 
+      - "全部节点都可从空闲链分配。"
   'mmap_region_t *mmap_region_alloc(void);':
+    pre:
+      - "节点池已初始化。"
     effects:
-      - 
+      - "持锁摘下一个空闲节点。"
     post:
-      - 
+      - "返回其 mmap 字段地址，描述符由调用者填写。池为空时 panic。"
   'void mmap_region_free(mmap_region_t *mmap);':
     pre:
-      - 
+      - "mmap 是本池分配且已从进程链摘除的描述符，尚未归还。"
     effects:
-      - 
+      - "持锁将描述符所在节点插回空闲链。"
     post:
-      - 
-  'uint64 uvm_mmap_find(mmap_region_t *head_mmap, uint64 len, mmap_region_t **p_last_mmap, mmap_region_t **p_tmp_mmap);':
+      - "节点可再次分配，对应用户页的映射及回收由调用方处理。"
+  'static uint64 uvm_mmap_find(mmap_region_t *head_mmap, uint64 len, mmap_region_t **p_last_mmap, mmap_region_t **p_tmp_mmap);':
     pre:
-      - 
+      - "链表有序且不重叠，len 为页对齐的正长度，两个输出指针可写。"
     effects:
-      - 
+      - "查找 mmap 窗口内第一个足够大的空档，成功时填写插入位置的前驱和后继。"
     post:
-      - 
+      - "找到时返回起始 VA，无合适区间时返回 0。"
   'uint64 uvm_mmap(uint64 begin, uint32 npages, int perm);':
+    pre:
+      - "当前进程有效，npages 非零。固定 begin 由调用者校验对齐与窗口边界。"
     effects:
-      - 
+      - "自动选址或检查固定区间，插入有序链并合并相邻描述符，为新增 VA 映射用户物理页。"
     post:
-      - 
-  'int uvm_munmap(uint64 begin, uint32 npages);':
+      - "成功返回映射起始 VA，重叠或无合适空档返回 (uint64)-1。"
+  'uint64 uvm_munmap(uint64 begin, uint32 npages);':
+    pre:
+      - "当前进程有效且由调用者独占修改地址空间。"
     effects:
-      - 
+      - "检查对齐、窗口与完整覆盖，再裁剪、删除或拆分描述符并撤销映射、回收物理页。"
     post:
-      - 
+      - "成功返回 0，非法区间或覆盖有空洞返回 (uint64)-1。"

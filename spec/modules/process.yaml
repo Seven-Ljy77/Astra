@@ -31,7 +31,7 @@ functions:
     post:
     - 返回当前 hart 的进程指针，允许 NULL；cpu.proc 只在首进程构造完成后写入，读取无需关中断。
 
-  # 保留 Lab4 契约；Lab5 mmap 初始化和失败回滚要求见 patches/lab5.yaml，尚待学生完成。
+  # 首进程 proczero 为静态对象，初次创建时 mmap 链为空。Lab5 的资源失败验收约定见 patches/lab5.yaml。
   pgtbl_t proc_pgtbl_init(uint64 trapframe):
     pre:
     - 当前处于 S-mode，物理内存分配器已初始化。

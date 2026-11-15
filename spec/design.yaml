@@ -22,12 +22,13 @@ machine:
       hart_slots: 2
       timebase_hz: 10000000
     vf2:
-      ram_base: TODO
-      kernel_base: TODO
-      managed_end: TODO
-      active_harts: TODO
-      hart_slots: TODO
-      timebase_hz: TODO
+      # 板卡配置取自实际 DTB、固件交接和链接布局。null 表示此工作区无对应的实板配置。
+      ram_base: null
+      kernel_base: null
+      managed_end: null
+      active_harts: null
+      hart_slots: null
+      timebase_hz: null
 rules:
   - 本规范定义阶段需求，源码与旧文本的差异按本规范修正。
   - 沿用Lab4内核内存、锁、trap及上下文切换；Lab5首用户进程由boot_hartid直接swtch，辅助hart留在内核。
