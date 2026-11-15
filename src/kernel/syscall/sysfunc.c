@@ -138,8 +138,14 @@ uint64 sys_mmap()
         if (len > MMAP_END - start)
             return (uint64)-1;
     }
+    uint64 result = uvm_mmap(start , len / PGSIZE , PTE_R | PTE_W | PTE_U);
 
-    return uvm_mmap(start , len / PGSIZE , PTE_R | PTE_W | PTE_U);
+    proc_t *proc = myproc();
+    uvm_show_mmaplist(proc->mmap);
+    vm_print(proc->pgtbl);
+    printf("\n");
+    
+    return result;
 }
 
 /*
@@ -165,6 +171,12 @@ uint64 sys_munmap()
         if (len > MMAP_END - start)
             return (uint64)-1;
     }
+    uint64 result = uvm_munmap(start , len / PGSIZE);
 
-    return uvm_munmap(start , len / PGSIZE);
+    proc_t *proc = myproc();
+    uvm_show_mmaplist(proc->mmap);
+    vm_print(proc->pgtbl);
+    printf("\n");
+
+    return result;
 }

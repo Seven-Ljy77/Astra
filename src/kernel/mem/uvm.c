@@ -281,10 +281,116 @@ uint64 uvm_mmap(uint64 begin, uint32 npages, int perm)
 }
 
 // 在用户页表和进程mmap链里释放mmap区域 [begin, begin + npages * PGSIZE)
-// 失败则panic卡死
+// 失败则返回 -1
 uint64 uvm_munmap(uint64 begin, uint32 npages)
 {
-    
+    if (npages == 0 || begin % PGSIZE != 0)
+        return (uint64)-1;
+    if (begin < MMAP_BEGIN || begin >= MMAP_END)
+        return (uint64)-1;
+    uint64 len = (uint64)npages * PGSIZE;
+    if (len > MMAP_END - begin)
+        return (uint64)-1;
+
+    proc_t *proc = myproc();
+
+    // -------------------------------------------------------------------------------
+    // 检测是否有空洞或链表覆盖不完全
+    uint64 end = begin + len;
+    uint64 covered = begin;
+    mmap_region_t *region = proc->mmap;
+
+    while (covered < end && region != NULL) {
+        uint64 region_end = region->begin + (uint64)region->npages * PGSIZE;
+
+        if (region_end > covered) {
+            if (region->begin > covered)
+                return (uint64)-1;  // 中间有空洞
+
+            covered = region_end;
+        }
+
+        region = region->next;
+    }
+
+    if (covered < end)
+        return (uint64)-1;  // 链表走完，仍有部分没覆盖
+    // -------------------------------------------------------------------------------
+
+    mmap_region_t *ancestor = NULL; // 记录上一个节点
+    mmap_region_t *ptr = proc->mmap;
+
+    while (ptr != NULL && npages != 0) {
+        if (ptr->begin == begin && ptr->npages == npages) { // 整段重合
+            if (ancestor == NULL)
+                proc->mmap = ptr->next;
+            else
+                ancestor->next = ptr->next;
+            vm_unmappages(proc->pgtbl , ptr->begin , ptr->npages * PGSIZE , true);
+            mmap_region_free(ptr);
+
+            begin = begin + npages * PGSIZE;
+            npages -= npages;
+            if (ancestor == NULL)
+                ptr = proc->mmap;
+            else
+                ptr = ancestor->next;
+        } else if (ptr->begin == begin && ptr->npages > npages) { // 左对齐，整段包裹
+            vm_unmappages(proc->pgtbl , ptr->begin , npages * PGSIZE , true);
+            ptr->begin += npages * PGSIZE;
+            ptr->npages -= npages;
+            begin += npages * PGSIZE;
+            npages -= npages;
+            ancestor = ptr;
+            ptr = ptr->next;
+        } else if (ptr->begin == begin && ptr->npages < npages) { // 左对齐，未包裹
+            if (ancestor == NULL)
+                proc->mmap = ptr->next;
+            else
+                ancestor->next = ptr->next;
+            vm_unmappages(proc->pgtbl , ptr->begin , ptr->npages * PGSIZE , true);
+            begin = begin + ptr->npages * PGSIZE;
+            npages -= ptr->npages;
+            mmap_region_free(ptr);
+
+            if (ancestor == NULL)
+                ptr = proc->mmap;
+            else
+                ptr = ancestor->next;
+        } else if (ptr->begin < begin && ptr->begin + ptr->npages * PGSIZE <= begin + npages * PGSIZE) {
+            if (begin >= ptr->begin + ptr->npages * PGSIZE) { // 没有交集
+                ancestor = ptr;
+                ptr = ptr->next;
+                continue;
+            }
+
+            vm_unmappages(proc->pgtbl , begin , ptr->begin + ptr->npages * PGSIZE - begin, true); // 只释放 ptr 的后半段
+            uint32 page_removed = (ptr->begin + ptr->npages * PGSIZE - begin) / PGSIZE;
+            ptr->npages -= page_removed;
+            npages -= page_removed;
+            begin += page_removed * PGSIZE;
+            ancestor = ptr;
+            ptr = ptr->next;
+        } else if (ptr->begin < begin && ptr->begin + ptr->npages * PGSIZE > begin + npages * PGSIZE) {
+            mmap_region_t *new_ptr = mmap_region_alloc();
+            uint64 remove_start = begin;
+            uint64 remove_end = begin + npages * PGSIZE;
+            new_ptr->begin = remove_end;
+            new_ptr->npages = (ptr->begin + ptr->npages * PGSIZE - remove_end) / PGSIZE;
+            ptr->npages = (remove_start - ptr->begin) / PGSIZE;
+            vm_unmappages(proc->pgtbl , remove_start , remove_end - remove_start , true);
+            new_ptr->next = ptr->next;
+            ptr->next = new_ptr;
+            ptr = new_ptr;
+            begin += npages * PGSIZE;
+            npages -= npages;
+        } else // 只剩下 ptr->begin > begin 的情况，如果出现这种情况会出现空洞
+            return (uint64)-1;
+    }
+    if (npages == 0)
+        return 0;
+    else
+        return -1;
 }
 
 /*------------------part-3: 用户空间heap和stack管理相关------------------*/
