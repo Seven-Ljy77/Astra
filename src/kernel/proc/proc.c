@@ -14,7 +14,11 @@ extern void swtch(context_t *old, context_t *new);
 // in trap/trap_user.c
 extern void trap_user_return();
 
-// 第一个用户进程
+// Lab6: 进程槽位数组，初始化与分配逻辑由 proc_init/proc_alloc 完成。
+static proc_t proc_list[N_PROC];
+
+// TODO(Lab6): 改造 proc_make_first 时，将 proczero 改为指向进程槽位的指针。
+// 当前暂时保留旧的首进程对象及其初始化实现。
 static proc_t proczero;
 
 // 获得一个初始化过的用户页表
@@ -92,7 +96,7 @@ void proc_make_first()
     // 因为 ra 设置了 trap_user_return ，因此 swtch 结束后进入 trap_user_return 函数
     swtch(&mycpu()->ctx , &proczero.ctx);   
 }
-/* TODO(Lab6): 将上方单进程 proczero 改为指针，引入 proc_list[N_PROC]；
+/* TODO(Lab6): 将上方单进程 proczero 改为指向 proc_list 槽位的指针；
  * 保留并改造 proc_make_first，初始化后解锁返回，不再直接 swtch。
  * 以下教师框架尚未实现，勿将旧初始化路径视为 lab6 调度实现。
  */
