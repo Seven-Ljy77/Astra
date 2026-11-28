@@ -1,4 +1,3 @@
-// TODO(Lab6): 将 KSTACK(0) 的单栈映射扩展到 N_PROC 个独立内核栈，保留 guard page。
 #include "mod.h"
 
 extern char trampoline[];
@@ -127,9 +126,11 @@ void kvm_init()
     // 还要映射 trampoline 和 KSTACK(0)
     vm_mappages(kernel_pgtbl , (uint64)TRAMPOLINE , (uint64)trampoline , (uint64)PGSIZE , PTE_R | PTE_X);
 
-    // kstask 还没申请内存
-    void *kstack = pmem_alloc(true);
-    vm_mappages(kernel_pgtbl , (uint64)KSTACK(0) , (uint64)kstack , (uint64)PGSIZE , PTE_R | PTE_W);
+    // 为每个进程创建独立的内核栈映射
+    for (int i = 0; i < N_PROC; i++) {
+        void *kstack = pmem_alloc(true);
+        vm_mappages(kernel_pgtbl , (uint64)KSTACK(i) , (uint64)kstack , (uint64)PGSIZE , PTE_R | PTE_W);
+    }
 
 }
 
