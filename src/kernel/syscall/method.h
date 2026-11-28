@@ -12,3 +12,12 @@ uint64 sys_copyinstr();
 uint64 sys_brk();
 uint64 sys_mmap();
 uint64 sys_munmap();
+
+// Lab6 新增服务声明
+uint64 sys_print_str();
+uint64 sys_print_int();
+uint64 sys_fork();
+uint64 sys_wait();
+uint64 sys_exit();
+uint64 sys_sleep();
+uint64 sys_getpid();

@@ -1,3 +1,4 @@
+// TODO(Lab6): 初始化 proc 模块并准备首进程；共享状态发布后，各 hart 进入 proc_scheduler。保留 mmap_init。
 #include "arch/mod.h"
 #include "lib/mod.h"
 #include "mem/mod.h"

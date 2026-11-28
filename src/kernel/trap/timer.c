@@ -43,3 +43,9 @@ uint64 timer_get_ticks(void)
     
     return ticks;
 }
+
+// TODO(Lab6): 在 timer_update 持锁更新 ticks 后唤醒等待者。
+// TODO(Lab6): 使用 system_timer 资源通道完成 tick 等待。
+void timer_wait(uint64 ntick)
+{
+}

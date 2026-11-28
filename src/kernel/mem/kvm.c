@@ -1,3 +1,4 @@
+// TODO(Lab6): 将 KSTACK(0) 的单栈映射扩展到 N_PROC 个独立内核栈，保留 guard page。
 #include "mod.h"
 
 extern char trampoline[];
