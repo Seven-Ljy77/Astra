@@ -19,7 +19,7 @@ static proc_t proc_list[N_PROC];
 
 // TODO(Lab6): 改造 proc_make_first 时，将 proczero 改为指向进程槽位的指针。
 // 当前暂时保留旧的首进程对象及其初始化实现。
-static proc_t proczero;
+static proc_t *proczero;
 
 // 获得一个初始化过的用户页表
 // 完成trapframe和trampoline的映射
@@ -54,47 +54,23 @@ pgtbl_t proc_pgtbl_init(uint64 trapframe)
 */
 void proc_make_first()
 {
-    // 设置 pid
-    proczero.pid = 0;
-    // TODO(Lab5): 初始化 proczero.mmap，保留现有进程创建逻辑。
+    proczero = proc_alloc();
+    assert(proczero != NULL , "proczero init failed");
 
-    // 申请 trapframe 物理页并同时映射 trapframe 和 trampoline
-    trapframe_t *trapframe = pmem_alloc(true);
-    proczero.pgtbl = proc_pgtbl_init((uint64)trapframe);
-    proczero.tf = trapframe;
-
-    // 按要求预先分配一页用户栈，前两页分别是 trampoline 和 trapframe，因此这个用户栈用第三页
+    // proczero 的特有初始化
     void *ustack = pmem_alloc(false);
-    vm_mappages(proczero.pgtbl , (VA_MAX - 3 * PGSIZE) , (uint64)ustack , PGSIZE , PTE_R | PTE_W | PTE_U);
-
-    // 记录已经分配的用户栈数量
-    proczero.ustack_npage = 1;
-
-    // user.ld 指定用户程序从 0x1000 开始，这里的 0x1000 是虚拟地址
-    proczero.heap_top = 0x2000;
-
-    // 为用户代码 elf 申请一个页，并复制用户代码到这个页
+    vm_mappages(proczero->pgtbl , (VA_MAX - 3 * PGSIZE) , (uint64)ustack , PGSIZE , PTE_R | PTE_W | PTE_U);
+    proczero->ustack_npage = 1;
+    proczero->heap_top = 0x2000;
     void *elf_data_pg = pmem_alloc(false);
-    vm_mappages(proczero.pgtbl , 0x1000 , (uint64)elf_data_pg , PGSIZE , PTE_R | PTE_X | PTE_U);
+    vm_mappages(proczero->pgtbl , 0x1000 , (uint64)elf_data_pg , PGSIZE , PTE_R | PTE_X | PTE_U);
     assert(initcode_len <= PGSIZE, "initcode too large");
     memmove(elf_data_pg , initcode , initcode_len);
+    proczero->tf->sp = VA_MAX - 2 * PGSIZE;
+    proczero->tf->user_to_kern_epc = 0x1000;
 
-    // sp 字段决定用户进程第一次运行时，从哪里开始运行，因此 sp 填用户栈的栈顶指针
-    trapframe->sp = VA_MAX - 2 * PGSIZE;
-
-    // user_to_kern_epc 字段填写用户程序入口
-    trapframe->user_to_kern_epc = 0x1000;
-
-    // KSTACK 为进程陷入内核后使用的内核内存中的栈，在本 lab4 中，多个进程共同使用同一个内核页表
-    proczero.kstack = KSTACK(0); // 内核栈第一个页的虚拟地址
-    proczero.ctx.sp = proczero.kstack + PGSIZE;
-    proczero.ctx.ra = (uint64)trap_user_return; // 返回时执行这个函数
-
-    mycpu()->proc = &proczero;
-
-    // 进入 swtch 函数
-    // 因为 ra 设置了 trap_user_return ，因此 swtch 结束后进入 trap_user_return 函数
-    swtch(&mycpu()->ctx , &proczero.ctx);   
+    proczero->state = RUNNABLE;
+    spinlock_release(&proczero->lk);
 }
 /* TODO(Lab6): 将上方单进程 proczero 改为指向 proc_list 槽位的指针；
  * 保留并改造 proc_make_first，初始化后解锁返回，不再直接 swtch。
@@ -123,6 +99,18 @@ static void proc_return()
 /* 进程模块初始化 */
 void proc_init()
 {
+    global_pid = 1;
+    spinlock_init(&pid_lk , (char *)"pid_lk");
+
+    for (int i=0 ; i < N_PROC ; i++) {
+        proc_t *p = &proc_list[i];
+        
+        spinlock_init(&(p->lk) , (char *)"proc_lk");
+        p->state = UNUSED;
+        p->parent = NULL;
+        p->exit_code = 0;
+        p->sleep_space = NULL;
+    }
 }
 
 /*
@@ -131,6 +119,37 @@ void proc_init()
 */
 proc_t *proc_alloc()
 {
+    for (int i=0 ; i < N_PROC ; i++) {
+        proc_t *p = &proc_list[i];
+
+        spinlock_acquire(&p->lk);
+        if (p->state != UNUSED) {
+            spinlock_release(&p->lk);
+            continue;
+        }
+        
+        // 找到一个 UNUSED
+        p->name[0] = '\0';
+        p->pid = alloc_pid();
+        p->state = UNUSED;
+        p->parent = NULL;
+        p->exit_code = 0;
+        p->sleep_space = NULL;
+
+        p->tf = pmem_alloc(true);
+        p->pgtbl = proc_pgtbl_init((uint64)p->tf);
+        p->heap_top = 0;
+        p->ustack_npage = 0;
+        p->mmap = NULL;
+        p->kstack = KSTACK(i);
+        memset(&p->ctx, 0, sizeof(p->ctx));
+        p->ctx.sp = p->kstack + PGSIZE;
+        p->ctx.ra = (uint64)proc_return;
+
+        return p;
+    }
+
+    return NULL;
 }
 
 /*
@@ -139,6 +158,28 @@ proc_t *proc_alloc()
 */
 void proc_free(proc_t *p)
 {
+    uvm_destroy_pgtbl(p->pgtbl);
+    p->pgtbl = NULL;
+    pmem_free((uint64)p->tf , true);
+    p->tf = NULL;
+
+    mmap_region_t *ptr = p->mmap;
+    while (ptr != NULL) {
+        mmap_region_t *next = ptr->next;
+        mmap_region_free(ptr);
+        ptr = next;
+    }
+    p->mmap = NULL;
+
+    p->pid = 0;
+    p->name[0] = '\0';
+    p->heap_top = 0;
+    p->ustack_npage = 0;
+    p->parent = NULL;
+    p->exit_code = 0;
+    p->sleep_space = NULL;
+    memset(&p->ctx, 0, sizeof(p->ctx));
+    p->state = UNUSED;
 }
 
 /*
