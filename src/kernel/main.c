@@ -24,6 +24,8 @@ void main(void)
         // trap中各个CPU共享的初始化: PLIC和系统时钟
         // 必须放在其他hart启动之前, 否则它们可能在初始化完成前就走进中断
         trap_kernel_init();
+        proc_init();
+        proc_make_first();
 
         __sync_synchronize();
         initialized = 1;
@@ -54,11 +56,8 @@ void main(void)
     trap_kernel_inithart();
     timer_init();
 
-    if (hartid == boot_hartid) {
+    if (hartid == boot_hartid)
         uart_enable_rx_interrupt();
-        proc_make_first();
-    }
 
-    while (1)
-        asm volatile("wfi");
+    proc_scheduler();
 }

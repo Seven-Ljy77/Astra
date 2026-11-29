@@ -94,6 +94,12 @@ static int alloc_pid()
 /* 释放进程锁 + trap_user_return */
 static void proc_return()
 {
+    proc_t *p = myproc();
+    assert(p != NULL, "proc_return: no current process");
+    assert(spinlock_holding(&p->lk), "proc_return: proc lock not held");
+
+    spinlock_release(&p->lk);
+    trap_user_return();
 }
 
 /* 进程模块初始化 */
@@ -196,6 +202,14 @@ int proc_fork()
 */
 void proc_yield()
 {
+    proc_t *p = myproc();
+
+    spinlock_acquire(&p->lk);
+    assert(p->state == RUNNING, "proc_yield: process not running");
+    p->state = RUNNABLE;
+    proc_sched();
+
+    spinlock_release(&p->lk);
 }
 
 /*
@@ -255,6 +269,22 @@ void proc_wakeup(void *sleep_space)
 */
 void proc_sched()
 {
+    assert(!intr_get(), "proc_sched: interrupts enabled");
+    cpu_t *cpu = mycpu();
+    proc_t *p = myproc();
+
+    // 检查
+    assert(p != NULL, "proc_sched: no current process");
+    assert(spinlock_holding(&p->lk), "proc_sched: proc lock not held");
+    assert(cpu->noff == 1, "proc_sched: invalid interrupt nesting");
+    assert(p->state != RUNNING, "proc_sched: still running");
+
+    int origin = cpu->origin;
+    
+    // 切换为调度器进程
+    swtch(&p->ctx, &cpu->ctx);
+
+    mycpu()->origin = origin;
 }
 
 /*
@@ -263,4 +293,27 @@ void proc_sched()
 */
 void proc_scheduler()
 {
+    cpu_t *cpu = mycpu();
+    cpu->proc = NULL;
+
+    while (1) {
+        intr_on();
+
+        for (int i = 0 ; i < N_PROC ; i++) {
+            proc_t *p = &proc_list[i];
+
+            spinlock_acquire(&p->lk);
+            if (p->state != RUNNABLE) {
+                spinlock_release(&p->lk);
+                continue;
+            }
+
+            p->state = RUNNING;
+            cpu->proc = p;
+            swtch(&cpu->ctx, &p->ctx);
+
+            cpu->proc = NULL;
+            spinlock_release(&p->lk);
+        }
+    }
 }

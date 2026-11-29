@@ -96,9 +96,15 @@ void trap_kernel_handler()
                 external_interrupt_handler();
                 break;
 
-            case 5:
+            case 5: {
                 timer_interrupt_handler();
+            
+                proc_t *p = myproc();
+                if (p != NULL && p->state == RUNNING)
+                    proc_yield();
+            
                 break;
+            }
 
             default: // 例外处理
                 printf("\nunexpected interrupt: %s\n", interrupt_info[trap_id]);
@@ -118,6 +124,9 @@ void trap_kernel_handler()
             panic("trap_kernel_handler");
         }
     }
+
+    w_sepc(sepc);
+    w_sstatus(sstatus);
 }
 
 // 外设中断处理 (基于PLIC，lab-3只需要识别和处理UART中断)

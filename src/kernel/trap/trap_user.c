@@ -44,6 +44,7 @@ void trap_user_handler()
 
             case 5:
                 timer_interrupt_handler();
+                proc_yield();
                 break;
 
             default: // 例外处理
