@@ -460,6 +460,9 @@ void proc_scheduler()
 
             p->state = RUNNING;
             cpu->proc = p;
+
+            printf("proc %d is running\n", p->pid);
+
             swtch(&cpu->ctx, &p->ctx);
 
             cpu->proc = NULL;
