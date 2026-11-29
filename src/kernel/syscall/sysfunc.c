@@ -238,6 +238,9 @@ uint64 sys_exit()
     arg_uint32(0 , &exit_code);
     proc_exit(exit_code);
     panic("sys_exit: returned");
+
+    // 其实不会返回，为了防止编译报错
+    return 0;
 }
 
 /*
