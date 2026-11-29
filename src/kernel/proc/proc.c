@@ -275,6 +275,12 @@ static void proc_reparent(proc_t *parent)
 */
 static void proc_try_wakeup(proc_t *p)
 {
+    spinlock_acquire(&p->lk);
+
+    if (p->state == SLEEPING && p->sleep_space == p)
+        p->state = RUNNABLE;
+
+    spinlock_release(&p->lk);
 }
 
 /*
@@ -289,6 +295,7 @@ void proc_exit(int exit_code)
     spinlock_acquire(&p->lk);
     p->exit_code = exit_code;
     p->state = ZOMBIE;
+    proc_try_wakeup(p->parent);
     proc_sched();
 }
 
@@ -304,29 +311,34 @@ int proc_wait(uint64 user_addr)
 
     while (1) {
         bool have_child = false;
+        spinlock_acquire(&parent->lk);
 
         for (int i = 0; i < N_PROC; i++) {
             proc_t *child = &proc_list[i];
+            if (child->parent != parent)
+                continue;
+
             spinlock_acquire(&child->lk);
 
             if (child->parent == parent) {
                 have_child = true;
                 if (child->state == ZOMBIE) {
                     int pid = child->pid;
-                    uvm_copyout(parent->pgtbl, user_addr, (uint64)&child->exit_code, sizeof(child->exit_code));
+                    if (user_addr != 0)
+                        uvm_copyout(parent->pgtbl, user_addr, (uint64)&child->exit_code, sizeof(child->exit_code));
                     proc_free(child);
                     spinlock_release(&child->lk);
                     return pid;
                 }
             }
-            
+
             spinlock_release(&child->lk);
         }
 
         if (!have_child)
             return -1;
         
-        proc_yield();
+        proc_sleep(parent , &parent->lk);
     }
 }
 
@@ -336,6 +348,22 @@ int proc_wait(uint64 user_addr)
 */
 void proc_sleep(void *sleep_space, spinlock_t *lock)
 {
+    proc_t *p = myproc();
+
+    if (lock != &p->lk) {
+        spinlock_acquire(&p->lk);
+        spinlock_release(lock);
+    }
+
+    p->sleep_space = sleep_space;
+    p->state = SLEEPING;
+    proc_sched();
+
+    p->sleep_space = NULL;
+    if (lock != &p->lk) {
+        spinlock_release(&p->lk);
+        spinlock_acquire(lock);
+    }
 }
 
 /*
@@ -344,6 +372,18 @@ void proc_sleep(void *sleep_space, spinlock_t *lock)
 */
 void proc_wakeup(void *sleep_space)
 {
+    for (int i = 0 ; i < N_PROC ; i++) {
+        proc_t *p = &proc_list[i];
+        if (p == myproc())
+            continue;
+
+        spinlock_acquire(&p->lk);
+
+        if (p->state == SLEEPING && p->sleep_space == sleep_space)
+            p->state = RUNNABLE;
+
+        spinlock_release(&p->lk);
+    }
 }
 
 /*
