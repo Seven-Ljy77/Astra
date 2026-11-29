@@ -11,7 +11,6 @@ rules:
 - 切换 satp 前后均在同一 TRAMPOLINE 虚拟地址执行并刷新 TLB；用户寄存器保存和恢复不得混用页表。
 - 普通用户异常的停止路径保留内核运行。系统调用分发及未知编号的处理见 syscall.yaml。
 - scause 5的S-mode时钟中断调用timer_interrupt_handler，以SBI TIME重设下一次事件；scause 9的外部中断调用external_interrupt_handler。
-# 保留 Lab4 的用户态往返契约，并记录 Lab5 的系统调用与缺页处理。
 functions:
   user_vector:
     pre:
@@ -23,7 +22,6 @@ functions:
     - 用户现场完整保存在 trapframe 中且此后不再使用用户页表；进入处理入口时 sp 为当前进程内核栈顶、tp 为 hart ID、satp 为内核页表。
     - 进入处理入口时 a0 仍为 TRAPFRAME，该地址在内核页表中无效，处理函数不得解引用它，只能经 proc.tf 访问同一页。
     - 保存过程只使用 sscratch 和 trapframe 且不修改其前五槽，不读写其他内核对象。
-
   void trap_user_handler(void):
     pre:
     - 由 user_vector 从 U-mode trap 进入，sstatus.SPP 为 0，当前中断关闭。
@@ -37,11 +35,12 @@ functions:
     - syscall() 返回后将保存的用户 PC 增加 4，跳过 ecall。
     - load/store page fault 用 stval 调用 uvm_ustack_grow。成功时更新 ustack_npage，保留原 PC 以重试指令。地址不合法时进入用户异常停止路径。
     - 可恢复的处理完成后调用 trap_user_return；用户执行错误输出诊断、清空当前 cpu.proc，并在开启中断的内核 wfi 循环中停止故障用户执行。
+    - 用户时钟中断先处理 timer_interrupt_handler，再 proc_yield，重新运行后 trap_user_return。
+    - 当前 ecall 路径在 syscall 返回后推进用户 epc 4 字节；proc_fork 的子 trapframe 单独加 4，避免重复 ecall。
     post:
     - 系统调用或已处理的中断经 trap_user_return 返回 U-mode；除规定修改的返回值与 PC 外，用户现场保持可继续执行。
     - 进入用户异常停止路径时不再返回用户态；本阶段保留故障进程资源供诊断，不实现完整退出或资源回收。内核执行状态矛盾属于内核不变量错误。
     - 诊断原因编号时不得越界访问提示数组，正常返回用户态的路径不返回本函数的调用位置。
-
   void trap_user_return(void):
     pre:
     - 当前在 S-mode 使用内核页表，tp 保存有效 hart ID，myproc()、tf 和用户页表均有效。
@@ -57,7 +56,6 @@ functions:
     - 经 user_return 切换用户页表、恢复用户寄存器并执行 sret，从保存的用户 PC 进入或继续 U-mode，不正常返回。
     - 不把保存的用户 sp 和 PC 重置为初始值；下一次用户 trap 经 user_vector 使用已准备的内核入口信息。
     - 用户态期间 sscratch 保存 TRAPFRAME，用户可访问页面及特殊页面的权限保持不变。
-
   user_return:
     pre:
     - 由 trap_user_return 在 TRAMPOLINE 中以 (TRAPFRAME, MAKE_SATP(proc.pgtbl)) 调用；调用时内核页表有效，用户寄存器已保存在 trapframe 中。
@@ -68,3 +66,7 @@ functions:
     post:
     - 用户以 trapframe 中的寄存器、PC 与栈继续执行；satp 为用户页表，sscratch 复位为 TRAPFRAME。
     - 本入口不返回；下一次用户 trap 由 user_vector 在同一 trapframe 上重新保存现场。
+lab6_preemption:
+- 用户时钟中断先处理 timer_interrupt_handler，再 proc_yield，重新运行后 trap_user_return。
+- 当前 ecall 路径在 syscall 返回后推进用户 epc 4 字节；proc_fork 的子 trapframe 单独加 4，避免重复 ecall。
+- 实际用户错误分支仍清空 cpu.proc 并永久 wfi，尚未改为 proc_exit；不宣称故障隔离或异常回收已完成。

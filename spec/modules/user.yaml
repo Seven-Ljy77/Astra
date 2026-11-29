@@ -5,16 +5,13 @@ owns:
 - src/user/syscall_arch.h
 - src/user/syscall_num.h
 rules:
-- 用户调用通过 ecall，a7 为调用号、a0..a5 为参数、a0 为结果；内联汇编声明内存影响。
-- SYS_helloworld=0；main 明确位于 USER_BASE，不能依赖编译器函数排列。
+- 通过 ecall，a7 为调用号，a0..a5 为参数，a0 为返回值；main 链接到 USER_BASE。
+- 编号与 kernel/syscall/type.h 保持一致，测试切换只修改 initcode.c。
 functions:
-  long helloworld(void):
-    effects:
-    - 发起系统调用。
-    post:
-    - 经 ecall 发起 SYS_helloworld，返回内核结果。
   int main(void):
+    pre:
+    - 按 README 选择一个测试用例。
     effects:
-    - 发起两次系统调用。
+    - 测试1验证 PID 与打印；测试2验证两次 fork；测试3验证用户区域复制与 exit/wait；测试4验证 tick 睡眠和父进程等待。
     post:
-    - 连续两次调用 helloworld 后保持用户态循环，供时钟和 UART 中断恢复；两次调用均返回0，不返回。
+    - 预期分别为 hello world；level 输出次数 1/2/4；父进程取得孩子 PID 与退出码 1234；sleep 后退出、父进程继续。末尾无限循环会持续产生调度提示。

@@ -17,7 +17,7 @@ rules:
 - 页表中间项只有 PTE_V，叶项至少有 R 或 X；W 必须同时有 R；PA 与页表页均页对齐。PTE_MACHINE在QEMU为0，VF2由学生填写，仅加到叶项；硬件A/D不是用户权限。
 - 页表修改由调用者串行化；本模块不自动执行其他 hart 的 TLB shootdown；撤销活动映射后使用或归还物理页之前须完成所需失效。
 - 运行时分配或映射失败返回定义的失败值；回收本次创建的中间页和临时资源，不改变已发布的映射或泄漏页。
-- TRAMPOLINE 为 VA_MAX-PAGE_SIZE，TRAPFRAME 为 TRAMPOLINE-PAGE_SIZE；KSTACK(i) 为 TRAMPOLINE-(i+1)*2*PAGE_SIZE，每个内核栈之上的保护页保持未映射。
+- TRAMPOLINE 为 VA_MAX-PAGE_SIZE，TRAPFRAME 为 TRAMPOLINE-PAGE_SIZE；KSTACK(i) 为 TRAPFRAME-(i+1)*2*PGSIZE，每个内核栈之上的保护页保持未映射。
 functions:
   bool check_inkernel(uint64 p);:
     pre:
@@ -85,6 +85,7 @@ functions:
     - 构造临时根页表，为UART0一页和PLIC的PLIC_SIZE建立RW恒等映射；OpenSBI拥有的CLINT不映射。
     - 内核 [KERNEL_BASE, PGROUNDUP(KERNEL_DATA)) 建立 RX 恒等映射；其后至 ALLOC_END 建立 RW 恒等映射。
     - TRAMPOLINE 映射 trampoline 物理页为 RX；分配清零内核页并将 KSTACK(0) 映射为 RW，保留相邻保护页。
+    - Lab6 为全部 N_PROC 槽位建立独立内核栈，proc_alloc 只记录地址，proc_free 不释放这些栈。
     post:
     - 全部映射无 PTE_U，完整成功后才发布 kernel_pgtbl；保留必要物理页供内核运行。
     - 必要启动分配或映射失败时回收临时根、中间页和栈页，保持 kernel_pgtbl 未发布，再 panic。

@@ -5,33 +5,36 @@ owns:
 - src/kernel/proc/type.h
 - src/kernel/proc/method.h
 state:
-  cpus: 每hart的当前进程指针与保存的内核上下文；由OpenSBI交付并写入tp的物理hart ID直接索引。qemu有效hart为0..1，FIRST_HART=0、NCPU=2；vf2的FIRST_HART、NCPU由学生填写，FIRST_HART以下的槽位不运行。
-  proczero: 唯一用户进程，拥有用户页表、trapframe、用户代码页和栈页；使用预先映射的 KSTACK(0)。
+  cpus: 每个 hart 有当前 proc、scheduler 上下文 ctx、关中断嵌套 noff 和最外层原状态 origin。
+  proczero: 指向 proc_list 中首进程槽位的指针，首个 PID 为 1；按 README 永不退出并收养孤儿。
   context_t: 依次为 ra、sp、s0..s11 的 64 位槽；C 与 swtch 汇编布局一致。
-  user_trapframe_t: 288 字节：前五槽为 kernel_satp/kernel_sp/kernel_trap/epc/kernel_hartid，其后按给定头文件排列全部用户整数寄存器；a0
-    偏移112，t6偏移280。
+  user_trapframe_t: 288 字节：前五槽为 kernel_satp/kernel_sp/kernel_trap/epc/kernel_hartid，其后按给定头文件排列全部用户整数寄存器；a0 偏移112，t6偏移280。
   trapframe_alias: trapframe 页在用户页表中以 TRAPFRAME 出现（RW，不含 PTE_U）；内核页表不映射 TRAPFRAME，内核经恒等映射以物理地址访问同一页，proc.tf 保存该内核可见地址。
+  proc_list: N_PROC=32 个槽位；UNUSED、RUNNABLE、RUNNING、SLEEPING、ZOMBIE，无 EMBRYO 状态。
+  pid_lk: 保护从 1 开始单调分配的 global_pid；PID 与槽位下标无关。
 rules:
-- 首进程构造完成前不得发布为运行状态；失败不留下半初始化进程。
-- 虚拟地址零页不映射；TRAMPOLINE RX 和 TRAPFRAME RW 不含 PTE_U；用户代码 RXU、栈 RWU。
-- 本阶段不引入多进程 scheduler；首进程通过 swtch 与 trap_user_return 首次进入用户态。
-- cpu.proc 只在页表、trapframe、用户栈与代码页全部就绪后写入一次；本阶段仅启动核boot_hartid发布并运行proczero，其他有效hart驻留，不引入调度行为。
+- 每槽一页独立内核栈，相邻 guard page 不映射；内核栈在 kvm_init 统一建立并跨槽位复用保留。
+- 共享状态由进程锁保护。proc_alloc 带锁返回，构造完成才发布 RUNNABLE。
+- scheduler 和进程跨 swtch 交接进程锁；当前 CPU 无运行进程时 cpu.proc=NULL。
+- wait/exit 按父锁在前、孩子锁在后的顺序；exit 取得父锁后重验 parent，变化则重试。
+- wait 和 reparent 可在孩子锁外筛选属于当前父进程的槽位：活着的父进程不会同时退出过继自己的孩子；其他状态仍在孩子锁内检查。
+- ZOMBIE 发布后退出者持自身锁切回调度器，由调度器解锁；wait 取得锁后才可回收。
+- sleep 通道只是地址标识，不代表资源所有权；唤醒改为 RUNNABLE，不保证条件成立。
 functions:
   cpu_t *mycpu(void):
     pre:
-    - 当前在S-mode，tp保存OpenSBI交付的有效物理hart ID，满足FIRST_HART<=hart<NCPU；不转换为逻辑CPU编号。
-    effects: []
+    - S-mode，tp 是有效 hart ID；在需要保持当前 CPU 身份的进程路径关闭中断。
+    effects:
+    - 按 tp 索引 cpus。
     post:
-    - 返回 tp 对应的 cpus 元素；无效 hart id 是内核不变量错误。
-
+    - 返回当前 CPU；现有实现不自行检查范围。
   proc_t *myproc(void):
     pre:
-    - 当前在S-mode，tp 保存有效 hart ID。
-    effects: []
+    - S-mode，tp 有效；调用者保证读取时 CPU 身份稳定。
+    effects:
+    - 读取当前 CPU 的 proc。
     post:
-    - 返回当前 hart 的进程指针，允许 NULL；cpu.proc 只在首进程构造完成后写入，读取无需关中断。
-
-  # 首进程 proczero 为静态对象，初次创建时 mmap 链为空。Lab5 的资源失败验收约定见 patches/lab5.yaml。
+    - 返回当前进程或 NULL；现有实现不自行 push_off/pop_off。
   pgtbl_t proc_pgtbl_init(uint64 trapframe):
     pre:
     - 当前处于 S-mode，物理内存分配器已初始化。
@@ -42,27 +45,15 @@ functions:
     - 将 TRAMPOLINE 映射到 trampoline 代码物理页，权限为 R、X，不含 PTE_U。
     - 将 TRAPFRAME 映射到参数 trapframe 指定的物理页，权限为 R、W，不含 PTE_U。
     post:
-    - 成功返回新建的 Sv39 根页表指针，仅包含上述两处有效叶映射；零页、用户代码和用户栈尚未映射。
-    - 不切换当前页表，不修改 trapframe 页内容，不改变进程或 CPU 的状态。
-    - 分配或映射失败直接 panic 锁死。
-
+    - 返回只建立 trampoline RX 与 trapframe RW 的页表，两者不含 PTE_U；代码、堆栈由调用者填充。
+    - 现有分配或映射失败沿用底层 panic 行为。
   void proc_make_first(void):
     pre:
-    - 仅由启动核 boot_hartid 在 S-mode 单次调用，tp 保存有效 hart ID，首进程尚未发布。
-    - 物理分配器、内核页表和本 hart 的 trap 环境已初始化，KSTACK(0) 已映射一页 RW 内核栈。
-    - initcode 长度不超过 PGSIZE，链接入口为用户虚拟地址 0x1000；trap_user_return 已实现。
+    - 启动核单次调用；物理内存、内核栈映射、mmap 池和 proc_init 已就绪，其他 CPU 尚未调度。
     effects:
-    - 设置 pid 为 0，从内核区分配清零 trapframe 页，创建用户页表并保存 tf 和 pgtbl。
-    - 从用户区分配一页用户栈，在 TRAPFRAME-PGSIZE 建立 RWU 映射，设置 ustack_npage 为 1。
-    - 从用户区分配一页代码内存，复制 initcode_len 字节，在 0x1000 建立 RXU 映射，设置 heap_top 为 0x2000。
-    - 设置 tf.sp 为 TRAPFRAME、tf.user_to_kern_epc 为 0x1000，其余初始用户通用寄存器保持零。
-    - 设置 kstack 为 KSTACK(0)、ctx.sp 为 kstack+PGSIZE、ctx.ra 为 trap_user_return 地址。
-    - 资源和现场准备完成后发布当前 cpu.proc，再调用 swtch 保存 CPU 内核上下文并恢复进程上下文。
+    - proc_alloc 后准备用户栈一页、0x1000 的 initcode RXU 页、heap_top=0x2000、tf.sp=TRAPFRAME 与用户入口。
     post:
-    - 成功经 trap_user_return 首次进入 U-mode，从 0x1000 执行用户代码，不正常返回调用者。
-    - 零页未映射，TRAMPOLINE 和 TRAPFRAME 不含 PTE_U；首进程仅由启动核 boot_hartid 发布和运行。
-    - 构造失败时不发布 cpu.proc，回收临时资源，不遗留半初始化进程。
-
+    - 发布 RUNNABLE 并释放进程锁后返回，不直接设置 cpu.proc 或 swtch；首次执行入口由 ctx.ra=proc_return 决定。
   void swtch(context_t *old, context_t *new):
     pre:
     - old/new 是互不重叠的可读写有效 context_t；目标 sp/ra 有效。
@@ -70,3 +61,101 @@ functions:
     - 写 old 上下文，替换当前寄存器和控制流。
     post:
     - 保存当前 ra/sp/s0..s11 到 old，恢复 new 对应寄存器，经恢复的 ra 继续；old 将来被恢复时，本次调用才继续返回。
+  void proc_init(void):
+    pre:
+    - 启动阶段单次调用，无并发访问进程表。
+    effects:
+    - global_pid=1，初始化 pid_lk 和全部进程锁，将槽位设 UNUSED 并清空共享字段。
+    post:
+    - 进程表可分配；不清零 CPU 中断嵌套记账。
+  proc_t *proc_alloc(void):
+    pre:
+    - 进程表与内存分配器已初始化。
+    effects:
+    - 锁住 UNUSED 槽位，分配 PID、清零 trapframe、建立用户页表；元数据清空，kstack=KSTACK(i)，ctx 清零并设置栈顶和 proc_return。
+    post:
+    - 成功返回持锁且尚未 RUNNABLE 的槽位；无空槽返回 NULL。分配耗尽目前由底层 panic。
+  void proc_free(proc_t *p):
+    pre:
+    - 持有 p->lk；p 已停止执行，页表和 trapframe 完整有效。
+    effects:
+    - 销毁用户页与页表，单独释放 trapframe，归还全部 mmap 节点；清空字段和 ctx，最后设 UNUSED。
+    post:
+    - 保留内核栈和进程锁，返回时仍持锁；不支持直接清理任意半初始化对象。
+  static void proc_return(void):
+    pre:
+    - 首次由 scheduler 切入，当前进程有效并持有进程锁。
+    effects:
+    - 释放进程锁，调用 trap_user_return。
+    post:
+    - 进入用户态，不正常返回。
+  int proc_fork(void):
+    pre:
+    - 当前进程有效，用户地址空间可独占读取。
+    effects:
+    - proc_alloc 后独立复制用户页、mmap 节点、元数据和 trapframe；子 a0=0，建立 parent；保存 PID 后发布 RUNNABLE 并解锁。
+    post:
+    - 父进程返回子 PID；无槽返回 -1。当前 usertrap 在 syscall 后推进 epc，因此子 trapframe 单独加 4；不能在两处重复推进子 PC。
+  void proc_yield(void):
+    pre:
+    - 当前进程 RUNNING，未持有其他自旋锁。
+    effects:
+    - 获取进程锁，设 RUNNABLE，调用 proc_sched；恢复后解锁。
+    post:
+    - 之后可重新被调度，从原调用点继续执行。
+  void proc_sched(void):
+    pre:
+    - 当前进程存在，持有其锁；状态非 RUNNING，中断关闭，noff=1。
+    effects:
+    - 保存 origin，swtch 保存进程上下文并恢复 CPU scheduler 上下文；恢复执行后将 origin 写入此时所在 CPU。
+    post:
+    - 重新运行时仍持进程锁；允许 CPU 迁移，不使用旧 CPU 指针恢复 origin。
+  void proc_scheduler(void):
+    pre:
+    - 当前 hart 本地页表、trap 与时钟初始化完成。
+    effects:
+    - 清空 cpu.proc，循环开中断扫描；锁住 RUNNABLE 槽位改 RUNNING，设置 cpu.proc 并带锁切入；切回后清空 cpu.proc 并解锁。
+    post:
+    - 永不返回；没有可运行者时继续扫描，非最短任务优先。
+  void proc_sleep(void *sleep_space, spinlock_t *lock):
+    pre:
+    - 有可睡眠当前进程并持有 lock；lock 不等于自身锁时不得另持自身锁或其他无关自旋锁。
+    effects:
+    - 若为不同锁，先取自身锁再释放条件锁；记录通道、设 SLEEPING 并调度；恢复后清通道并恢复条件锁。
+    post:
+    - 返回时持原 lock；若 lock 就是自身锁，跳过重复取锁和交接。调用者须循环检查条件。
+  void proc_wakeup(void *sleep_space):
+    pre:
+    - 遵守等待条件的锁协议；不能带其他目标进程锁调用通用扫描。
+    effects:
+    - 跳过当前进程，逐槽加锁，将同通道 SLEEPING 改为 RUNNABLE。
+    post:
+    - 唤醒全部匹配者，不直接切换，也不清通道。
+  static void proc_try_wakeup(proc_t *p):
+    pre:
+    - p 是待唤醒的父进程，调用者已持 p->lk。
+    effects:
+    - 若 p 睡眠且 sleep_space==p，则设 RUNNABLE。
+    post:
+    - 不自行取锁、解锁或调度。
+  static void proc_reparent(proc_t *parent):
+    pre:
+    - parent 是退出者且不是 proczero；调用者尚未持自身进程锁。
+    effects:
+    - 先锁 proczero，再锁属于 parent 的孩子，改为 proczero；对 ZOMBIE 通知收养者，随后解锁。
+    post:
+    - 孩子资源和状态不变，父指针完成过继。
+  void proc_exit(int exit_code):
+    pre:
+    - 当前进程有效且不是 proczero；首进程永不退出是教师约定，当前源码尚未显式检查。
+    effects:
+    - 先过继孩子；读取父指针后按父锁、子锁重新获取并核验关系；记录退出码、设 ZOMBIE、通知父进程，释放父锁再调度。
+    post:
+    - 不释放自身资源；ZOMBIE 不应再运行，不正常返回。
+  int proc_wait(uint64 user_addr):
+    pre:
+    - 当前进程有效。
+    effects:
+    - 持自身锁扫描自己的孩子并逐一取孩子锁；对 ZOMBIE 保存 PID，可选复制 int 退出码，再 proc_free；没有退出孩子但仍有孩子时以自身地址通道睡眠。
+    post:
+    - 回收一个孩子返回其 PID；无孩子返回 -1；user_addr=0 跳过复制；非法输出地址返回 -1 且不回收孩子。所有返回路径释放所持进程锁。

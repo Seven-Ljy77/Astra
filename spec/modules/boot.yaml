@@ -22,7 +22,9 @@ functions:
     - 固件按当前平台的链接入口以S-mode交接，a0为物理hart ID；只有首次启动hart进入本入口。
     effects:
     - vf2在_entry直接放置64字节Image头；偏移0x00的code0在.option norvc范围内用32位跳转到头后首次启动代码，偏移0x04的code1为32位nop。
-    - 头中0x08处uint64 text_offset=0x200000，0x10处uint64 image_size=KERNEL_IMAGE_SIZE，0x18处uint64 flags=0，0x20处uint32 version=2，0x24处uint32 res1=0，0x28处uint64 res2=0，0x30处uint64 magic64=0x5643534952，0x38处uint32 magic2=0x05435352，0x3c处uint32 res3=0。
+    - 头中0x08处uint64 text_offset=0x200000，0x10处uint64 image_size=KERNEL_IMAGE_SIZE，0x18处uint64 flags=0，0x20处uint32
+      version=2，0x24处uint32 res1=0，0x28处uint64 res2=0，0x30处uint64 magic64=0x5643534952，0x38处uint32 magic2=0x05435352，0x3c处uint32
+      res3=0。
     - text_offset是相对DRAM基址的加载偏移；头后不填充额外2MiB，也不由外部脚本拼头。image_size包含BSS占用，等于ALLOC_BEGIN减去.text起点，不包含完整128MiB可分配区。
     - 关闭sstatus.SIE并清sie；先检查FIRST_HART <= a0 < NCPU，无效hart在访问栈或共享数组前进入wfi循环。
     - 有效启动hart在使用CPU_stack前逐8字节清空[BSS_BEGIN, BSS_END)，保持a0/a1；随后写boot_hartid=a0。
@@ -45,12 +47,12 @@ functions:
     post:
     - main开始时仍在S-mode和bare地址转换状态，tp稳定保存当前hart ID；start不执行mret且不返回。
   void main(void):
+    pre:
+    - 由 start 在 S-mode 调用，tp 有效。
     effects:
-    - boot_hartid初始化打印、物理内存、内核页表、全局trap和进程状态，发布initialized，并遍历FIRST_HART至NCPU-1，跳过自身，通过sbi_hart_start以_entry_secondary启动其余有效hart。
-    - 每个hart安装内核页表、本地PLIC与stvec环境；本核trap_kernel_inithart完成后，仅boot_hartid调用一次uart_enable_rx_interrupt，再执行原有timer_init，通过SBI TIME设置本核首次定时事件。
+    - 共享初始化次序为 print/pmem/kvm/mmap/trap/proc_init/proc_make_first；随后发布 initialized 并启动其他 hart。
+    - 每 hart 执行 kvm_inithart/trap_kernel_inithart/timer_init，启动核开启 UART RX，全部进入 proc_scheduler。
     post:
-    - boot_hartid在共享初始化完成前不启动次级hart；每次HSM调用均检查sbi_ret_t.error。
-    - boot_hartid完成本地执行环境后负责proc_make_first及直接进入唯一首用户进程；其他hart等待initialized后完成本地初始化，并停在可处理中断的wfi循环。
-    - UART RX开放前，本核PLIC、stvec和SEIE已准备完成；不在RX路径准备前开放串口接收中断。
-    - 每个有效hart恰好输出一次带OpenSBI的启动提示；共享初始化和首进程创建仅由boot_hartid执行。
-    - 主流程不返回。
+    - 共享状态发布前准备首进程，不直接进入用户态；其他 hart 等待 initialized。
+    - 检查 HSM 启动结果；每个 hart 初始化本地运行环境后进入 proc_scheduler，永不返回。
+    - UART RX 仅启动核在本地 PLIC、stvec、SEIE 准备完成后开放。

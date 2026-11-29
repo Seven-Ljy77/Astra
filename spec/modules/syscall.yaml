@@ -1,88 +1,138 @@
 module: kernel/syscall
 owns:
-  - src/kernel/syscall/syscall.c
-  - src/kernel/syscall/sysfunc.c
-  - src/kernel/syscall/method.h
-  - src/kernel/syscall/mod.h
-  - src/kernel/syscall/type.h
+- src/kernel/syscall/syscall.c
+- src/kernel/syscall/sysfunc.c
+- src/kernel/syscall/method.h
+- src/kernel/syscall/mod.h
+- src/kernel/syscall/type.h
 state:
-  syscall_table: 固定有界分发表；编号与src/user/syscall_num.h一致，1 至 6 依次为 copyin、copyout、copyinstr、brk、mmap、munmap。
+  syscall_table: 与用户头文件一致：1..10 为 brk/mmap/munmap/print_str/print_int/getpid/fork/wait/exit/sleep；Astra 保留 copyin/copyout/copyinstr
+    为 11..13，SYS_MAX_NUM=13。
 rules:
-  - 分发和参数提取要求当前进程及trapframe有效；丢失上下文、无效内核输出指针和参数索引属于内核错误。
-  - a7为调用号，a0至a5为六个原始参数，a0接收64位返回结果；只有usertrap推进epc，syscall不重复推进。
-  - 用户指针只能通过uvm复制访问；各处理函数按下列约定处理参数。可恢复失败、完整参数宽度校验等课程目标见 patches/lab5.yaml。
+- 分发和参数提取要求当前进程及trapframe有效；丢失上下文、无效内核输出指针和参数索引属于内核错误。
+- a7为调用号，a0至a5为六个原始参数，a0接收64位返回结果；只有usertrap推进epc，syscall不重复推进。
+- 用户指针只能通过uvm复制访问；各处理函数按下列约定处理参数。可恢复失败、完整参数宽度校验等课程目标见 patches/lab5.yaml。
 functions:
-  'void syscall(void);':
+  void syscall(void);:
     effects:
-      - 从当前trapframe.a7查表执行对应服务，将结果写回a0。
+    - 从当前trapframe.a7查表执行对应服务，将结果写回a0。
     post:
-      - 已注册服务的结果写入 a0。未知编号触发 panic。此函数不修改用户 epc。
-  'static uint64 arg_raw(int n);':
+    - 已注册服务的结果写入 a0。未知编号触发 panic。此函数不修改用户 epc。
+  static uint64 arg_raw(int n);:
     pre:
-      - n在0至5。
+    - n在0至5。
     effects: []
     post:
-      - 返回当前trapframe的对应a寄存器原始64位值。
-  'void arg_uint32(int n, uint32 *ip);':
+    - 返回当前trapframe的对应a寄存器原始64位值。
+  void arg_uint32(int n, uint32 *ip);:
     pre:
-      - n 在 0 至 5 且 ip 可写。若调用方需要拒绝高位非零参数，须另行校验。
+    - n 在 0 至 5 且 ip 可写。若调用方需要拒绝高位非零参数，须另行校验。
     effects:
-      - 向ip写入参数低32位。
+    - 向ip写入参数低32位。
     post:
-      - 不访问用户指针或改变trapframe。
-  'void arg_uint64(int n, uint64 *ip);':
+    - 不访问用户指针或改变trapframe。
+  void arg_uint64(int n, uint64 *ip);:
     pre:
-      - n在0至5且ip可写。
+    - n在0至5且ip可写。
     effects:
-      - 向ip写入完整参数。
+    - 向ip写入完整参数。
     post:
-      - 不访问用户指针或改变trapframe。
-  'void arg_str(int n, char *buf, int maxlen);':
+    - 不访问用户指针或改变trapframe。
+  void arg_str(int n, char *buf, int maxlen);:
     pre:
-      - n在0至5；buf指向maxlen字节内核缓冲区。
+    - n在0至5；buf指向maxlen字节内核缓冲区。
     effects:
-      - 通过uvm_copyin_str读取参数指向的字符串。
+    - 通过uvm_copyin_str读取参数指向的字符串。
     post:
-      - 最多写入 maxlen 字节，缓冲区内是否包含 NUL 由调用者检查。
-  'uint64 sys_copyin(void);':
+    - 最多写入 maxlen 字节，缓冲区内是否包含 NUL 由调用者检查。
+  uint64 sys_copyin(void);:
     pre:
-      - "a0 为可读用户 int 数组，a1 的低 32 位为元素数，数组需能放入内核栈缓冲区。"
+    - a0 为可读用户 int 数组，a1 的低 32 位为元素数，数组需能放入内核栈缓冲区。
     effects:
-      - "复制数组到内核临时缓冲区并逐项打印。"
+    - 复制数组到内核临时缓冲区并逐项打印。
     post:
-      - "正常完成返回 0。"
-  'uint64 sys_copyout(void);':
+    - 正常完成返回 0。
+  uint64 sys_copyout(void);:
     pre:
-      - "a0 指向至少可写入五个 int 的用户缓冲区。"
+    - a0 指向至少可写入五个 int 的用户缓冲区。
     effects:
-      - "写入整数 1、2、3、4、5。"
+    - 写入整数 1、2、3、4、5。
     post:
-      - "正常完成返回 5。"
-  'uint64 sys_copyinstr(void);':
+    - 正常完成返回 5。
+  uint64 sys_copyinstr(void);:
     pre:
-      - "a0 为用户字符串地址。"
+    - a0 为用户字符串地址。
     effects:
-      - "最多复制 128 字节，找到 NUL 后打印。"
+    - 最多复制 128 字节，找到 NUL 后打印。
     post:
-      - "缓冲区有 NUL 时返回 0，否则返回 1。"
-  'uint64 sys_brk(void);':
+    - 缓冲区有 NUL 时返回 0，否则返回 1。
+  uint64 sys_brk(void);:
     pre:
-      - "当前进程和 trapframe 有效，a0 为目标堆顶或 0。"
+    - 当前进程和 trapframe 有效，a0 为目标堆顶或 0。
     effects:
-      - "查询堆顶，或在校验目标与差值后调整映射并更新 heap_top。"
+    - 查询堆顶，或在校验目标与差值后调整映射并更新 heap_top。
     post:
-      - "查询返回当前堆顶，成功调整返回新堆顶，检查失败返回 (uint64)-1。"
-  'uint64 sys_mmap(void);':
+    - 查询返回当前堆顶，成功调整返回新堆顶，检查失败返回 (uint64)-1。
+  uint64 sys_mmap(void);:
     pre:
-      - "a0 为固定起始 VA 或 0，a1 的低 32 位为字节长度。"
+    - a0 为固定起始 VA 或 0，a1 的低 32 位为字节长度。
     effects:
-      - "校验对齐和范围，交给 uvm_mmap 建立可读写的用户映射。"
+    - 校验对齐和范围，交给 uvm_mmap 建立可读写的用户映射。
     post:
-      - "成功返回起始 VA，参数或区间检查失败返回 (uint64)-1。"
-  'uint64 sys_munmap(void);':
+    - 成功返回起始 VA，参数或区间检查失败返回 (uint64)-1。
+  uint64 sys_munmap(void);:
     pre:
-      - "a0 为起始 VA，a1 的低 32 位为字节长度。"
+    - a0 为起始 VA，a1 的低 32 位为字节长度。
     effects:
-      - "校验请求并交给 uvm_munmap 解除对应区间。"
+    - 校验请求并交给 uvm_munmap 解除对应区间。
     post:
-      - "成功返回 0，请求无效返回 (uint64)-1。"
+    - 成功返回 0，请求无效返回 (uint64)-1。
+  uint64 sys_print_str(void);:
+    pre:
+    - a0 为有效用户字符串地址。
+    effects:
+    - 通过 arg_str 读取到 128 字节缓冲区，再按固定 %s 格式打印。
+    post:
+    - 返回 0；当前实现对满缓冲区无 NUL 的长字符串存在越界读取风险，非法地址沿用复制接口断言。
+  uint64 sys_print_int(void);:
+    pre:
+    - a0 低 32 位为整数。
+    effects:
+    - 读取并按 %d 打印。
+    post:
+    - 返回 0。
+  uint64 sys_getpid(void);:
+    pre:
+    - 当前进程有效。
+    effects:
+    - 读取当前 pid。
+    post:
+    - 返回当前 PID，首进程为 1。
+  uint64 sys_fork(void);:
+    pre:
+    - 当前进程有效。
+    effects:
+    - 调用 proc_fork。
+    post:
+    - 父进程返回子 PID 或 -1，子进程 a0=0。
+  uint64 sys_wait(void);:
+    pre:
+    - a0 为可写退出码地址或 0。
+    effects:
+    - 读取 64 位用户地址并调用 proc_wait。
+    post:
+    - 返回回收 PID 或 -1，0 地址表示不接收退出码。
+  uint64 sys_exit(void);:
+    pre:
+    - a0 低 32 位为 int 退出码；当前进程非首进程。
+    effects:
+    - 读取退出码，调用 proc_exit。
+    post:
+    - 不正常返回；意外返回进入 panic。
+  uint64 sys_sleep(void);:
+    pre:
+    - a0 为 uint64 tick 数；进程上下文可睡眠。
+    effects:
+    - 读取 ntick 并调用 timer_wait。
+    post:
+    - 等够 tick 后返回 0。
