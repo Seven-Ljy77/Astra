@@ -253,6 +253,19 @@ void proc_yield()
 */
 static void proc_reparent(proc_t *parent)
 {
+    for (int i = 0 ; i < N_PROC ; i++) {
+        proc_t *p = &proc_list[i];
+        spinlock_acquire(&p->lk);
+
+        if (p->parent == parent) {
+            p->parent = proczero;
+
+            if (p->state == ZOMBIE)
+                proc_try_wakeup(proczero);
+        }
+        
+        spinlock_release(&p->lk);
+    }
 }
 
 /*
@@ -270,7 +283,13 @@ static void proc_try_wakeup(proc_t *p)
 */
 void proc_exit(int exit_code)
 {
+    proc_t *p = myproc();
+    proc_reparent(p);
 
+    spinlock_acquire(&p->lk);
+    p->exit_code = exit_code;
+    p->state = ZOMBIE;
+    proc_sched();
 }
 
 /*
@@ -281,6 +300,34 @@ void proc_exit(int exit_code)
 */
 int proc_wait(uint64 user_addr)
 {
+    proc_t *parent = myproc();
+
+    while (1) {
+        bool have_child = false;
+
+        for (int i = 0; i < N_PROC; i++) {
+            proc_t *child = &proc_list[i];
+            spinlock_acquire(&child->lk);
+
+            if (child->parent == parent) {
+                have_child = true;
+                if (child->state == ZOMBIE) {
+                    int pid = child->pid;
+                    uvm_copyout(parent->pgtbl, user_addr, (uint64)&child->exit_code, sizeof(child->exit_code));
+                    proc_free(child);
+                    spinlock_release(&child->lk);
+                    return pid;
+                }
+            }
+            
+            spinlock_release(&child->lk);
+        }
+
+        if (!have_child)
+            return -1;
+        
+        proc_yield();
+    }
 }
 
 /*
