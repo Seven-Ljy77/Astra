@@ -180,7 +180,7 @@ uint64 sys_munmap()
 
     return result;
 }
-// TODO(Lab6): 以下为教师提供的新系统调用框架。
+
 /*
     打印一个字符串
     char *str
@@ -188,6 +188,10 @@ uint64 sys_munmap()
 */
 uint64 sys_print_str()
 {
+    char buf[128];
+    arg_str(0, buf, sizeof(buf));
+    printf("%s" , buf);
+    return 0;
 }
 
 /*
@@ -197,6 +201,10 @@ uint64 sys_print_str()
 */
 uint64 sys_print_int()
 {
+    uint32 num ;
+    arg_uint32(0 , &num);
+    printf("%d" , num);
+    return 0;
 }
 
 /*
@@ -205,6 +213,7 @@ uint64 sys_print_int()
 */
 uint64 sys_fork()
 {
+    return proc_fork();
 }
 
 /*
@@ -213,6 +222,9 @@ uint64 sys_fork()
 */
 uint64 sys_wait()
 {
+    uint64 addr_exit_state;
+    arg_uint64(0 , &addr_exit_state);
+    return proc_wait(addr_exit_state);
 }
 
 /*
@@ -222,6 +234,10 @@ uint64 sys_wait()
 */
 uint64 sys_exit()
 {
+    uint32 exit_code ;
+    arg_uint32(0 , &exit_code);
+    proc_exit(exit_code);
+    panic("sys_exit: returned");
 }
 
 /*
@@ -231,6 +247,10 @@ uint64 sys_exit()
 */
 uint64 sys_sleep()
 {
+    uint64 ntick;
+    arg_uint64(0, &ntick);
+    timer_wait(ntick);
+    return 0;
 }
 
 /*
@@ -238,4 +258,5 @@ uint64 sys_sleep()
 */
 uint64 sys_getpid()
 {
+    return myproc()->pid;
 }

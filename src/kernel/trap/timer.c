@@ -31,6 +31,7 @@ void timer_update(void)
 {
     spinlock_acquire(&system_timer.lk);
     system_timer.ticks ++;
+    proc_wakeup(&system_timer);
     spinlock_release(&system_timer.lk);
 }
 
@@ -44,8 +45,14 @@ uint64 timer_get_ticks(void)
     return ticks;
 }
 
-// TODO(Lab6): 在 timer_update 持锁更新 ticks 后唤醒等待者。
-// TODO(Lab6): 使用 system_timer 资源通道完成 tick 等待。
 void timer_wait(uint64 ntick)
 {
+    spinlock_acquire(&system_timer.lk);
+
+    uint64 start = system_timer.ticks;
+    while (system_timer.ticks - start < ntick) {
+        proc_sleep(&system_timer, &system_timer.lk);
+    }
+
+    spinlock_release(&system_timer.lk);
 }
