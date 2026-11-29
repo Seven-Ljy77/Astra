@@ -248,6 +248,17 @@ void proc_yield()
 }
 
 /*
+    唤醒等待呼叫的进程
+    由proc_exit调用
+    tips: 调用者需要持有p的进程锁
+*/
+static void proc_try_wakeup(proc_t *p)
+{
+    if (p->state == SLEEPING && p->sleep_space == p)
+        p->state = RUNNABLE;
+}
+
+/*
     当父进程退出时, 让它的所有子进程认proczero为父
     因为proczero永不退出, 可以回收子进程的资源
 */
@@ -266,17 +277,6 @@ static void proc_reparent(proc_t *parent) // 传入父指针
         spinlock_release(&p->lk);
     }
     spinlock_release(&proczero->lk);
-}
-
-/*
-    唤醒等待呼叫的进程
-    由proc_exit调用
-    tips: 调用者需要持有p的进程锁
-*/
-static void proc_try_wakeup(proc_t *p)
-{
-    if (p->state == SLEEPING && p->sleep_space == p)
-        p->state = RUNNABLE;
 }
 
 /*
