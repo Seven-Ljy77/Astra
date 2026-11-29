@@ -251,21 +251,21 @@ void proc_yield()
     当父进程退出时, 让它的所有子进程认proczero为父
     因为proczero永不退出, 可以回收子进程的资源
 */
-static void proc_reparent(proc_t *parent)
+static void proc_reparent(proc_t *parent) // 传入父指针
 {
+    spinlock_acquire(&proczero->lk);
     for (int i = 0 ; i < N_PROC ; i++) {
         proc_t *p = &proc_list[i];
-        spinlock_acquire(&p->lk);
-
-        if (p->parent == parent) {
-            p->parent = proczero;
-
-            if (p->state == ZOMBIE)
-                proc_try_wakeup(proczero);
-        }
+        if (p->parent != parent)
+            continue;
         
+        spinlock_acquire(&p->lk);
+        p->parent = proczero;
+        if (p->state == ZOMBIE)
+            proc_try_wakeup(proczero);
         spinlock_release(&p->lk);
     }
+    spinlock_release(&proczero->lk);
 }
 
 /*
@@ -275,12 +275,8 @@ static void proc_reparent(proc_t *parent)
 */
 static void proc_try_wakeup(proc_t *p)
 {
-    spinlock_acquire(&p->lk);
-
     if (p->state == SLEEPING && p->sleep_space == p)
         p->state = RUNNABLE;
-
-    spinlock_release(&p->lk);
 }
 
 /*
@@ -292,11 +288,30 @@ void proc_exit(int exit_code)
     proc_t *p = myproc();
     proc_reparent(p);
 
-    spinlock_acquire(&p->lk);
-    p->exit_code = exit_code;
-    p->state = ZOMBIE;
-    proc_try_wakeup(p->parent);
-    proc_sched();
+    // 读取父指针时持孩子锁，但必须在取得父锁前放开孩子锁。
+    for (;;) {
+        spinlock_acquire(&p->lk);
+        proc_t *parent = p->parent;
+        spinlock_release(&p->lk);
+
+        spinlock_acquire(&parent->lk);
+        spinlock_acquire(&p->lk);
+
+        if (p->parent != parent) {
+            // 等锁期间可能被过继，按新的父子关系重试。
+            spinlock_release(&p->lk);
+            spinlock_release(&parent->lk);
+            continue;
+        }
+
+        p->exit_code = exit_code;
+        p->state = ZOMBIE;
+
+        proc_try_wakeup(parent);
+        spinlock_release(&parent->lk);
+        
+        proc_sched();
+    }
 }
 
 /*
@@ -309,35 +324,54 @@ int proc_wait(uint64 user_addr)
 {
     proc_t *parent = myproc();
 
+    spinlock_acquire(&parent->lk);
     while (1) {
         bool have_child = false;
-        spinlock_acquire(&parent->lk);
 
         for (int i = 0; i < N_PROC; i++) {
             proc_t *child = &proc_list[i];
             if (child->parent != parent)
                 continue;
-
+            
             spinlock_acquire(&child->lk);
-
-            if (child->parent == parent) {
-                have_child = true;
-                if (child->state == ZOMBIE) {
-                    int pid = child->pid;
-                    if (user_addr != 0)
-                        uvm_copyout(parent->pgtbl, user_addr, (uint64)&child->exit_code, sizeof(child->exit_code));
-                    proc_free(child);
-                    spinlock_release(&child->lk);
-                    return pid;
+            have_child = true;
+            if (child->state == ZOMBIE) {
+                int pid = child->pid;
+                if (user_addr != 0) {
+                    // 现有 copyout 遇非法地址会 assert，先检查完整目标范围。
+                    bool valid = user_addr < VA_MAX &&
+                                 sizeof(child->exit_code) < VA_MAX - user_addr;
+                    if (valid) {
+                        for (uint64 j = 0; j < sizeof(child->exit_code); j++) {
+                            pte_t *pte = vm_getpte(parent->pgtbl, user_addr + j, false);
+                            if (pte == NULL ||
+                                (*pte & (PTE_V | PTE_U | PTE_W)) !=
+                                (PTE_V | PTE_U | PTE_W)) {
+                                valid = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!valid) {
+                        spinlock_release(&child->lk);
+                        spinlock_release(&parent->lk);
+                        return -1;
+                    }
+                    uvm_copyout(parent->pgtbl, user_addr,
+                                (uint64)&child->exit_code, sizeof(child->exit_code));
                 }
+                proc_free(child);
+                spinlock_release(&child->lk);
+                spinlock_release(&parent->lk);
+                return pid;
             }
-
             spinlock_release(&child->lk);
         }
-
-        if (!have_child)
+        if (!have_child) {
+            spinlock_release(&parent->lk);
             return -1;
-        
+        }
+
         proc_sleep(parent , &parent->lk);
     }
 }
