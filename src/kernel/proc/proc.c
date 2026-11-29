@@ -194,6 +194,41 @@ void proc_free(proc_t *p)
 */
 int proc_fork()
 {
+    proc_t *parent = myproc();
+    assert(parent != NULL, "proc_fork: no current process");
+
+    proc_t *child = proc_alloc();
+    if (child == NULL)
+        return -1;
+
+    uvm_copy_pgtbl(parent->pgtbl, child->pgtbl, parent->heap_top,
+                   parent->ustack_npage, parent->mmap);
+    child->heap_top = parent->heap_top;
+    child->ustack_npage = parent->ustack_npage;
+    memmove(child->name, parent->name, sizeof(child->name));
+
+    mmap_region_t **list = &child->mmap;
+    for (mmap_region_t *src = parent->mmap; src != NULL; src = src->next) {
+        mmap_region_t *node = mmap_region_alloc();
+        node->begin = src->begin;
+        node->npages = src->npages;
+        node->next = NULL;
+        *list = node;
+        list = &(node->next);
+    }
+
+    memmove(child->tf, parent->tf, sizeof(*child->tf));
+    child->tf->a0 = 0;
+    
+    child->tf->user_to_kern_epc += 4;
+
+    child->parent = parent;
+    int pid = child->pid;
+    child->state = RUNNABLE;
+
+    // proc_alloc 会带锁返回，需要手动释放
+    spinlock_release(&child->lk);
+    return pid;
 }
 
 /*
@@ -235,6 +270,7 @@ static void proc_try_wakeup(proc_t *p)
 */
 void proc_exit(int exit_code)
 {
+
 }
 
 /*
