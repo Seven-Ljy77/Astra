@@ -14,11 +14,7 @@ extern void swtch(context_t *old, context_t *new);
 // in trap/trap_user.c
 extern void trap_user_return();
 
-// Lab6: 进程槽位数组，初始化与分配逻辑由 proc_init/proc_alloc 完成。
 static proc_t proc_list[N_PROC];
-
-// TODO(Lab6): 改造 proc_make_first 时，将 proczero 改为指向进程槽位的指针。
-// 当前暂时保留旧的首进程对象及其初始化实现。
 static proc_t *proczero;
 
 // 获得一个初始化过的用户页表
@@ -72,10 +68,7 @@ void proc_make_first()
     proczero->state = RUNNABLE;
     spinlock_release(&proczero->lk);
 }
-/* TODO(Lab6): 将上方单进程 proczero 改为指向 proc_list 槽位的指针；
- * 保留并改造 proc_make_first，初始化后解锁返回，不再直接 swtch。
- * 以下教师框架尚未实现，勿将旧初始化路径视为 lab6 调度实现。
- */
+
 // 全局pid + 保护它的锁
 static int global_pid;
 static spinlock_t pid_lk;
