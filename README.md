@@ -26,3 +26,5 @@ git checkout lab1
 `lab5` 实验报告：[docs/lab5/README.md](docs/lab5/README.md)
 
 `lab6` 实验报告：[docs/lab6/README.md](docs/lab6/README.md)
+
+`lab7` 实验报告：[docs/lab7/README.md](docs/lab7/README.md)
