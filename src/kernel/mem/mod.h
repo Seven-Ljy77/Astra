@@ -4,3 +4,4 @@
 #include "../lock/mod.h"
 #include "../lib/mod.h"
 #include "../trap/mod.h"
+#include "../fs/type.h"

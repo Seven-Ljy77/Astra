@@ -4,6 +4,7 @@
 #include "mem/mod.h"
 #include "trap/mod.h"
 #include "proc/mod.h"
+#include "fs/mod.h"
 //_entry_secondary是HSM启动其他hart的入口
 extern void _entry_secondary(void);
 
@@ -20,6 +21,7 @@ void main(void)
         pmem_init();
         kvm_init();
         mmap_init();
+        virtio_disk_init();
 
         // trap中各个CPU共享的初始化: PLIC和系统时钟
         // 必须放在其他hart启动之前, 否则它们可能在初始化完成前就走进中断

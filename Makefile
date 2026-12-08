@@ -34,6 +34,10 @@ endif
 # 定义各模块路径
 KernelPath = src/kernel
 UserPath = src/user
+MKFSPath = src/mkfs
+# 磁盘映像 (由mkfs生成, QEMU启动时作为virtio磁盘挂载)
+DISKIMG = $(TARGET)/mkfs/disk.img
+MKFS = $(TARGET)/mkfs/mkfs
 # 内核链接脚本
 KERNEL_LD  = $(TARGET)/kernel/kernel.ld
 # 用户程序链接脚本 (用户程序从USER_BASE = 0x1000开始执行)
@@ -62,6 +66,16 @@ UserOBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(filter %.c, $(UserSo
 QEMU     = qemu-system-riscv64  # 指定QEMU程序
 QEMUOPTS = -machine virt -bios default -kernel $(ELFKernel)  # 使用OpenSBI启动S-mode内核
 QEMUOPTS += -m 130M -smp $(CPUNUM) -nographic  # 物理内存从0x80000000到0x88200000
+QEMUOPTS += -drive file=$(DISKIMG),if=none,format=raw,id=x0  # 初始磁盘映像
+QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟磁盘设备
+
+# 实验测试: make run TEST=<编号>, 编号由src/user/initcode.c解释
+# Lab7的buffer测试(2/3)需要把N_BUFFER缩小到N_BUFFER_TEST
+TEST ?= 1
+CFLAGS += -DTEST_CASE=$(TEST)
+ifneq ($(filter 2 3,$(TEST)),)
+CFLAGS += -DFS_TEST_BUFFER
+endif
 
 # 调试相关配置
 GDBPORT = $(shell expr `id -u` % 5000 + 25000)  # 动态计算GDB端口号
@@ -87,11 +101,13 @@ cr:
 # 运行目标：先构建再启动QEMU
 .PHONY: build run debug clean
 ifeq ($(PLATFORM),qemu)
-run: build
+run: build $(MKFS)
+	$(MKFS) $(DISKIMG)
 	$(QEMU) $(QEMUOPTS)
 
 # 调试目标：启动带GDB调试的QEMU
-debug: $(ELFKernel) .gdbinit
+debug: $(ELFKernel) $(MKFS) .gdbinit
+	$(MKFS) $(DISKIMG)
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
 else
 run debug:
@@ -100,7 +116,7 @@ run debug:
 endif
 
 # 构建目标：创建输出目录并编译内核
-build: $(TARGET) $(ELFKernel)
+build: $(TARGET) $(ELFKernel) $(MKFS)
 ifeq ($(PLATFORM),vf2)
 build: $(NakedKernel)
 endif
@@ -116,8 +132,10 @@ $(TARGET):
 	@mkdir -p $(TARGET)/kernel/mem
 	@mkdir -p $(TARGET)/kernel/trap
 	@mkdir -p $(TARGET)/kernel/proc
+	@mkdir -p $(TARGET)/kernel/fs
 	@mkdir -p $(TARGET)/kernel/syscall
 	@mkdir -p $(TARGET)/user
+	@mkdir -p $(TARGET)/mkfs
 
 # 编译规则：将汇编文件(.S)编译为目标文件(.o)
 $(TARGET)/kernel/%.o: $(KernelPath)/%.S | $(TARGET)
@@ -156,6 +174,10 @@ $(NakedKernel): $(ELFKernel)
 # 链接生成内核ELF文件
 $(ELFKernel): $(KernelOBJ) $(KERNEL_LD)
 	$(LD) $(LDFLAGS) -T $(KERNEL_LD) $(KernelOBJ) -o $@
+
+# 构建mkfs (它运行在宿主机Linux上, 不是我们的内核, 因此使用宿主机的gcc)
+$(MKFS): $(MKFSPath)/mkfs.c $(MKFSPath)/mkfs.h | $(TARGET)
+	gcc -std=gnu11 -Wall -Werror -I. -o $@ $<
 
 # 清理目标：删除输出目录
 clean:

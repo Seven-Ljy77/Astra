@@ -11,6 +11,10 @@ static pgtbl_t kernel_pgtbl;
 // 提示：使用 VA_TO_VPN + PTE_TO_PA + PA_TO_PTE
 pte_t *vm_getpte(pgtbl_t pgtbl, uint64 va, bool alloc)
 {
+    // pgtbl为NULL代表使用内核页表 (内核页表是static的, 其他文件拿不到它,
+    // 例如virtio驱动需要翻译内核栈上的地址)
+    if (pgtbl == NULL)
+        pgtbl = kernel_pgtbl;
     // 每一级页表的查询索引为虚拟地址 va 的对应 9 位 bit
     // 用 VA_TO_VPN(va , ) 来获取 va 中对应级别的索引
     // 通过索引查对应页表可以获得对应 PTE 页表项
@@ -109,6 +113,7 @@ void kvm_init()
 {
     // 要映射的区域：
     // UART : 0x10000000ul(UART_BASE) ~ (UART_BASE + PGSIZE)
+    // VIRTIO : 0x10001000ul(VIRTIO_BASE) ~ (VIRTIO_BASE + PGSIZE) 虚拟磁盘的寄存器
     // PLIC : 0x0c000000ul(PLIC_BASE) ~ 0x0c000000ul + 0x04000000ul(PLIC_BASE + PLIC_SIZE)
     // 内核代码 : KERNEL_BASE ~ KERNEL_DATA
     // 内核数据 : KERNEL_DATA ~ ALLOC_BEGIN
@@ -119,6 +124,7 @@ void kvm_init()
     kernel_pgtbl = pmem_alloc(true);
 
     vm_mappages(kernel_pgtbl , (uint64)UART_BASE , (uint64)UART_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
+    vm_mappages(kernel_pgtbl , (uint64)VIRTIO_BASE , (uint64)VIRTIO_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
     vm_mappages(kernel_pgtbl , (uint64)PLIC_BASE , (uint64)PLIC_BASE , (uint64)PLIC_SIZE , PTE_R | PTE_W);
     vm_mappages(kernel_pgtbl , (uint64)KERNEL_BASE , (uint64)KERNEL_BASE , (uint64)KERNEL_DATA - (uint64)KERNEL_BASE , PTE_R | PTE_X);
     vm_mappages(kernel_pgtbl , (uint64)KERNEL_DATA , (uint64)KERNEL_DATA , (uint64)ALLOC_END - (uint64)KERNEL_DATA , PTE_R | PTE_W);

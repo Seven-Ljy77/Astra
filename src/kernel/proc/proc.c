@@ -92,6 +92,15 @@ static void proc_return()
     assert(spinlock_holding(&p->lk), "proc_return: proc lock not held");
 
     spinlock_release(&p->lk);
+
+    // 文件系统初始化需要读磁盘(会睡眠), 只能在进程上下文中进行
+    // proczero是第一个进入这里的进程, 此时系统中没有其他进程, 因此不存在竞争
+    static bool fs_inited = false;
+    if (!fs_inited) {
+        fs_inited = true;
+        fs_init();
+    }
+
     trap_user_return();
 }
 
@@ -461,7 +470,6 @@ void proc_scheduler()
             p->state = RUNNING;
             cpu->proc = p;
 
-            printf("proc %d is running\n", p->pid);
 
             swtch(&cpu->ctx, &p->ctx);
 
