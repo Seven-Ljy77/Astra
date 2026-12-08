@@ -2,6 +2,213 @@
 
 super_block_t sb; /* 超级块 */
 
+file_t file_table[N_FILE]; // 文件资源池
+spinlock_t lk_file_table;  // 保护它的锁 (file->ref)
+
+/* 初始化file_table */
+void file_init()
+{
+	spinlock_init(&lk_file_table, "file_table");
+	for (int i = 0; i < N_FILE; i++) {
+		file_table[i].ip = NULL;
+		file_table[i].ref = 0;
+	}
+}
+
+/* 从file_table中获取1个空闲file (ref=1), 资源耗尽返回NULL */
+file_t* file_alloc()
+{
+	spinlock_acquire(&lk_file_table);
+	for (int i = 0; i < N_FILE; i++) {
+		file_t *file = &file_table[i];
+		if (file->ref == 0) {
+			file->ref = 1;
+			file->ip = NULL;
+			file->readable = false;
+			file->writbale = false;
+			file->offset = 0;
+			spinlock_release(&lk_file_table);
+			return file;
+		}
+	}
+	spinlock_release(&lk_file_table);
+	return NULL;
+}
+
+/*
+	根据路径打开文件 (指定打开模式)
+	FILE_OPEN_CREATE: 文件不存在时创建普通文件
+	FILE_OPEN_READ / FILE_OPEN_WRITE: 要求文件可读/可写, 至少指定一个
+	成功返回file, 失败返回NULL
+*/
+file_t* file_open(char *path, uint32 open_mode)
+{
+	if ((open_mode & (FILE_OPEN_READ | FILE_OPEN_WRITE)) == 0)
+		return NULL;
+
+	/* step-1: 找到(或创建)inode */
+	inode_t *ip = path_to_inode(path);
+	if (ip == NULL && (open_mode & FILE_OPEN_CREATE))
+		ip = path_create_inode(path, INODE_TYPE_DATA, INODE_MAJOR_DEFAULT, INODE_MINOR_DEFAULT);
+	if (ip == NULL)
+		return NULL;
+
+	/* step-2: 检查打开模式是否合法 */
+	inode_lock(ip);
+	bool legal = true;
+	if (ip->disk_info.type == INODE_TYPE_DIR)
+		legal = !(open_mode & FILE_OPEN_WRITE);  /* 目录不能当作数据写入 */
+	else if (ip->disk_info.type == INODE_TYPE_DIVICE)
+		legal = device_open_check(ip->disk_info.major, open_mode);
+	inode_unlock(ip);
+
+	/* step-3: 占用一个file */
+	file_t *file = legal ? file_alloc() : NULL;
+	if (file == NULL) {
+		inode_put(ip);
+		return NULL;
+	}
+	file->ip = ip;
+	file->readable = (open_mode & FILE_OPEN_READ) != 0;
+	file->writbale = (open_mode & FILE_OPEN_WRITE) != 0;
+	file->offset = 0;
+	return file;
+}
+
+/* 关闭文件: 引用数减到0时释放file, 并放弃对inode的引用 */
+void file_close(file_t *file)
+{
+	spinlock_acquire(&lk_file_table);
+	assert(file->ref > 0, "file_close: ref underflow");
+	if (--file->ref > 0) {
+		spinlock_release(&lk_file_table);
+		return;
+	}
+	inode_t *ip = file->ip;
+	file->ip = NULL;
+	spinlock_release(&lk_file_table);
+
+	inode_put(ip); /* 可能触发inode的删除(读写磁盘), 不能持自旋锁 */
+}
+
+/* 读取文件内容, 返回读到的字节数量 */
+uint32 file_read(file_t* file, uint32 len, uint64 dst, bool is_user_dst)
+{
+	if (!file->readable)
+		return 0;
+
+	inode_t *ip = file->ip;
+	uint32 read_len = 0;
+
+	inode_lock(ip);
+	uint16 type = ip->disk_info.type;
+	if (type == INODE_TYPE_DATA) {
+		read_len = inode_read_data(ip, file->offset, len, (void*)dst, is_user_dst);
+		file->offset += read_len;
+		inode_unlock(ip);
+	} else if (type == INODE_TYPE_DIVICE) {
+		uint16 major = ip->disk_info.major;
+		inode_unlock(ip); /* 设备可能长时间阻塞(例如等待键盘输入), 不能一直占着inode锁 */
+		read_len = device_read_data(major, len, dst, is_user_dst);
+	} else {
+		inode_unlock(ip); /* 目录的内容通过get_dentries获取, 不支持直接read */
+	}
+	return read_len;
+}
+
+/* 写入文件内容, 返回写入的字节数量 */
+uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src)
+{
+	if (!file->writbale)
+		return 0;
+
+	inode_t *ip = file->ip;
+	uint32 write_len = 0;
+
+	inode_lock(ip);
+	uint16 type = ip->disk_info.type;
+	if (type == INODE_TYPE_DATA) {
+		write_len = inode_write_data(ip, file->offset, len, (void*)src, is_user_src);
+		file->offset += write_len;
+		inode_unlock(ip);
+	} else if (type == INODE_TYPE_DIVICE) {
+		uint16 major = ip->disk_info.major;
+		inode_unlock(ip);
+		write_len = device_write_data(major, len, src, is_user_src);
+	} else {
+		inode_unlock(ip);
+	}
+	return write_len;
+}
+
+/*
+	读/写指针的移动
+	对于不合理的lseek_offset, 只做尽力而为的移动: 结果被限制在[0, size]内
+	(inode_write_data不允许数据之间存在空洞, 所以offset不能超过size)
+	返回新的file->offset
+*/
+uint32 file_lseek(file_t *file, uint32 lseek_offset, uint32 lseek_flag)
+{
+	inode_t *ip = file->ip;
+
+	inode_lock(ip);
+	if (ip->disk_info.type == INODE_TYPE_DIVICE) {
+		inode_unlock(ip);
+		return file->offset; /* 设备文件没有"位置"的概念 */
+	}
+
+	uint64 size = ip->disk_info.size;
+	uint64 new_offset = file->offset;
+	switch (lseek_flag) {
+	case FILE_LSEEK_SET:
+		new_offset = lseek_offset;
+		break;
+	case FILE_LSEEK_ADD:
+		new_offset = (uint64)file->offset + lseek_offset;
+		break;
+	case FILE_LSEEK_SUB:
+		new_offset = file->offset > lseek_offset ? file->offset - lseek_offset : 0;
+		break;
+	default:
+		break;
+	}
+	if (new_offset > size)
+		new_offset = size;
+	file->offset = (uint32)new_offset;
+	inode_unlock(ip);
+
+	return file->offset;
+}
+
+/* file->ref++ with lock protect */
+file_t* file_dup(file_t* file)
+{
+	spinlock_acquire(&lk_file_table);
+	assert(file->ref > 0, "file_dup: ref is zero");
+	file->ref++;
+	spinlock_release(&lk_file_table);
+	return file;
+}
+
+/* 获取文件参数并拷贝到用户空间, 成功返回0, 失败返回-1 */
+uint32 file_get_stat(file_t* file, uint64 user_dst)
+{
+	file_stat_t stat;
+	inode_t *ip = file->ip;
+
+	inode_lock(ip);
+	stat.type = ip->disk_info.type;
+	stat.nlink = ip->disk_info.nlink;
+	stat.size = ip->disk_info.size;
+	stat.inode_num = ip->inode_num;
+	stat.offset = file->offset;
+	inode_unlock(ip);
+
+	if (uvm_copyout(myproc()->pgtbl, user_dst, (uint64)&stat, sizeof(stat)) < 0)
+		return (uint32)-1;
+	return 0;
+}
+
 /* 基于superblock输出磁盘布局信息 (for debug) */
 static void sb_print()
 {
@@ -35,10 +242,14 @@ void fs_init()
 	/* 3. 输出磁盘布局信息 (for debug) */
 	sb_print();
 
-	/* 4. 初始化inode缓存 */
+	/* 4. 初始化inode缓存和file_table */
 	inode_init();
+	file_init();
 
 #ifdef FS_SELFTEST
-	fs_selftest(); /* 实验自测 */
+	fs_selftest(); /* Lab8的自测依赖干净的磁盘布局, 所以这种情况下不创建设备文件 */
+#elif !defined(LAB_SELFTEST)
+	/* 5. 保证/dev下的设备文件存在 */
+	device_init();
 #endif
 }

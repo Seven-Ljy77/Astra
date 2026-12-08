@@ -43,6 +43,36 @@ uint32 dentry_search(inode_t *ip, char *name)
 }
 
 /*
+	在目录ip中查找是否存在序号为inode_num的目录项
+	如果存在则将它的名字拷贝到name(缓冲区至少MAXLEN_FILENAME字节), 返回name_len
+	如果不存在则返回-1
+	"."和".."不参与匹配: 它们指向自己/父目录, 不代表"某个名字下的子节点"
+	注意: 调用者需要持有ip->slk
+*/
+uint32 dentry_search_2(inode_t *ip, uint32 inode_num, char *name)
+{
+	assert(sleeplock_holding(&ip->slk), "dentry_search_2: slk!");
+	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_search_2: not dir!");
+
+	if (ip->disk_info.index[0] == 0)
+		return (uint32)-1;
+
+	uint32 name_len = (uint32)-1;
+	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
+	for (dentry_t *de = (dentry_t *)buf->data; de < (dentry_t *)(buf->data + BLOCK_SIZE); de++) {
+		if (de->name[0] == 0 || de->inode_num != inode_num)
+			continue;
+		if (strncmp(de->name, ".", MAXLEN_FILENAME) == 0 || strncmp(de->name, "..", MAXLEN_FILENAME) == 0)
+			continue;
+		name_len = strlen(de->name);
+		memmove(name, de->name, name_len + 1);
+		break;
+	}
+	buffer_put(buf);
+	return name_len;
+}
+
+/*
 	在目录ip中寻找空闲槽位, 插入新的dentry
 	如果成功插入则返回这个目录项的偏移量(还需要更新size)
 	如果插入失败(没有空间/发生重名)返回-1
@@ -131,6 +161,38 @@ uint32 dentry_delete(inode_t *ip, char *name)
 	return inode_num;
 }
 
+/*
+	向缓冲区[dst, dst + len)中填充有效的dentry (包括"."和"..")
+	返回成功填充的数据量(字节), 总是sizeof(dentry_t)的整数倍
+	注意: 调用者需持有ip->slk
+*/
+uint32 dentry_transmit(inode_t *ip, uint64 dst, uint32 len, bool is_user_dst)
+{
+	assert(sleeplock_holding(&ip->slk), "dentry_transmit: slk!");
+	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_transmit: not dir!");
+
+	if (ip->disk_info.index[0] == 0)
+		return 0;
+
+	uint32 total = 0;
+	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
+	for (dentry_t *de = (dentry_t *)buf->data; de < (dentry_t *)(buf->data + BLOCK_SIZE); de++) {
+		if (de->name[0] == 0)
+			continue;
+		if (len - total < sizeof(dentry_t))
+			break;
+
+		if (is_user_dst) {
+			if (uvm_copyout(myproc()->pgtbl, dst + total, (uint64)de, sizeof(dentry_t)) < 0)
+				break;
+		} else
+			memmove((void *)(dst + total), de, sizeof(dentry_t));
+		total += sizeof(dentry_t);
+	}
+	buffer_put(buf);
+	return total;
+}
+
 /* 输出目录中所有有效目录项的信息 (for debug) */
 void dentry_print(inode_t *ip)
 {
@@ -201,18 +263,26 @@ static char* get_element(char *path, char *name)
     return path;
 }
 /*
-	根据文件路径(/A/B/C)查找对应inode(inode_B or inode_C)
+	根据文件路径(/A/B/C 或 ./B/C 或 ../B/C)查找对应inode(inode_B or inode_C)
 	如果find_parent_inode == true, 返回父节点inode, name为下一级子节点的名字
 	如果find_parent_inode == false, 返回子节点inode, name无意义
 	如果失败返回NULL
 */
 static inode_t* __path_to_inode(char *path, char *name, bool find_parent_inode)
 {
-	/* 本实验只支持绝对路径 */
-	if (path == NULL || path[0] != '/')
+	if (path == NULL || path[0] == 0)
 		return NULL;
 
-	inode_t *ip = inode_get(ROOT_INODE);
+	/* 绝对路径从根目录开始, 相对路径从当前进程的工作目录开始 */
+	inode_t *ip;
+	if (path[0] == '/') {
+		ip = inode_get(ROOT_INODE);
+	} else {
+		proc_t *p = myproc();
+		if (p == NULL || p->cwd == NULL)
+			return NULL;
+		ip = inode_dup(p->cwd);
+	}
 	inode_t *next;
 	uint32 inode_num;
 
@@ -272,4 +342,229 @@ inode_t* path_to_inode(char *path)
 inode_t* path_to_parent_inode(char *path, char *name)
 {
 	return __path_to_inode(path, name, true);
+}
+
+/*
+	将目录inode对应的绝对路径填入path中(缓冲区长度为len), 例如"/AAA/BBB"
+	做法是从ip出发沿着".."目录项回溯到根节点, 每一步在父目录里反查自己的名字
+	因此缓冲区是从后往前填充的, 成功返回偏移量(从path+offset开始是有效的字符串), 失败返回-1
+	注意: 调用者不能持有ip->slk
+*/
+uint32 inode_to_path(inode_t *ip, char *path, uint32 len)
+{
+	char name[MAXLEN_FILENAME];
+	uint32 offset = len;
+
+	if (len < 2)
+		return (uint32)-1;
+	path[--offset] = 0;
+
+	inode_t *cur = inode_dup(ip);
+	while (cur->inode_num != ROOT_INODE) {
+		/* 1. 通过".."找到父目录 */
+		inode_lock(cur);
+		uint32 parent_num = INVALID_INODE_NUM;
+		if (cur->disk_info.type == INODE_TYPE_DIR)
+			parent_num = dentry_search(cur, "..");
+		inode_unlock(cur);
+		if (parent_num == INVALID_INODE_NUM) {
+			inode_put(cur);
+			return (uint32)-1;
+		}
+		inode_t *parent = inode_get(parent_num);
+
+		/* 2. 在父目录里反查cur的名字 */
+		inode_lock(parent);
+		uint32 name_len = dentry_search_2(parent, cur->inode_num, name);
+		inode_unlock(parent);
+
+		/* 3. 把"/名字"放在已有部分的前面 */
+		if (name_len == (uint32)-1 || offset < name_len + 1) {
+			inode_put(parent);
+			inode_put(cur);
+			return (uint32)-1;
+		}
+		offset -= name_len;
+		memmove(path + offset, name, name_len);
+		path[--offset] = '/';
+
+		inode_put(cur);
+		cur = parent;
+	}
+	inode_put(cur);
+
+	/* 根目录本身的路径是"/" */
+	if (offset == len - 1)
+		path[--offset] = '/';
+	return offset;
+}
+
+/*
+	基于path创建新的inode (普通文件/目录/设备文件)
+	做法: 找到父目录 -> 检查重名 -> 申请inode -> (目录需要初始化"."和"..") -> 在父目录里增加目录项
+	成功返回inode(引用数+1, 未加锁), 失败返回NULL
+*/
+inode_t* path_create_inode(char *path, uint16 type, uint16 major, uint16 minor)
+{
+	char name[MAXLEN_FILENAME];
+	inode_t *parent = path_to_parent_inode(path, name);
+	if (parent == NULL)
+		return NULL;
+
+	inode_lock(parent);
+	if (parent->disk_info.type != INODE_TYPE_DIR ||
+		strncmp(name, ".", MAXLEN_FILENAME) == 0 || strncmp(name, "..", MAXLEN_FILENAME) == 0 ||
+		dentry_search(parent, name) != INVALID_INODE_NUM) {
+		inode_unlock(parent);
+		inode_put(parent);
+		return NULL;
+	}
+
+	inode_t *ip = inode_create(type, major, minor);
+	if (ip == NULL) {
+		inode_unlock(parent);
+		inode_put(parent);
+		return NULL;
+	}
+
+	bool ok = true;
+
+	/* 新目录在对外可见之前先写好"."和".." */
+	if (type == INODE_TYPE_DIR) {
+		inode_lock(ip);
+		ip->disk_info.nlink = 2; /* 父目录中的目录项 + 自己的"." */
+		ok = dentry_create(ip, ip->inode_num, ".") != (uint32)-1 &&
+			dentry_create(ip, parent->inode_num, "..") != (uint32)-1;
+		inode_unlock(ip);
+	}
+
+	if (ok)
+		ok = dentry_create(parent, ip->inode_num, name) != (uint32)-1;
+
+	if (!ok) {
+		/* 回滚: 没有任何目录项指向它, nlink归零后inode_put会把它彻底删除 */
+		inode_lock(ip);
+		ip->disk_info.nlink = 0;
+		inode_rw(ip, true);
+		inode_unlock(ip);
+		inode_put(ip);
+		ip = NULL;
+	}
+
+	inode_unlock(parent);
+	inode_put(parent);
+	return ip;
+}
+
+/*
+	构建文件硬链接 (new_path 指向 old_path 指向的 inode)
+	核心操作包括 nlink++ 和 dentry_create()
+	注意: old_path指向的inode不能是目录类型的 (否则目录树会出现环)
+	成功返回0, 失败返回-1
+*/
+uint32 path_link(char *old_path, char *new_path)
+{
+	char name[MAXLEN_FILENAME];
+
+	inode_t *ip = path_to_inode(old_path);
+	if (ip == NULL)
+		return (uint32)-1;
+
+	/* step-1: nlink++ */
+	inode_lock(ip);
+	if (ip->disk_info.type == INODE_TYPE_DIR) {
+		inode_unlock(ip);
+		inode_put(ip);
+		return (uint32)-1;
+	}
+	ip->disk_info.nlink++;
+	inode_rw(ip, true);
+	inode_unlock(ip);
+
+	/* step-2: 在new_path的父目录中增加目录项 */
+	bool ok = false;
+	inode_t *parent = path_to_parent_inode(new_path, name);
+	if (parent != NULL) {
+		inode_lock(parent);
+		if (parent->disk_info.type == INODE_TYPE_DIR &&
+			strncmp(name, ".", MAXLEN_FILENAME) != 0 && strncmp(name, "..", MAXLEN_FILENAME) != 0)
+			ok = dentry_create(parent, ip->inode_num, name) != (uint32)-1;
+		inode_unlock(parent);
+		inode_put(parent);
+	}
+
+	/* 失败则撤销nlink++ */
+	if (!ok) {
+		inode_lock(ip);
+		ip->disk_info.nlink--;
+		inode_rw(ip, true);
+		inode_unlock(ip);
+	}
+	inode_put(ip);
+	return ok ? 0 : (uint32)-1;
+}
+
+/*
+	解除文件硬链接: 删除目录项, nlink--
+	当nlink减到0且没有人再使用这个inode时, inode_put会自动释放它占用的磁盘资源
+	不允许删除"."和".."以及非空目录
+	成功返回0, 失败返回-1
+*/
+uint32 path_unlink(char *path)
+{
+	char name[MAXLEN_FILENAME];
+
+	inode_t *parent = path_to_parent_inode(path, name);
+	if (parent == NULL)
+		return (uint32)-1;
+
+	if (strncmp(name, ".", MAXLEN_FILENAME) == 0 || strncmp(name, "..", MAXLEN_FILENAME) == 0) {
+		inode_put(parent);
+		return (uint32)-1;
+	}
+
+	/* 加锁顺序: 先父目录, 再子节点 */
+	inode_lock(parent);
+	uint32 inode_num = parent->disk_info.type == INODE_TYPE_DIR ? dentry_search(parent, name) : INVALID_INODE_NUM;
+	if (inode_num == INVALID_INODE_NUM) {
+		inode_unlock(parent);
+		inode_put(parent);
+		return (uint32)-1;
+	}
+
+	inode_t *ip = inode_get(inode_num);
+	inode_lock(ip);
+
+	/* 目录必须是空的: 除了"."和".."以外没有其他有效目录项 */
+	if (ip->disk_info.type == INODE_TYPE_DIR) {
+		uint32 count = 0;
+		if (ip->disk_info.index[0] != 0) {
+			buffer_t *buf = buffer_get(ip->disk_info.index[0]);
+			for (dentry_t *de = (dentry_t *)buf->data; de < (dentry_t *)(buf->data + BLOCK_SIZE); de++) {
+				if (de->name[0] != 0)
+					count++;
+			}
+			buffer_put(buf);
+		}
+		if (count > 2) {
+			inode_unlock(ip);
+			inode_unlock(parent);
+			inode_put(ip);
+			inode_put(parent);
+			return (uint32)-1;
+		}
+	}
+
+	dentry_delete(parent, name);
+	if (ip->disk_info.type == INODE_TYPE_DIR)
+		ip->disk_info.nlink = 0; /* 目录只有一个名字(其余的链接是它自己的"."), 删除后无法再被访问 */
+	else
+		ip->disk_info.nlink--;
+	inode_rw(ip, true);
+
+	inode_unlock(ip);
+	inode_unlock(parent);
+	inode_put(ip);     /* nlink == 0 且这是最后一个引用时, 在这里释放磁盘资源 */
+	inode_put(parent);
+	return 0;
 }
