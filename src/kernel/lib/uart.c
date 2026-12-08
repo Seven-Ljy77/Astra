@@ -64,25 +64,15 @@ int uart_getc_sync(void)
 		return -1;
 }
 
-// 中断处理(键盘输入->屏幕输出)
+// 中断处理: 把UART收到的字符交给控制台做行编辑
 void uart_intr(void)
 {
 	while (1)
 	{
 		int c = uart_getc_sync();
 		if (c == -1)
-		    break;
-        
-        if (c == 10 || c == 13) { // \n \r
-            uart_putc_sync('\r');
-            uart_putc_sync('\n');
-        }
-        else if (c == 8 || c == 127) { // \b
-            uart_putc_sync('\b');
-            uart_putc_sync(' ');
-            uart_putc_sync('\b');
-        }
-        else
-		    uart_putc_sync(c);
+			break;
+
+		cons_edit(c);
 	}
 }

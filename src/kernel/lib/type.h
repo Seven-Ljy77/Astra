@@ -54,3 +54,15 @@ typedef struct cpu
     proc_t *proc;  // cpu上运行的进程
     context_t ctx; // 内核自身上下文
 } cpu_t;
+
+// 控制台: 在UART之上提供行缓冲的输入输出 (console.c)
+#define CONSOLE_INPUT_BUF 128
+
+typedef struct console
+{
+    spinlock_t lk;
+    char buf[CONSOLE_INPUT_BUF]; // 环形输入缓冲区
+    int read_idx;                // 读者已消费到的位置
+    int writ_idx;                // 已提交(按下回车)的位置, [read_idx, writ_idx)可读
+    int edit_idx;                // 正在编辑的位置, [writ_idx, edit_idx)是未提交的当前行
+} console_t;
