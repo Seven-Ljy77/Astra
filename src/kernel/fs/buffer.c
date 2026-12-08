@@ -1,5 +1,8 @@
 #include "mod.h"
 
+/* 缓冲区申请物理页时, 给内核其他用途(页表、trapframe等)保留的页面数 */
+#define BUFFER_KERN_RESERVE 256
+
 static buffer_node_t buf_cache[N_BUFFER];
 static buffer_node_t buf_head_active, buf_head_inactive;
 static spinlock_t lk_buf_cache;
@@ -126,8 +129,22 @@ buffer_t* buffer_get(uint32 block_num)
 	assert(node != &buf_head_inactive, "buffer_get: no free buffer");
 	buf = &node->buf;
 	assert(buf->ref == 0, "buffer_get: victim in use");
-	if (buf->data == NULL)
-		buf->data = pmem_alloc(true);
+	if (buf->data == NULL) {
+		buf->data = pmem_alloc_reserve(true, BUFFER_KERN_RESERVE);
+		if (buf->data == NULL) {
+			/*
+				内核物理页紧张(缓冲区不能把页表、trapframe需要的页全部吃光):
+				从最不活跃的、占有物理页的buffer手里把页面抢过来
+			*/
+			buffer_node_t *donor = node->prev;
+			while (donor != &buf_head_inactive && donor->buf.data == NULL)
+				donor = donor->prev;
+			assert(donor != &buf_head_inactive, "buffer_get: out of memory");
+			buf->data = donor->buf.data;
+			donor->buf.data = NULL;
+			donor->buf.block_num = BLOCK_NUM_UNUSED;
+		}
+	}
 	buf->block_num = block_num;
 	buf->ref = 1;
 	insert_node(node, true, false);

@@ -35,28 +35,30 @@ void pmem_init(void)
 }
 
 // 尝试返回一个可分配的清零后的物理页
-// 失败则panic锁死
-void *pmem_alloc(bool in_kernel) // true : 从 kern_region 分配      false : 从 user_region 分配
+// 如果区域内空闲页面数不超过reserve, 说明余量不足, 返回NULL (用于"可以失败"的场合, 例如磁盘缓冲)
+void *pmem_alloc_reserve(bool in_kernel, uint32 reserve) // true : 从 kern_region 分配      false : 从 user_region 分配
 {
     alloc_region_t *region = in_kernel ? &kern_region : &user_region;
-
     spinlock_acquire(&region->lk);  // 必须放在读取 *page 前，否则多个核会同时拿到同一个 page 地址
-
     page_node_t *page = region->list_head.next;
-
-    if (page == NULL) {
+    if (page == NULL || region->allocable <= reserve) {
         spinlock_release(&region->lk);
-        assert(false , (char *)((in_kernel) ? "Kernel Memory Exhausted" : "User Memory Exhausted"));
         return NULL;
     }
-    
     region->list_head.next = page->next;
     region->allocable --;
-
     spinlock_release(&region->lk);
-
     memset((void *)page , (uint8)0 , (uint32)PGSIZE);
+    return page;
+}
 
+// 尝试返回一个可分配的清零后的物理页
+// 失败则panic锁死
+void *pmem_alloc(bool in_kernel)
+{
+    void *page = pmem_alloc_reserve(in_kernel , 0);
+    if (page == NULL)
+        panic(in_kernel ? "Kernel Memory Exhausted" : "User Memory Exhausted");
     return page;
 }
 

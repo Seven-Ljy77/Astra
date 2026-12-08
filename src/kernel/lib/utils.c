@@ -9,16 +9,30 @@ void memset(void *begin, uint8 data, uint32 n)
 }
 
 // 从src向dst拷贝n个字节的数据
+// 允许两段内存重叠: dst落在src后面时必须从后往前拷, 否则会覆盖还没拷贝的数据
 void memmove(void *dst, const void *src, uint32 n)
 {
     char *d = dst;
     const char *s = src;
-    while (n--)
+    if (d < s || d >= s + n)
     {
-        *d = *s;
-        d++;
-        s++;
+        while (n--)
+            *d++ = *s++;
     }
+    else
+    {
+        d += n;
+        s += n;
+        while (n--)
+            *--d = *--s;
+    }
+}
+
+// 编译器在处理结构体赋值时会隐式调用memcpy, 因此内核必须自己提供它
+void *memcpy(void *dst, const void *src, unsigned long n)
+{
+    memmove(dst, src, (uint32)n);
+    return dst;
 }
 
 // 字符串p的前n个字符与q做比较
@@ -31,4 +45,13 @@ int strncmp(const char *p, const char *q, uint32 n)
     if (n == 0)
         return 0;
     return (uint8)*p - (uint8)*q;
+}
+
+// 返回字符串长度
+int strlen(const char *str)
+{
+  int i = 0;
+  for (i = 0; str[i] != '\0'; i++)
+    ;
+  return i;
 }
