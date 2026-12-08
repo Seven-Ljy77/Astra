@@ -60,11 +60,8 @@ void trap_user_handler()
             // TODO(Lab5): 增加 load/store page fault 处理。
             case 13 :
             case 15 : {
-                printf("page fault occurred ! trap id = %d\n" , trap_id);
-
                 uint64 new_ustack_npage = uvm_ustack_grow(proc->pgtbl , proc->ustack_npage , stval);
                 if (new_ustack_npage != (uint64)(-1)) {
-                    printf("unstack_page : %d -> %d" , proc->ustack_npage , new_ustack_npage);
                     proc->ustack_npage = new_ustack_npage;
                     break;
                 } else
@@ -72,7 +69,9 @@ void trap_user_handler()
             }
 
             case 8: {
-                // TODO(Lab5): 接入 syscall()；下方仅保留 Lab4 实现作为学习记录。
+                // 先让epc指向ecall的下一条指令, 再处理系统调用
+                // 这样exec可以在系统调用内部直接把epc改成新程序的入口
+                proc->tf->user_to_kern_epc += 4;
                 syscall();
 
 #if 0
@@ -89,7 +88,6 @@ void trap_user_handler()
                         break;
                 }
 #endif
-                proc->tf->user_to_kern_epc += 4;
                 break;
             }
 
@@ -97,14 +95,10 @@ void trap_user_handler()
             user_fault:
                 printf("\nunexpected exception: %s\n", trap_id < 16 ? exception_info[trap_id] : "unknown exception");
                 printf("trap_id = %x, sepc = %x, stval = %x\n", trap_id, sepc, stval);
-                printf("process %d stopped; kernel remains active\n", proc->pid);
-                // 本阶段没有调度器：停止用户执行，保留资源供诊断。
-                // stvec 已指向 kernel_vector，等待期间仍处理内核中断。
-                mycpu()->proc = NULL;
-                intr_on();
-                for (;;) {
-                    asm volatile("wfi");
-                }
+                printf("process %d killed\n", proc->pid);
+                // 用户程序出错只终止它自己, 内核继续运行
+                proc_exit(-1);
+                break;
         }
     }
 

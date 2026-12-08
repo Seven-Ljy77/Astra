@@ -99,6 +99,17 @@ static void proc_return()
     if (!fs_inited) {
         fs_inited = true;
         fs_init();
+
+#ifndef LAB_SELFTEST // lab7/lab8的测试需要保持磁盘布局不变, 不创建/dev, 也就没有标准文件
+        // proczero的标准输入/输出/错误输出依次占用fd 0/1/2, 工作目录是根目录
+        // 之后创建的进程都通过fork继承它们
+        p->open_file[0] = file_open("/dev/stdin", FILE_OPEN_READ);
+        p->open_file[1] = file_open("/dev/stdout", FILE_OPEN_WRITE);
+        p->open_file[2] = file_open("/dev/stderr", FILE_OPEN_WRITE);
+        assert(p->open_file[0] != NULL && p->open_file[1] != NULL && p->open_file[2] != NULL,
+               "proc_return: open std files fail");
+        p->cwd = inode_get(ROOT_INODE);
+#endif
     }
 
     trap_user_return();
@@ -118,6 +129,9 @@ void proc_init()
         p->parent = NULL;
         p->exit_code = 0;
         p->sleep_space = NULL;
+        p->cwd = NULL;
+        for (int j = 0; j < N_OPEN_FILE_PER_PROC; j++)
+            p->open_file[j] = NULL;
     }
 }
 
@@ -149,6 +163,9 @@ proc_t *proc_alloc()
         p->heap_top = 0;
         p->ustack_npage = 0;
         p->mmap = NULL;
+        p->cwd = NULL;
+        for (int j = 0; j < N_OPEN_FILE_PER_PROC; j++)
+            p->open_file[j] = NULL;
         p->kstack = KSTACK(i);
         memset(&p->ctx, 0, sizeof(p->ctx));
         p->ctx.sp = p->kstack + PGSIZE;
@@ -178,6 +195,9 @@ void proc_free(proc_t *p)
         ptr = next;
     }
     p->mmap = NULL;
+
+    // 打开的文件和工作目录已经在proc_exit中释放了(释放它们可能要读写磁盘而睡眠, 不能持自旋锁做)
+    assert(p->cwd == NULL, "proc_free: cwd not released");
 
     p->pid = 0;
     p->name[0] = '\0';
@@ -219,10 +239,16 @@ int proc_fork()
         list = &(node->next);
     }
 
+    // 子进程继承父进程的打开文件(共享file, 引用数+1)和工作目录
+    for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {
+        if (parent->open_file[i] != NULL)
+            child->open_file[i] = file_dup(parent->open_file[i]);
+    }
+    child->cwd = inode_dup(parent->cwd);
+
+    // 此时parent->tf->epc已经指向ecall的下一条指令(见trap_user_handler), 直接复制即可
     memmove(child->tf, parent->tf, sizeof(*child->tf));
     child->tf->a0 = 0;
-    
-    child->tf->user_to_kern_epc += 4;
 
     child->parent = parent;
     int pid = child->pid;
@@ -288,6 +314,19 @@ static void proc_reparent(proc_t *parent) // 传入父指针
 void proc_exit(int exit_code)
 {
     proc_t *p = myproc();
+
+    // 关闭所有打开的文件, 放弃工作目录
+    for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {
+        if (p->open_file[i] != NULL) {
+            file_close(p->open_file[i]);
+            p->open_file[i] = NULL;
+        }
+    }
+    if (p->cwd != NULL) {
+        inode_put(p->cwd);
+        p->cwd = NULL;
+    }
+
     proc_reparent(p);
 
     // 读取父指针时持孩子锁，但必须在取得父锁前放开孩子锁。

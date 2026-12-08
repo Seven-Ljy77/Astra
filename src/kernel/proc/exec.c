@@ -1,0 +1,206 @@
+/*
+ * exec: 用ELF文件的内容替换当前进程的用户地址空间
+ * 来源: ECNU-OSLAB-2026 lab9框架 (load_segment/prepare_heap/prepare_stack由教师给出, 本项目做了权限和合法性检查的补充, proc_exec由本项目实现)
+ */
+#include "mod.h"
+
+/*
+	将ELF文件中的segment放入内存中制定位置
+	inode逻辑区域: [seg_start, seg_start + len)
+	进程地址空间: [va_start, va_start + len), 对应的物理页是存在的
+*/
+static void load_segment(inode_t *ip, pgtbl_t pgtbl, 
+	uint64 seg_start, uint64 va_start, uint32 len)
+{
+	assert(va_start % PGSIZE == 0, "load_segment: va aligned!");
+
+	pte_t *pte;
+	uint64 pa;
+	uint32 read_len, cut_len;
+
+	for (read_len = 0; read_len < len; read_len += PGSIZE)
+	{
+		/* 获取物理内存地址 */
+		pte = vm_getpte(pgtbl, va_start + read_len, false);
+		pa = PTE_TO_PA(*pte);
+		assert(pa != 0, "load_segment: invalid pa!");
+
+		/* 读入segment的一部分 */
+		cut_len = MIN(len - read_len, PGSIZE);
+		if (inode_read_data(ip, (uint32)seg_start + read_len, cut_len, (void*)pa, false) != cut_len)
+			panic("load_segment: read fail!");
+	}
+}
+
+/* 将程序的代码区和数据区读入用户堆中, 返回new_heap_top */
+static uint64 prepare_heap(pgtbl_t new_pgtbl, inode_t *ip, elf_header_t *eh)
+{
+	program_header_t ph;
+	uint64 new_heap_top = USER_BASE, old_heap_top = USER_BASE;
+	
+	for (uint32 off = eh->ph_off; off < eh->ph_off + eh->ph_ent_num * sizeof(ph); off += sizeof(ph))
+	{
+		// 读入一个program header
+		if (inode_read_data(ip, off, sizeof(ph), &ph, false) != sizeof(ph))
+			return -1;
+		
+		// 判断是否有必要载入
+		if (ph.type != ELF_PROG_LOAD)
+			continue;
+		
+		// program header参数的合法性检查
+		if (ph.mem_size < ph.file_size)
+			return -1;
+		if (ph.va + ph.mem_size < ph.va)
+			return -1;
+		if (ph.va % PGSIZE != 0)
+			return -1;
+		if (ph.va < old_heap_top || ph.off + ph.file_size < ph.off)
+			return -1;
+		if (ph.mem_size == 0)
+			continue;
+
+		// 按照segment自己声明的权限映射页面 (可写的一定可读)
+		int perm = 0;
+		if (ph.flags & ELF_PROG_FLAG_READ)  perm |= PTE_R;
+		if (ph.flags & ELF_PROG_FLAG_WRITE) perm |= PTE_R | PTE_W;
+		if (ph.flags & ELF_PROG_FLAG_EXEC)  perm |= PTE_R | PTE_X;
+		if (perm == 0)
+			perm = PTE_R;
+
+		// 用户堆生长
+		new_heap_top = uvm_heap_grow(new_pgtbl, old_heap_top,
+						ph.va + ph.mem_size - old_heap_top, perm);
+		if (new_heap_top != ph.va + ph.mem_size)
+			return -1;
+		old_heap_top = new_heap_top;
+
+		// segment读入
+		load_segment(ip, new_pgtbl, ph.off, ph.va, ph.file_size);
+	}
+
+	return new_heap_top;
+}
+
+/* 准备栈空间用于存储输入参数(4KB), 设置arg_count, 返回sp */
+static uint64 prepare_stack(pgtbl_t new_pgtbl, char **argv, int *arg_count)
+{
+	uint64 ustack_page;
+	uint64 sp = TRAPFRAME, sp_base = TRAPFRAME - PGSIZE;
+	uint64 sp_list[ELF_MAXARGS + 1];
+	uint32 argc, arg_len;
+
+	ustack_page = (uint64)pmem_alloc(false);
+	vm_mappages(new_pgtbl, sp_base, ustack_page, PGSIZE, PTE_R | PTE_W | PTE_U);
+	
+	for (argc = 0; argv[argc] != NULL; argc++)
+	{
+		if (argc >= ELF_MAXARGS)
+			return -1;
+		
+		arg_len = strlen(argv[argc]) + 1;
+		sp -= ALIGN_UP(arg_len, 16);
+		if (sp < sp_base)
+			return -1;
+		
+		uvm_copyout(new_pgtbl, sp, (uint64)argv[argc], arg_len);
+
+		sp_list[argc] = sp;
+	}
+	sp_list[argc] = 0;
+
+	arg_len = (argc + 1) * sizeof(uint64);
+	sp -= ALIGN_UP(arg_len, 16);
+	if (sp < sp_base)
+		return -1;
+
+	uvm_copyout(new_pgtbl, sp, (uint64)sp_list, arg_len);
+
+	*arg_count = argc;
+
+	return sp;
+}
+
+/*
+	执行ELF文件
+	输入路径和参数 (argv是内核地址空间中以NULL结尾的字符串数组)
+	成功返回argc, 失败返回-1 (此时进程的原有内容不受影响)
+
+	整体思路: 先在全新的页表上把新程序完整地搭建出来, 全部成功以后才释放旧资源并切换过去,
+	这样中途任何一步失败都不会破坏调用者原有的地址空间。
+*/
+int proc_exec(char *path, char **argv)
+{
+	proc_t *p = myproc();
+	elf_header_t eh;
+	int argc = 0;
+	uint64 new_heap_top, sp;
+
+	/* step-1: 解析路径, 获取ELF文件的inode */
+	inode_t *ip = path_to_inode(path);
+	if (ip == NULL)
+		return -1;
+	inode_lock(ip);
+
+	/* step-2: 读取并检查ELF header */
+	if (ip->disk_info.type != INODE_TYPE_DATA ||
+		inode_read_data(ip, 0, sizeof(eh), &eh, false) != sizeof(eh) ||
+		eh.magic != ELF_MAGIC || eh.ph_ent_size != sizeof(program_header_t)) {
+		inode_unlock(ip);
+		inode_put(ip);
+		return -1;
+	}
+
+	/* step-0: 全新的页表; trapframe这一页仍然使用进程现有的 (用户程序之间不需要区分它) */
+	pgtbl_t new_pgtbl = proc_pgtbl_init((uint64)p->tf);
+
+	/* step-3: 将各个segment载入用户堆区域, step-4: 随后释放ELF的inode */
+	new_heap_top = prepare_heap(new_pgtbl, ip, &eh);
+	inode_unlock(ip);
+	inode_put(ip);
+	if (new_heap_top == (uint64)-1) {
+		uvm_destroy_pgtbl(new_pgtbl);
+		return -1;
+	}
+
+	/* step-5: 将参数列表放入用户栈 */
+	sp = prepare_stack(new_pgtbl, argv, &argc);
+	if (sp == (uint64)-1) {
+		uvm_destroy_pgtbl(new_pgtbl);
+		return -1;
+	}
+
+	/* step-6: 新的地址空间构建完毕, 释放旧资源 */
+	pgtbl_t old_pgtbl = p->pgtbl;
+	mmap_region_t *ptr = p->mmap;
+	while (ptr != NULL) {
+		mmap_region_t *next = ptr->next;
+		mmap_region_free(ptr);
+		ptr = next;
+	}
+	uvm_destroy_pgtbl(old_pgtbl);
+
+	/* step-7: 设置返回用户态的环境: 入口地址 / 栈指针 / main(argc, argv)的第二个参数 */
+	/* (第一个参数argc由系统调用的返回值放入a0) */
+	p->tf->user_to_kern_epc = eh.entry;
+	p->tf->sp = sp;
+	p->tf->a1 = sp;
+
+	/* step-8: 更新进程的相关字段 (进程名取路径的最后一级) */
+	char *name = path;
+	for (char *c = path; *c != '\0'; c++) {
+		if (*c == '/' && *(c + 1) != '\0')
+			name = c + 1;
+	}
+	int i;
+	for (i = 0; i < PROC_NAME_LEN - 1 && name[i] != '\0' && name[i] != '/'; i++)
+		p->name[i] = name[i];
+	p->name[i] = '\0';
+
+	p->pgtbl = new_pgtbl;
+	p->heap_top = new_heap_top;
+	p->ustack_npage = 1;
+	p->mmap = NULL;
+
+	return argc;
+}
