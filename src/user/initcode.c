@@ -5,6 +5,7 @@
     1: 读入superblock, 检验磁盘和缓冲系统的基本能力
     2: bitmap中资源申请和释放的正确性
     3: 缓冲系统的LRU管理逻辑
+    4~7: Lab8的内核态自测, 见 src/kernel/fs/selftest.c
 */
 #include "sys.h"
 
@@ -146,5 +147,12 @@ int main()
 }
 
 #else
-#error "unknown TEST_CASE"
+
+/* TEST=4~7是内核态自测, proczero只需要保持存活 */
+int main()
+{
+    while (1)
+        ;
+}
+
 #endif

@@ -69,12 +69,16 @@ QEMUOPTS += -m 130M -smp $(CPUNUM) -nographic  # 物理内存从0x80000000到0x8
 QEMUOPTS += -drive file=$(DISKIMG),if=none,format=raw,id=x0  # 初始磁盘映像
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟磁盘设备
 
-# 实验测试: make run TEST=<编号>, 编号由src/user/initcode.c解释
+# 实验测试: make run TEST=<编号>, 1~3由src/user/initcode.c解释, 4~7由src/kernel/fs/selftest.c解释
 # Lab7的buffer测试(2/3)需要把N_BUFFER缩小到N_BUFFER_TEST
 TEST ?= 1
 CFLAGS += -DTEST_CASE=$(TEST)
 ifneq ($(filter 2 3,$(TEST)),)
 CFLAGS += -DFS_TEST_BUFFER
+endif
+# Lab8的文件系统自测在内核态运行(TEST=4~7), 见src/kernel/fs/selftest.c
+ifneq ($(filter 4 5 6 7,$(TEST)),)
+CFLAGS += -DFS_SELFTEST
 endif
 
 # 调试相关配置
