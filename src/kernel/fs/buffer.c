@@ -7,6 +7,43 @@ static buffer_node_t buf_cache[N_BUFFER];
 static buffer_node_t buf_head_active, buf_head_inactive;
 static spinlock_t lk_buf_cache;
 
+/*
+	按block_num查找buffer的哈希表 (由lk_buf_cache保护)
+	N_BUFFER可以很大(默认16384), 如果每次都遍历LRU链表来查找, 一次未命中要扫描所有节点, 文件系统会非常慢。
+	LRU链表仍然负责决定"淘汰谁", 哈希表只负责"快速找到"。
+	不变量: node在哈希表中 <=> node->buf.block_num != BLOCK_NUM_UNUSED
+*/
+static buffer_node_t *buf_hash[BUF_HASH_SIZE];
+
+static void hash_insert(buffer_node_t *node)
+{
+	buffer_node_t **bucket = &buf_hash[node->buf.block_num % BUF_HASH_SIZE];
+	node->hnext = *bucket;
+	*bucket = node;
+}
+
+/* 让node离开哈希表, 并把它标记为未使用 */
+static void hash_remove(buffer_node_t *node)
+{
+	if (node->buf.block_num == BLOCK_NUM_UNUSED)
+		return;
+	buffer_node_t **pp = &buf_hash[node->buf.block_num % BUF_HASH_SIZE];
+	while (*pp != node)
+		pp = &(*pp)->hnext;
+	*pp = node->hnext;
+	node->hnext = NULL;
+	node->buf.block_num = BLOCK_NUM_UNUSED;
+}
+
+static buffer_node_t *hash_find(uint32 block_num)
+{
+	for (buffer_node_t *node = buf_hash[block_num % BUF_HASH_SIZE]; node != NULL; node = node->hnext) {
+		if (node->buf.block_num == block_num)
+			return node;
+	}
+	return NULL;
+}
+
 /* 
 	将一个节点拿出来并插入
 	1. 活跃链表的头部 buf_head_active->next
@@ -55,6 +92,8 @@ void buffer_init()
 	buf_head_active.prev = &buf_head_active;
 	buf_head_inactive.next = &buf_head_inactive;
 	buf_head_inactive.prev = &buf_head_inactive;
+	for (int i = 0; i < BUF_HASH_SIZE; i++)
+		buf_hash[i] = NULL;
 
 	/*
 		依次把buf_cache[0..N-1]插入不活跃链表的head->next,
@@ -65,6 +104,7 @@ void buffer_init()
 		node->next = NULL; /* 尚未在任何链表中 */
 		node->prev = NULL;
 		node->buf.block_num = BLOCK_NUM_UNUSED;
+		node->hnext = NULL;
 		node->buf.ref = 0;
 		node->buf.data = NULL;
 		node->buf.disk = false;
@@ -95,26 +135,12 @@ buffer_t* buffer_get(uint32 block_num)
 
 	spinlock_acquire(&lk_buf_cache);
 
-	/* 1. 活跃链表: 命中后移动到活跃链表的head->next */
-	for (node = buf_head_active.next; node != &buf_head_active; node = node->next) {
-		if (node->buf.block_num == block_num) {
-			node->buf.ref++;
-			insert_node(node, true, true);
-			buf = &node->buf;
-			break;
-		}
-	}
-
-	/* 2. 不活跃链表: 命中后移动到活跃链表的head->next */
-	if (buf == NULL) {
-		for (node = buf_head_inactive.next; node != &buf_head_inactive; node = node->next) {
-			if (node->buf.block_num == block_num) {
-				node->buf.ref++;
-				insert_node(node, true, true);
-				buf = &node->buf;
-				break;
-			}
-		}
+	/* 1. 哈希表查找: 命中后(无论原来在哪条链表)移动到活跃链表的head->next */
+	node = hash_find(block_num);
+	if (node != NULL) {
+		node->buf.ref++;
+		insert_node(node, true, true);
+		buf = &node->buf;
 	}
 
 	/* 命中: 放开全局锁, 再等待buffer自己的睡眠锁(可能正有人在读盘/用它) */
@@ -142,10 +168,12 @@ buffer_t* buffer_get(uint32 block_num)
 			assert(donor != &buf_head_inactive, "buffer_get: out of memory");
 			buf->data = donor->buf.data;
 			donor->buf.data = NULL;
-			donor->buf.block_num = BLOCK_NUM_UNUSED;
+			hash_remove(donor);
 		}
 	}
+	hash_remove(node); /* 旧内容作废 */
 	buf->block_num = block_num;
+	hash_insert(node);
 	buf->ref = 1;
 	insert_node(node, true, false);
 
@@ -192,7 +220,7 @@ uint32 buffer_freemem(uint32 buffer_count)
 		/* 物理页被收回后, 缓存的内容就不存在了, block_num也必须作废 */
 		pmem_free((uint64)node->buf.data, true);
 		node->buf.data = NULL;
-		node->buf.block_num = BLOCK_NUM_UNUSED;
+		hash_remove(node);
 		freed++;
 	}
 	spinlock_release(&lk_buf_cache);

@@ -13,6 +13,8 @@ void sleeplock_init(sleeplock_t *lk, char *name)
 bool sleeplock_holding(sleeplock_t *lk)
 {
     proc_t *p = myproc();
+    if (p == NULL) // 不在进程上下文中(例如调度器), 不可能持有睡眠锁
+        return false;
     bool ret = false;
 
     spinlock_acquire(&lk->lock);

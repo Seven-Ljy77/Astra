@@ -115,7 +115,10 @@ typedef struct buffer_node {
     buffer_t buf;                     // 资源
     struct buffer_node *next;         // 链接
     struct buffer_node *prev;         // 链接
+    struct buffer_node *hnext;        // 哈希桶内的链接 (只在block_num有效时才在哈希表中)
 } buffer_node_t;
+
+#define BUF_HASH_SIZE 1024            // 按block_num查找buffer的哈希桶数量
 
 /*-------------------关于文件系统--------------------*/
 
@@ -176,7 +179,7 @@ typedef struct inode_disk {
 } inode_disk_t;
 
 #define ROOT_INODE  0                 // 根节点的序号
-#define N_INODE     64                // 内存中最多存在的inode数量
+#define N_INODE     256               // 内存中最多存在的inode数量 (需要大于 N_FILE + N_PROC: 每个打开的文件和每个工作目录都会占用一个)
 
 /* 内存里的索引节点 */
 typedef struct inode {

@@ -51,6 +51,9 @@ void spinlock_acquire(spinlock_t *lk)
 {
     push_off();
 
+    // 同一个CPU重复获取同一把锁只会死等自己, 直接报错便于定位
+    assert(!spinlock_holding(lk), "spinlock_acquire: already held by this cpu");
+
     while (__sync_lock_test_and_set(&(lk->locked) , 1) != 0) {} // 这个函数只会强行写入1 , 然后返回旧值 , 如果旧值为 0 说明原本锁空成功上锁
 
     __sync_synchronize();
@@ -61,8 +64,7 @@ void spinlock_acquire(spinlock_t *lk)
 // 释放自旋锁
 void spinlock_release(spinlock_t *lk)
 {
-    if (!spinlock_holding(lk)) // 未持有自旋锁
-        return ;
+    assert(spinlock_holding(lk), "spinlock_release: lock not held"); // 释放没有持有的锁一定是bug
 
     lk->cpuid = -1; // -1 表示没有持有者，0 是有效 CPU 编号。
 
