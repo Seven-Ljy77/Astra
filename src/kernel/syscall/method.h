@@ -6,14 +6,10 @@ void arg_uint32(int n, uint32 *ip);
 void arg_uint64(int n, uint64 *ip);
 void arg_str(int n, char *buf, int maxlen);
 
-uint64 sys_copyin();
-uint64 sys_copyout();
-uint64 sys_copyinstr();
 uint64 sys_brk();
 uint64 sys_mmap();
 uint64 sys_munmap();
 
-// Lab6 新增服务声明
 uint64 sys_print_str();
 uint64 sys_print_int();
 uint64 sys_fork();
@@ -21,3 +17,15 @@ uint64 sys_wait();
 uint64 sys_exit();
 uint64 sys_sleep();
 uint64 sys_getpid();
+// Lab7 新增: 磁盘管理
+uint64 sys_alloc_block();
+uint64 sys_free_block();
+uint64 sys_alloc_inode();
+uint64 sys_free_inode();
+uint64 sys_show_bitmap();
+uint64 sys_get_block();
+uint64 sys_put_block();
+uint64 sys_read_block();
+uint64 sys_write_block();
+uint64 sys_show_buffer();
+uint64 sys_flush_buffer();
