@@ -29,6 +29,7 @@ typedef enum {false = 0, true = 1} bool;
 #define MMAP_BEGIN (MMAP_END - 64 * 256 * PGSIZE)          // mmap_region的最小地址
 
 #define ELF_MAXARGS        32                              // exec的最大参数数量
+#define N_OPEN_FILE_PER_PROC 10                            // 单个进程最多同时打开的文件数
 #define ELF_MAXARG_LEN     (PGSIZE / ELF_MAXARGS)          // exec单个参数的最大长度
 
 #define OPEN_CREATE 0x01       // 打开文件时, 若文件不存在则创建新的

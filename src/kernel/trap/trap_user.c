@@ -1,4 +1,3 @@
-// TODO(Lab6): 在用户时钟中断路径加入抢占，保留系统调用和缺页处理。
 #include "mod.h"
 #include "../../user/syscall_num.h"
 
@@ -57,7 +56,7 @@ void trap_user_handler()
         // 异常
         switch (trap_id) // 异常产生原因分类
         {
-            // TODO(Lab5): 增加 load/store page fault 处理。
+            // load/store page fault: 只有访问到用户栈下方时才会自动增长栈, 其他情况视为非法访问
             case 13 :
             case 15 : {
                 uint64 new_ustack_npage = uvm_ustack_grow(proc->pgtbl , proc->ustack_npage , stval);
@@ -73,21 +72,6 @@ void trap_user_handler()
                 // 这样exec可以在系统调用内部直接把epc改成新程序的入口
                 proc->tf->user_to_kern_epc += 4;
                 syscall();
-
-#if 0
-                uint64 a7 = proc->tf->a7;
-                switch (a7)
-                {
-                    case SYS_helloworld:
-                        printf("proczero: hello world!\n");
-                        proc->tf->a0 = 0;
-                        break;
-                    
-                    default:
-                        proc->tf->a0 = (uint64)-1;
-                        break;
-                }
-#endif
                 break;
             }
 

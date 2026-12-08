@@ -1,0 +1,95 @@
+/*
+	测试五 (Astra自己增加) 错误路径与健壮性
+	1. 非法用户指针: 系统调用应返回错误, 而不是让内核崩溃
+	2. 文件描述符耗尽与重复关闭
+	3. 目录操作的边界: 删除非空目录 / 对目录硬链接 / 重名创建
+	4. exec 不存在的文件 / 非ELF文件
+	5. 用户态访问非法地址只会杀死自己, 不影响父进程
+*/
+#include "help.h"
+
+static int fails = 0;
+
+static void check(int cond, char *what)
+{
+	if (cond) {
+		fprintf(STDOUT, "[ ok ] %s\n", what);
+	} else {
+		fprintf(STDOUT, "[FAIL] %s\n", what);
+		fails++;
+	}
+}
+
+void main(int argc, char *argv[])
+{
+	char *bad = (char*)0x7000000000ul;        // 没有映射的用户地址
+	char *kernel_addr = (char*)0x80200000ul;  // 内核地址, 用户不可访问
+	uint32 fd, fds[16];
+	char path[16];
+
+	/* 1. 非法指针 */
+	check(sys_open(bad, OPEN_READ) == (uint32)-1, "open(unmapped path) fails");
+	check(sys_open(kernel_addr, OPEN_READ) == (uint32)-1, "open(kernel path) fails");
+	check(sys_mkdir(bad) == (uint32)-1, "mkdir(unmapped path) fails");
+	check(sys_write(STDOUT, 16, bad) != 16, "write(unmapped buffer) does not succeed");
+	check(sys_read(STDIN + 0, 0, bad) == 0, "read 0 bytes ok");
+	check(sys_wait((uint32*)bad) == (uint32)-1, "wait(unmapped addr) fails");
+
+	/* 2. 文件描述符 */
+	check(sys_close(100) == (uint32)-1, "close(out of range fd) fails");
+	check(sys_close(9) == (uint32)-1, "close(unopened fd) fails");
+	int n = 0;
+	for (; n < 16; n++) {
+		fds[n] = sys_open("/", OPEN_READ);
+		if (fds[n] == (uint32)-1)
+			break;
+	}
+	check(n == N_OPEN_FILE_PER_PROC - 3, "fd table holds exactly 10 files (3 already used)");
+	for (int i = 0; i < n; i++)
+		sys_close(fds[i]);
+	check(sys_close(fds[0]) == (uint32)-1, "double close fails");
+
+	/* 3. 目录边界 */
+	check(sys_mkdir("/boundary") == 0, "mkdir /boundary");
+	check(sys_mkdir("/boundary") == (uint32)-1, "mkdir existing dir fails");
+	check(sys_mkdir("/no_such/sub") == (uint32)-1, "mkdir under missing parent fails");
+	fd = sys_open("/boundary/f.txt", OPEN_CREATE | OPEN_WRITE | OPEN_READ);
+	check(fd != (uint32)-1, "create /boundary/f.txt");
+	sys_close(fd);
+	check(sys_unlink("/boundary") == (uint32)-1, "unlink non-empty dir fails");
+	check(sys_link("/boundary", "/boundary2") == (uint32)-1, "hard link to dir fails");
+	check(sys_unlink("/boundary/.") == (uint32)-1, "unlink '.' fails");
+	check(sys_chdir("/boundary/f.txt") == (uint32)-1, "chdir to file fails");
+	check(sys_open("/boundary", OPEN_WRITE) == (uint32)-1, "open dir for writing fails");
+	check(sys_open("/dev/stdout", OPEN_READ) == (uint32)-1, "open /dev/stdout for reading fails");
+	check(sys_unlink("/boundary/f.txt") == 0, "unlink /boundary/f.txt");
+	check(sys_unlink("/boundary") == 0, "unlink empty /boundary");
+	check(sys_open("/boundary", OPEN_READ) == (uint32)-1, "/boundary is gone");
+	for (int i = 0; i < 14; i++)
+		path[i] = 'a';
+	path[14] = '\0';
+	check(sys_open(path, OPEN_READ) == (uint32)-1, "open missing relative path fails");
+
+	/* 4. exec 失败不影响调用者 */
+	char *args[] = {"x", 0};
+	check(sys_exec("/no_such_program", args) == (uint32)-1, "exec missing file fails");
+	check(sys_exec("/dev", args) == (uint32)-1, "exec directory fails");
+	fd = sys_open("/rubbish", OPEN_CREATE | OPEN_WRITE);
+	sys_write(fd, 8, "not-elf!");
+	sys_close(fd);
+	check(sys_exec("/rubbish", args) == (uint32)-1, "exec non-ELF file fails");
+	sys_unlink("/rubbish");
+
+	/* 5. 子进程非法访问内存只会杀死它自己 */
+	uint32 pid = sys_fork();
+	if (pid == 0) {
+		*(volatile int*)bad = 1;
+		sys_exit(0); // 不应该执行到这里
+	}
+	uint32 state = 0;
+	sys_wait(&state);
+	check(state != 0, "child killed by illegal access, parent still alive");
+
+	fprintf(STDOUT, fails == 0 ? "all checks passed\n" : "%d checks failed\n", fails);
+	sys_exit(fails == 0 ? 0 : 1);
+}

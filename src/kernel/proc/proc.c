@@ -378,28 +378,12 @@ int proc_wait(uint64 user_addr)
             have_child = true;
             if (child->state == ZOMBIE) {
                 int pid = child->pid;
-                if (user_addr != 0) {
-                    // 现有 copyout 遇非法地址会 assert，先检查完整目标范围。
-                    bool valid = user_addr < VA_MAX &&
-                                 sizeof(child->exit_code) < VA_MAX - user_addr;
-                    if (valid) {
-                        for (uint64 j = 0; j < sizeof(child->exit_code); j++) {
-                            pte_t *pte = vm_getpte(parent->pgtbl, user_addr + j, false);
-                            if (pte == NULL ||
-                                (*pte & (PTE_V | PTE_U | PTE_W)) !=
-                                (PTE_V | PTE_U | PTE_W)) {
-                                valid = false;
-                                break;
-                            }
-                        }
-                    }
-                    if (!valid) {
-                        spinlock_release(&child->lk);
-                        spinlock_release(&parent->lk);
-                        return -1;
-                    }
-                    uvm_copyout(parent->pgtbl, user_addr,
-                                (uint64)&child->exit_code, sizeof(child->exit_code));
+                // 把退出状态交给用户; 用户地址非法时不回收子进程, 返回-1
+                if (user_addr != 0 &&
+                    uvm_copyout(parent->pgtbl, user_addr, (uint64)&child->exit_code, sizeof(child->exit_code)) < 0) {
+                    spinlock_release(&child->lk);
+                    spinlock_release(&parent->lk);
+                    return -1;
                 }
                 proc_free(child);
                 spinlock_release(&child->lk);
