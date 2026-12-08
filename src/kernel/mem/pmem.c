@@ -110,3 +110,15 @@ void pmem_free(uint64 page, bool in_kernel)
     region->allocable ++;
     spinlock_release(&region->lk);
 }
+
+// 获取可用内存信息: 内核空间和用户空间各自的空闲页面数
+void pmem_stat(uint32 *free_pages_in_kernel, uint32 *free_pages_in_user)
+{
+    spinlock_acquire(&kern_region.lk);
+    *free_pages_in_kernel = kern_region.allocable;
+    spinlock_release(&kern_region.lk);
+
+    spinlock_acquire(&user_region.lk);
+    *free_pages_in_user = user_region.allocable;
+    spinlock_release(&user_region.lk);
+}

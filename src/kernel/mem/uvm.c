@@ -2,79 +2,94 @@
 
 /*--------------------part-1: 关于内核空间<->用户空间的数据传递--------------------*/
 
-// 用户态地址空间[src, src+len) 拷贝至 内核态地址空间[dst, dst+len)
-// 注意: src dst 不一定是 page-aligned
-void uvm_copyin(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len)
+/*
+    用户虚拟地址 -> 物理地址 (要求页面存在, 且用户态可访问, 并满足权限perm)
+    非法返回0, 因为物理地址0不会出现在用户页表中
+    用户程序可以传入任意指针, 所以这里必须返回错误而不是assert
+*/
+static uint64 user_va_to_pa(pgtbl_t pgtbl, uint64 va, int perm)
 {
-    assert(src + len < VA_MAX && src + len >= src && src + len >= len , "Invalid Addr");
+    if (va >= VA_MAX)
+        return 0;
+    pte_t *pte = vm_getpte(pgtbl, va, false);
+    if (pte == NULL || (*pte & (PTE_V | PTE_U | perm)) != (uint64)(PTE_V | PTE_U | perm))
+        return 0;
+    return PTE_TO_PA(*pte) + va % PGSIZE;
+}
 
-    // 之前的设定：内核页表是对等映射，因此 dst 既是虚拟地址，也是物理地址
+// 用户态地址空间[src, src+len) 拷贝至 内核态地址空间[dst, dst+len)
+// 注意: src dst 不一定是 page-aligned; 内核页表是对等映射, dst既是虚拟地址也是物理地址
+// 成功返回0, 用户地址非法返回-1
+int uvm_copyin(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len)
+{
+    if (src + len < src || src + len > VA_MAX)
+        return -1;
+
     uint32 moved = 0;
     while (moved < len) {
-        uint64 cur_page = (src + moved) / PGSIZE;
+        // 剩余字节数 & 当页剩余字节数取小
+        uint32 cur_move = MIN(len - moved, PGSIZE - (uint32)((src + moved) % PGSIZE));
 
-        // 剩余字节数 & 当页字节数取小
-        uint32 cur_move = MIN(len - moved , ((cur_page + 1) * PGSIZE - (src + moved)));
+        uint64 pa = user_va_to_pa(pgtbl, src + moved, PTE_R);
+        if (pa == 0)
+            return -1;
 
-        pte_t* pte = vm_getpte(pgtbl , src + moved , false);
-        assert(pte != NULL , "Cannot Find PTE");
-        assert(*pte & PTE_V && *pte & PTE_U && *pte & PTE_R , "Invalid PTE");
-        uint64 PA = PTE_TO_PA(*pte);
-
-        memmove((void *)(dst + moved) , (const void *)(PA + src + moved - cur_page * PGSIZE) , cur_move);
+        memmove((void *)(dst + moved), (const void *)pa, cur_move);
         moved += cur_move;
     }
+    return 0;
 }
 
 // 内核态地址空间[src, src+len） 拷贝至 用户态地址空间[dst, dst+len)
 // 注意: src dst 不一定是 page-aligned
-void uvm_copyout(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len)
+// 成功返回0, 用户地址非法(包括不可写)返回-1
+int uvm_copyout(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len)
 {
-    assert(dst + len < VA_MAX && dst + len >= dst && dst + len >= len , "Invalid Addr");
+    if (dst + len < dst || dst + len > VA_MAX)
+        return -1;
 
     uint32 moved = 0;
     while (moved < len) {
-        uint64 cur_page = (dst + moved) / PGSIZE;
-        uint32 cur_move = MIN(len - moved , ((cur_page + 1) * PGSIZE - (dst + moved)));
+        uint32 cur_move = MIN(len - moved, PGSIZE - (uint32)((dst + moved) % PGSIZE));
 
-        pte_t* pte = vm_getpte(pgtbl , dst + moved , false);
-        assert(pte != NULL , "Cannot Find PTE");
-        assert(*pte & PTE_V && *pte & PTE_U && *pte & PTE_W , "Invalid PTE");
-        uint64 PA = PTE_TO_PA(*pte);
+        uint64 pa = user_va_to_pa(pgtbl, dst + moved, PTE_W);
+        if (pa == 0)
+            return -1;
 
-        memmove((void *)(PA + dst + moved - cur_page * PGSIZE) , (const void *)(src + moved) , cur_move);
+        memmove((void *)pa, (const void *)(src + moved), cur_move);
         moved += cur_move;
     }
+    return 0;
 }
 
 // 用户态字符串拷贝到内核态
-// 最多拷贝maxlen字节, 中途遇到'\0'则终止
-// 注意: src dst 不一定是 page-aligned
-void uvm_copyin_str(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 maxlen)
+// 最多拷贝maxlen字节(含结尾的'\0'), 中途遇到'\0'则终止
+// 成功返回0; 地址非法或字符串在maxlen字节内没有结束返回-1 (此时dst[maxlen-1]被置0)
+int uvm_copyin_str(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 maxlen)
 {
+    if (maxlen == 0)
+        return -1;
+
     uint32 moved = 0;
     while (moved < maxlen) {
-        uint64 cur_page = (src + moved) / PGSIZE;
+        uint64 pa = user_va_to_pa(pgtbl, src + moved, PTE_R);
+        if (pa == 0) {
+            *((char *)dst) = '\0';
+            return -1;
+        }
 
-        assert(src + moved < VA_MAX && src + moved >= src && src + moved >= moved , "Invalid Addr");
-
-        uint32 cur_max_move = MIN(maxlen - moved , ((cur_page + 1) * PGSIZE - (src + moved)));
-
-        pte_t* pte = vm_getpte(pgtbl , src + moved , false);
-        assert(pte != NULL , "Cannot Find PTE");
-        assert(*pte & PTE_V && *pte & PTE_U && *pte & PTE_R , "Invalid PTE");
-        uint64 PA = PTE_TO_PA(*pte);
-
-        uint64 copy_start = PA + (src + moved - cur_page * PGSIZE);
-        for (uint64 i = copy_start ; i < copy_start + cur_max_move ; i++) {
-            if (*((char *)i) == '\0') {
-                *((char *)(dst + moved)) = *((char *)i);
-                return ;
-            }
-            *((char *)(dst + moved)) = *((char *)i);
-            moved ++;
+        uint32 cur_max_move = MIN(maxlen - moved, PGSIZE - (uint32)((src + moved) % PGSIZE));
+        for (uint32 i = 0; i < cur_max_move; i++) {
+            char c = *((char *)pa + i);
+            *((char *)(dst + moved)) = c;
+            if (c == '\0')
+                return 0;
+            moved++;
         }
     }
+
+    *((char *)(dst + maxlen - 1)) = '\0';
+    return -1;
 }
 
 /*--------------------part-2: mmap_region相关--------------------*/
@@ -396,7 +411,8 @@ uint64 uvm_munmap(uint64 begin, uint32 npages)
 /*------------------part-3: 用户空间heap和stack管理相关------------------*/
 
 // 用户堆空间增加, 返回新的堆顶地址 (注意栈顶最大值限制)
-uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len)
+// flag是新页面的权限(PTE_R/PTE_W/PTE_X的组合), 内部会自动加上PTE_U
+uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len, int flag)
 {
     if (cur_heap_top + len > MMAP_BEGIN)
         return -1;
@@ -410,7 +426,7 @@ uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len)
 
         if (!mapped) {
             void *pa = pmem_alloc(false);
-            vm_mappages(pgtbl , pte , (uint64)pa , PGSIZE , PTE_R | PTE_W | PTE_U);
+            vm_mappages(pgtbl , pte , (uint64)pa , PGSIZE , flag | PTE_U);
         }
     }
 

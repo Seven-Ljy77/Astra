@@ -386,9 +386,12 @@ uint32 inode_read_data(inode_t *ip, uint32 offset, uint32 len, void *dst, bool i
 			break; /* 读到了文件里的空洞(只可能出现在目录里) */
 
 		buffer_t *buf = buffer_get(block_num);
-		if (is_user_dst)
-			uvm_copyout(myproc()->pgtbl, (uint64)dst + total, (uint64)(buf->data + block_off), cut_len);
-		else
+		if (is_user_dst) {
+			if (uvm_copyout(myproc()->pgtbl, (uint64)dst + total, (uint64)(buf->data + block_off), cut_len) < 0) {
+				buffer_put(buf); /* 用户给了非法地址: 返回已经成功读到的部分 */
+				break;
+			}
+		} else
 			memmove((uint8 *)dst + total, buf->data + block_off, cut_len);
 		buffer_put(buf);
 
@@ -424,9 +427,12 @@ uint32 inode_write_data(inode_t *ip, uint32 offset, uint32 len, void *src, bool 
 			break; /* 磁盘已满或者文件达到了上限 */
 
 		buffer_t *buf = buffer_get(block_num);
-		if (is_user_src)
-			uvm_copyin(myproc()->pgtbl, (uint64)(buf->data + block_off), (uint64)src + total, cut_len);
-		else
+		if (is_user_src) {
+			if (uvm_copyin(myproc()->pgtbl, (uint64)(buf->data + block_off), (uint64)src + total, cut_len) < 0) {
+				buffer_put(buf); /* 用户给了非法地址: 已写入的部分仍然有效 */
+				break;
+			}
+		} else
 			memmove(buf->data + block_off, (uint8 *)src + total, cut_len);
 		buffer_write(buf);
 		buffer_put(buf);

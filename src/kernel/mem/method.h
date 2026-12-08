@@ -6,6 +6,7 @@ void pmem_init(void);
 void *pmem_alloc(bool in_kernel);
 void *pmem_alloc_reserve(bool in_kernel, uint32 reserve);
 void pmem_free(uint64 page, bool in_kernel);
+void pmem_stat(uint32 *free_pages_in_kernel, uint32 *free_pages_in_user);
 
 /* kvm.c: 内核态虚拟内存管理 + 页表通用函数 */
 
@@ -18,13 +19,13 @@ void kvm_inithart();
 
 /* uvm.c: 用户态虚拟内存管理 */
 
-void uvm_copyin(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len);
-void uvm_copyout(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len);
-void uvm_copyin_str(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 maxlen);
+int uvm_copyin(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len);
+int uvm_copyout(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 len);
+int uvm_copyin_str(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 maxlen);
 void uvm_show_mmaplist(mmap_region_t *mmap);
 uint64 uvm_mmap(uint64 begin, uint32 npages, int perm);
 uint64 uvm_munmap(uint64 begin, uint32 npages);
-uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len);
+uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len, int flag);
 uint64 uvm_heap_ungrow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len);
 uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr);
 void uvm_destroy_pgtbl(pgtbl_t pgtbl);
