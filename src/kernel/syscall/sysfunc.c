@@ -12,14 +12,10 @@ uint64 sys_brk()
     arg_uint64(0 , &new_heap_top);
 
     if (new_heap_top == 0) {
-        printf("look event: ret_heap_top = %x\n" , proc->heap_top);
-        vm_print(proc->pgtbl);
         return proc->heap_top;
     }
 
     if (new_heap_top == proc->heap_top) {
-        printf("equal event: ret_heap_top = %x\n" , proc->heap_top);
-        vm_print(proc->pgtbl);
         return proc->heap_top;
     }
 
@@ -33,14 +29,10 @@ uint64 sys_brk()
     uint32 heap_top_delta_uint32 = (uint32)(heap_top_delta_uint64);
 
     if (new_heap_top > proc->heap_top) {
-        new_heap_top = uvm_heap_grow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32);
-        printf("grow event: ret_heap_top = %x\n" , proc->heap_top);
-        vm_print(proc->pgtbl);
+        new_heap_top = uvm_heap_grow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32 , PTE_R | PTE_W);
     }
     else {
         new_heap_top = uvm_heap_ungrow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32);
-        printf("ungrow event: ret_heap_top = %x\n" , proc->heap_top);
-        vm_print(proc->pgtbl);
     }
 
     if (new_heap_top == -1)
@@ -75,11 +67,6 @@ uint64 sys_mmap()
     }
     uint64 result = uvm_mmap(start , len / PGSIZE , PTE_R | PTE_W | PTE_U);
 
-    proc_t *proc = myproc();
-    uvm_show_mmaplist(proc->mmap);
-    vm_print(proc->pgtbl);
-    printf("\n");
-    
     return result;
 }
 
@@ -108,38 +95,7 @@ uint64 sys_munmap()
     }
     uint64 result = uvm_munmap(start , len / PGSIZE);
 
-    proc_t *proc = myproc();
-    uvm_show_mmaplist(proc->mmap);
-    vm_print(proc->pgtbl);
-    printf("\n");
-
     return result;
-}
-
-/*
-    打印一个字符串
-    char *str
-    成功返回0
-*/
-uint64 sys_print_str()
-{
-    char buf[128];
-    arg_str(0, buf, sizeof(buf));
-    printf("%s" , buf);
-    return 0;
-}
-
-/*
-    打印一个32位整数
-    int num
-    成功返回0
-*/
-uint64 sys_print_int()
-{
-    uint32 num ;
-    arg_uint32(0 , &num);
-    printf("%d" , num);
-    return 0;
 }
 
 /*
@@ -197,6 +153,330 @@ uint64 sys_sleep()
 uint64 sys_getpid()
 {
     return myproc()->pid;
+}
+
+/*
+    执行ELF文件以替换当前进程的内容
+    char *path
+    char **argv
+    成功返回argc, 失败返回-1
+*/
+uint64 sys_exec()
+{
+    char path[STR_MAXLEN + 1];
+    char *argv[ELF_MAXARGS + 1];
+    uint64 uargv, uarg;
+
+    if (arg_str(0, path, sizeof(path)) < 0)
+        return -1;
+    arg_uint64(1, &uargv);
+
+    // 参数字符串全部拷贝到内核页中: 每个参数最多ELF_MAXARG_LEN字节, 最多ELF_MAXARGS个
+    // (内核栈只有一页, 放不下这么多字符串)
+    char *arg_page = pmem_alloc(true);
+    int ret = -1;
+    int i;
+
+    for (i = 0; i < ELF_MAXARGS; i++) {
+        if (uvm_copyin(myproc()->pgtbl, (uint64)&uarg, uargv + i * sizeof(uint64), sizeof(uarg)) < 0)
+            goto out;
+        if (uarg == 0)
+            break;
+        argv[i] = arg_page + i * ELF_MAXARG_LEN;
+        if (uvm_copyin_str(myproc()->pgtbl, (uint64)argv[i], uarg, ELF_MAXARG_LEN) < 0)
+            goto out;
+    }
+    if (i == ELF_MAXARGS) // 参数太多: 没有遇到结尾的NULL
+        goto out;
+    argv[i] = NULL;
+
+    ret = proc_exec(path, argv);
+out:
+    pmem_free((uint64)arg_page, true);
+    return ret;
+}
+
+/* 构建fd->file的映射, 返回fd, 没有空闲的fd返回-1 */
+static uint32 alloc_fd(file_t *file)
+{
+    proc_t *p = myproc();
+    for (uint32 i = 0; i < N_OPEN_FILE_PER_PROC; i++)
+    {
+        if (p->open_file[i] == NULL) {
+            p->open_file[i] = file;
+            return i;
+        }
+    }
+    return -1;
+}
+
+/*
+    打开或创建文件
+    char *path
+    uint32 open_mode
+    成功返回fd, 失败返回-1
+*/
+uint64 sys_open()
+{
+    char path[STR_MAXLEN + 1];
+    uint32 open_mode;
+
+    if (arg_str(0, path, sizeof(path)) < 0)
+        return -1;
+    arg_uint32(1, &open_mode);
+
+    file_t *file = file_open(path, open_mode);
+    if (file == NULL)
+        return -1;
+
+    uint32 fd = alloc_fd(file);
+    if (fd == (uint32)-1) {
+        file_close(file);
+        return -1;
+    }
+    return fd;
+}
+
+/*
+    关闭文件
+    uint32 fd
+    成功返回0, 失败返回-1
+*/
+uint64 sys_close()
+{
+    uint32 fd;
+    file_t *file;
+
+    if (arg_fd(0, &fd, &file) < 0)
+        return -1;
+
+    myproc()->open_file[fd] = NULL;
+    file_close(file);
+    return 0;
+}
+
+/*
+    读取文件内容
+    uint32 fd
+    uint32 len
+    uint64 addr
+    成功返回读到的字节数, 失败返回0
+*/
+uint64 sys_read()
+{
+    file_t *file;
+    uint32 len;
+    uint64 addr;
+
+    if (arg_fd(0, NULL, &file) < 0)
+        return 0;
+    arg_uint32(1, &len);
+    arg_uint64(2, &addr);
+
+    return file_read(file, len, addr, true);
+}
+
+/*
+    写入文件内容
+    uint32 fd
+    uint32 len
+    uint64 addr
+    成功返回写入的字节数, 失败返回0
+*/
+uint64 sys_write()
+{
+    file_t *file;
+    uint32 len;
+    uint64 addr;
+
+    if (arg_fd(0, NULL, &file) < 0)
+        return 0;
+    arg_uint32(1, &len);
+    arg_uint64(2, &addr);
+
+    return file_write(file, len, addr, true);
+}
+
+/*
+    调整读写指针位置
+    uint32 fd
+    uint32 offset
+    uint32 flag
+    成功返回新的偏移量, 失败返回-1
+*/
+uint64 sys_lseek()
+{
+    file_t *file;
+    uint32 offset, flag;
+
+    if (arg_fd(0, NULL, &file) < 0)
+        return -1;
+    arg_uint32(1, &offset);
+    arg_uint32(2, &flag);
+
+    if (flag != FILE_LSEEK_SET && flag != FILE_LSEEK_ADD && flag != FILE_LSEEK_SUB)
+        return -1;
+    return file_lseek(file, offset, flag);
+}
+
+/*
+    复制文件控制权
+    uint32 fd
+    成功返回new_fd, 失败返回-1
+*/
+uint64 sys_dup()
+{
+    file_t *file;
+
+    if (arg_fd(0, NULL, &file) < 0)
+        return -1;
+
+    uint32 new_fd = alloc_fd(file);
+    if (new_fd == (uint32)-1)
+        return -1;
+    file_dup(file);
+    return new_fd;
+}
+
+/*
+    获取文件信息
+    uint32 fd
+    uint64 addr
+    成功返回0, 失败返回-1
+*/
+uint64 sys_fstat()
+{
+    file_t *file;
+    uint64 addr;
+
+    if (arg_fd(0, NULL, &file) < 0)
+        return -1;
+    arg_uint64(1, &addr);
+
+    return file_get_stat(file, addr);
+}
+
+/*
+    获取目录中的所有目录项信息
+    uint32 fd
+    uint64 addr
+    uint32 buffer_len
+    成功返回读到的字节数, 失败返回-1
+*/
+uint64 sys_get_dentries()
+{
+    file_t *file;
+    uint64 addr;
+    uint32 buffer_len;
+
+    if (arg_fd(0, NULL, &file) < 0)
+        return -1;
+    arg_uint64(1, &addr);
+    arg_uint32(2, &buffer_len);
+
+    inode_t *ip = file->ip;
+    inode_lock(ip);
+    if (ip->disk_info.type != INODE_TYPE_DIR || !file->readable) {
+        inode_unlock(ip);
+        return -1;
+    }
+    uint32 len = dentry_transmit(ip, addr, buffer_len, true);
+    inode_unlock(ip);
+    return len;
+}
+
+/*
+    创建目录
+    char *path
+    成功返回0, 失败返回-1
+*/
+uint64 sys_mkdir()
+{
+    char path[STR_MAXLEN + 1];
+
+    if (arg_str(0, path, sizeof(path)) < 0)
+        return -1;
+
+    inode_t *ip = path_create_inode(path, INODE_TYPE_DIR, INODE_MAJOR_DEFAULT, INODE_MINOR_DEFAULT);
+    if (ip == NULL)
+        return -1;
+    inode_put(ip);
+    return 0;
+}
+
+/*
+    修改当前工作目录
+    char *new_path
+    成功返回0, 失败返回-1
+*/
+uint64 sys_chdir()
+{
+    char path[STR_MAXLEN + 1];
+    proc_t *p = myproc();
+
+    if (arg_str(0, path, sizeof(path)) < 0)
+        return -1;
+
+    inode_t *ip = path_to_inode(path);
+    if (ip == NULL)
+        return -1;
+
+    inode_lock(ip);
+    bool is_dir = ip->disk_info.type == INODE_TYPE_DIR;
+    inode_unlock(ip);
+    if (!is_dir) {
+        inode_put(ip);
+        return -1;
+    }
+
+    inode_put(p->cwd);
+    p->cwd = ip;
+    return 0;
+}
+
+/*
+    打印当前工作目录的绝对路径
+    成功返回0, 失败返回-1
+*/
+uint64 sys_print_cwd()
+{
+    char path[STR_MAXLEN + 1];
+
+    uint32 offset = inode_to_path(myproc()->cwd, path, sizeof(path));
+    if (offset == (uint32)-1)
+        return -1;
+    printf("current work directory = %s\n", path + offset);
+    return 0;
+}
+
+/*
+    新建链接
+    char *old_path
+    char *new_path
+    成功返回0, 失败返回-1
+*/
+uint64 sys_link()
+{
+    char old_path[STR_MAXLEN + 1];
+    char new_path[STR_MAXLEN + 1];
+
+    if (arg_str(0, old_path, sizeof(old_path)) < 0 || arg_str(1, new_path, sizeof(new_path)) < 0)
+        return -1;
+    return path_link(old_path, new_path) == 0 ? 0 : -1;
+}
+
+/*
+    删除链接 (可能触发删除文件)
+    char *path
+    成功返回0, 失败返回-1
+*/
+uint64 sys_unlink()
+{
+    char path[STR_MAXLEN + 1];
+
+    if (arg_str(0, path, sizeof(path)) < 0)
+        return -1;
+    return path_unlink(path) == 0 ? 0 : -1;
 }
 
 /*
@@ -350,5 +630,19 @@ uint64 sys_flush_buffer()
     uint32 buffer_count;
     arg_uint32(0, &buffer_count);
     buffer_freemem(buffer_count);
+    return 0;
+}
+
+/*
+    打印一个字符串 (lab7测试专用: 此时还没有标准输出文件)
+    char *str
+    成功返回0, 用户地址非法返回-1
+*/
+uint64 sys_print_str()
+{
+    char buf[STR_MAXLEN + 1];
+    if (arg_str(0, buf, sizeof(buf)) < 0)
+        return -1;
+    printf("%s", buf);
     return 0;
 }

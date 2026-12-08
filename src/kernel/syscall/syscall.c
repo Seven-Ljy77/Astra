@@ -2,17 +2,30 @@
 
 // 跳转表: 系统调用号 -> 系统调用服务函数
 static uint64 (*syscalls[])(void) = {
-    [SYS_print_str] sys_print_str,
-    [SYS_print_int] sys_print_int,
-    [SYS_getpid] sys_getpid,
+    [SYS_brk] sys_brk,
+    [SYS_mmap] sys_mmap,
+    [SYS_munmap] sys_munmap,
     [SYS_fork] sys_fork,
     [SYS_wait] sys_wait,
     [SYS_exit] sys_exit,
     [SYS_sleep] sys_sleep,
+    [SYS_getpid] sys_getpid,
+    [SYS_exec] sys_exec,
+    [SYS_open] sys_open,
+    [SYS_close] sys_close,
+    [SYS_read] sys_read,
+    [SYS_write] sys_write,
+    [SYS_lseek] sys_lseek,
+    [SYS_dup] sys_dup,
+    [SYS_fstat] sys_fstat,
+    [SYS_get_dentries] sys_get_dentries,
+    [SYS_mkdir] sys_mkdir,
+    [SYS_chdir] sys_chdir,
+    [SYS_print_cwd] sys_print_cwd,
+    [SYS_link] sys_link,
+    [SYS_unlink] sys_unlink,
 
-    [SYS_brk] sys_brk,
-    [SYS_mmap] sys_mmap,
-    [SYS_munmap] sys_munmap,
+    // Lab7 磁盘/缓冲系统的测试调用
     [SYS_alloc_block] sys_alloc_block,
     [SYS_free_block] sys_free_block,
     [SYS_alloc_inode] sys_alloc_inode,
@@ -24,6 +37,7 @@ static uint64 (*syscalls[])(void) = {
     [SYS_write_block] sys_write_block,
     [SYS_show_buffer] sys_show_buffer,
     [SYS_flush_buffer] sys_flush_buffer,
+    [SYS_print_str] sys_print_str,
 };
 
 // 基于系统调用表的请求跳转
@@ -87,12 +101,33 @@ void arg_uint64(int n, uint64 *ip)
     *ip = arg_raw(n);
 }
 
-// 读取 n 号参数指向的字符串到 buf, 字符串最大长度是 maxlen
-void arg_str(int n, char *buf, int maxlen)
+// 读取 n 号参数指向的字符串到 buf, 字符串(含结尾的'\0')最大长度是 maxlen
+// 成功返回0; 用户地址非法或者字符串过长返回-1
+int arg_str(int n, char *buf, int maxlen)
 {
     proc_t *p = myproc();
     uint64 addr;
     arg_uint64(n, &addr);
 
-    uvm_copyin_str(p->pgtbl, (uint64)buf, addr, maxlen);
+    return uvm_copyin_str(p->pgtbl, (uint64)buf, addr, maxlen);
+}
+
+// 读取 n 号参数作为文件描述符, 返回它对应的文件
+// 成功返回0 (pfd和pfile不为NULL时被填充), fd越界或者没有打开返回-1
+int arg_fd(int n, uint32 *pfd, file_t **pfile)
+{
+    uint32 fd;
+    file_t *file;
+    arg_uint32(n, &fd);
+
+    if (fd >= N_OPEN_FILE_PER_PROC)
+        return -1;
+
+    file = myproc()->open_file[fd];
+    if (file == NULL)
+        return -1;
+
+    if (pfd) *pfd = fd;
+    if (pfile) *pfile = file;
+    return 0;
 }
