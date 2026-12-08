@@ -34,4 +34,11 @@ void fs_init()
 
 	/* 3. 输出磁盘布局信息 (for debug) */
 	sb_print();
+
+	/* 4. 初始化inode缓存 */
+	inode_init();
+
+#ifdef FS_SELFTEST
+	fs_selftest(); /* 实验自测 */
+#endif
 }
