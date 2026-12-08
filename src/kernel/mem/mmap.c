@@ -16,13 +16,15 @@ void mmap_init()
 }
 
 // 从仓库申请一个 mmap_region_t
-// 若仓库空了则 panic
+// 仓库空了则返回NULL (用户程序可以通过大量mmap耗尽它, 不能因此让内核panic)
 mmap_region_t *mmap_region_alloc()
 {
     spinlock_acquire(&list_lk);
 
-    if (list_head.next == NULL) 
-        panic("mmap region exhausted");
+    if (list_head.next == NULL) {
+        spinlock_release(&list_lk);
+        return NULL;
+    }
 
     mmap_region_t *mmap_region = &(list_head.next->mmap);
     list_head.next = list_head.next->next;

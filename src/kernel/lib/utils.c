@@ -1,11 +1,33 @@
 #include "mod.h"
 
 // 从begin开始对连续n个字节赋值data
+// 物理页分配(清零4KB)是热点路径, 所以对齐部分按8字节一次写入
 void memset(void *begin, uint8 data, uint32 n)
 {
     uint8 *list = (uint8 *)begin;
-    for (uint32 i = 0; i < n; i++)
-        list[i] = data;
+
+    // 先处理到8字节对齐之前的部分
+    while (n > 0 && ((uint64)list & 7) != 0)
+    {
+        *list++ = data;
+        n--;
+    }
+
+    // 对齐部分: 每次写8个字节
+    uint64 word = 0x0101010101010101ul * data;
+    while (n >= 8)
+    {
+        *(uint64 *)list = word;
+        list += 8;
+        n -= 8;
+    }
+
+    // 剩余的尾巴
+    while (n > 0)
+    {
+        *list++ = data;
+        n--;
+    }
 }
 
 // 从src向dst拷贝n个字节的数据
@@ -16,6 +38,22 @@ void memmove(void *dst, const void *src, uint32 n)
     const char *s = src;
     if (d < s || d >= s + n)
     {
+        // 两个地址同样8字节对齐时(例如整页拷贝), 先按字节拷到对齐, 再每次拷8个字节
+        if ((((uint64)d ^ (uint64)s) & 7) == 0)
+        {
+            while (n > 0 && ((uint64)d & 7) != 0)
+            {
+                *d++ = *s++;
+                n--;
+            }
+            while (n >= 8)
+            {
+                *(uint64 *)d = *(const uint64 *)s;
+                d += 8;
+                s += 8;
+                n -= 8;
+            }
+        }
         while (n--)
             *d++ = *s++;
     }

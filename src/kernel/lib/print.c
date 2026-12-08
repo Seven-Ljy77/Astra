@@ -103,6 +103,8 @@ void printf(const char *fmt, ...)
                     break;
                 case 's': {
                     char *str = va_arg(ap , char*);
+                    if (str == NULL)
+                        str = "(null)";
                     int l = 0;
                     while (str[l] != '\0'){
                         uart_putc_sync(str[l]);

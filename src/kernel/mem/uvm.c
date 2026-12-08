@@ -177,6 +177,8 @@ uint64 uvm_mmap(uint64 begin, uint32 npages, int perm)
 {
     proc_t *proc = myproc();
     mmap_region_t *mmap_region = mmap_region_alloc();
+    if (mmap_region == NULL)
+        return (uint64)-1;
     mmap_region_t *prev = NULL;
     mmap_region_t *next = NULL;
 
@@ -288,7 +290,11 @@ uint64 uvm_mmap(uint64 begin, uint32 npages, int perm)
     }
 
     for(int i=0 ; i<npages ; i++) {
-        void *pa = pmem_alloc(false);
+        void *pa = pmem_alloc_reserve(false , 0);
+        if (pa == NULL) { // 用户物理内存耗尽: 撤销整个映射(包括已经映射的部分页面)
+            uvm_munmap(begin , npages);
+            return -1;
+        }
         vm_mappages(proc->pgtbl , begin + i * PGSIZE , (uint64)pa , PGSIZE , perm);
     }
 
@@ -388,6 +394,8 @@ uint64 uvm_munmap(uint64 begin, uint32 npages)
             ptr = ptr->next;
         } else if (ptr->begin < begin && ptr->begin + ptr->npages * PGSIZE > begin + npages * PGSIZE) {
             mmap_region_t *new_ptr = mmap_region_alloc();
+            if (new_ptr == NULL)
+                return (uint64)-1;
             uint64 remove_start = begin;
             uint64 remove_end = begin + npages * PGSIZE;
             new_ptr->begin = remove_end;
@@ -425,7 +433,15 @@ uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len, int flag)
         bool mapped = tmp != NULL && (*tmp & PTE_V) != 0;
 
         if (!mapped) {
-            void *pa = pmem_alloc(false);
+            void *pa = pmem_alloc_reserve(false , 0);
+            if (pa == NULL) { // 用户物理内存耗尽: 撤销本次新增的页面, 堆保持原样
+                uint64 undo_begin = start_va;
+                if (cur_heap_top % PGSIZE != 0) // 堆顶所在页原本就已映射, 不属于本次新增
+                    undo_begin += PGSIZE;
+                if (undo_begin < pte)
+                    vm_unmappages(pgtbl , undo_begin , pte - undo_begin , true);
+                return -1;
+            }
             vm_mappages(pgtbl , pte , (uint64)pa , PGSIZE , flag | PTE_U);
         }
     }
@@ -495,7 +511,7 @@ void uvm_destroy_pgtbl(pgtbl_t pgtbl)
 
 // 连续虚拟空间的复制
 // 在uvm_copy_pgtbl中使用
-static void copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
+static int copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
 {
     uint64 va, pa, page;
     int flags;
@@ -510,22 +526,30 @@ static void copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
         pa = (uint64)PTE_TO_PA(*pte);
         flags = (int)PTE_FLAGS(*pte);
 
-        page = (uint64)pmem_alloc(false);
+        page = (uint64)pmem_alloc_reserve(false, 0);
+        if (page == 0)
+            return -1; // 已经拷贝的页面留在new里, 由调用者销毁new时统一回收
         memmove((char *)page, (const char *)pa, PGSIZE);
         vm_mappages(new, va, page, PGSIZE, flags);
     }
+    return 0;
 }
 
 // 拷贝页表 (拷贝并不包括 trapframe 和 trampoline)
 // 拷贝的页表管理的物理页是原来页表的复制品
-void uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap)
+// 成功返回0, 用户物理内存不足返回-1 (此时new里只有部分页面, 调用者应销毁new)
+int uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap)
 {
-    copy_range(old , new , USER_BASE , heap_top % PGSIZE == 0 ? heap_top : (heap_top / PGSIZE + 1) * PGSIZE);
-    copy_range(old , new , TRAPFRAME - ustack_npage * PGSIZE , TRAPFRAME);
-    
+    if (copy_range(old , new , USER_BASE , heap_top % PGSIZE == 0 ? heap_top : (heap_top / PGSIZE + 1) * PGSIZE) < 0)
+        return -1;
+    if (copy_range(old , new , TRAPFRAME - ustack_npage * PGSIZE , TRAPFRAME) < 0)
+        return -1;
+
     mmap_region_t *ptr = mmap;
     while (ptr != NULL){
-        copy_range(old , new , ptr->begin , ptr->begin + ptr->npages * PGSIZE);
+        if (copy_range(old , new , ptr->begin , ptr->begin + ptr->npages * PGSIZE) < 0)
+            return -1;
         ptr = ptr->next;
     }
+    return 0;
 }

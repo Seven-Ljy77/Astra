@@ -63,14 +63,15 @@ void vm_mappages(pgtbl_t pgtbl, uint64 va, uint64 pa, uint64 len, int perm)
     // 本质就是将虚拟地址 va 对应的末级 PTE 的值设为 PA_TO_PTE(pa) 然后再根据 perm 修改 XRW 权限
     // v bit 的值显示设置为 1
 
-    assert(((va - (uint64)ALLOC_BEGIN) % (uint64)PGSIZE == 0) , "Invalid VA");
-    assert(((pa - (uint64)ALLOC_BEGIN) % (uint64)PGSIZE == 0) , "Invalid PA");
+    assert(va % (uint64)PGSIZE == 0 , "vm_mappages: va not aligned");
+    assert(pa % (uint64)PGSIZE == 0 , "vm_mappages: pa not aligned");
     assert((len > 0 && va <= VA_MAX && len <= VA_MAX && (va + len <= VA_MAX && va + len >= va && va + len >= len)) , "Invalid len");
 
     for (uint64 i = va ; i <= (uint64)((va + len - 1) - (va + len - 1) % (uint64)PGSIZE) ; i+=(uint64)PGSIZE) {
         pte_t *pte = vm_getpte(pgtbl , i , true);
 
         assert((pte != NULL) , "Getpte Failed");
+        assert(((*pte) & PTE_V) == 0 , "vm_mappages: remap"); // 覆盖有效映射会泄漏原来的物理页
 
         *pte = PA_TO_PTE(pa + i - va) | PTE_MACHINE;
 
@@ -86,15 +87,16 @@ void vm_mappages(pgtbl_t pgtbl, uint64 va, uint64 pa, uint64 len, int perm)
 // 如果freeit == true则释放对应物理页, 默认是用户的物理页
 void vm_unmappages(pgtbl_t pgtbl, uint64 va, uint64 len, bool freeit)
 {
-    assert(((va - (uint64)ALLOC_BEGIN) % (uint64)PGSIZE == 0) , "Invalid VA");
+    assert(va % (uint64)PGSIZE == 0 , "vm_unmappages: va not aligned");
     assert((len > 0 && va <= VA_MAX && len <= VA_MAX && (va + len <= VA_MAX && va + len >= va && va + len >= len)) , "Invalid len");
-    
+
     for (uint64 i = va ; i <= (uint64)((va + len - 1) - (va + len - 1) % (uint64)PGSIZE) ; i+=(uint64)PGSIZE) {
         pte_t *pte = vm_getpte(pgtbl , i , false);
 
-        assert(pte != NULL , "Getpte Failed");
-
-        if ((((uint64)*pte) & PTE_V) == 0) { // 本来就无效，不用释放
+        // 上级页表不存在或者本来就无效, 说明这一页从未被映射, 不用释放
+        if (pte == NULL)
+            continue;
+        if ((((uint64)*pte) & PTE_V) == 0) {
             *pte = 0;
             continue;
         }
