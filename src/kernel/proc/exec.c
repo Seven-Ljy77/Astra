@@ -90,7 +90,9 @@ static uint64 prepare_stack(pgtbl_t new_pgtbl, char **argv, int *arg_count)
 	uint64 sp_list[ELF_MAXARGS + 1];
 	uint32 argc, arg_len;
 
-	ustack_page = (uint64)pmem_alloc(false);
+	ustack_page = (uint64)pmem_alloc_reserve(false, 0);
+	if (ustack_page == 0)
+		return -1;
 	vm_mappages(new_pgtbl, sp_base, ustack_page, PGSIZE, PTE_R | PTE_W | PTE_U);
 	
 	for (argc = 0; argv[argc] != NULL; argc++)
@@ -199,6 +201,7 @@ int proc_exec(char *path, char **argv)
 
 	p->pgtbl = new_pgtbl;
 	p->heap_top = new_heap_top;
+	p->heap_base = new_heap_top;
 	p->ustack_npage = 1;
 	p->mmap = NULL;
 

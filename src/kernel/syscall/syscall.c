@@ -48,8 +48,9 @@ void syscall()
     int sys_num = p->tf->a7;
     if (sys_num < 0 || sys_num > SYS_MAX_NUM || syscalls[sys_num] == NULL)
     {
+        // 用户程序可以传入任意系统调用号, 不能因此让内核panic
         printf("unknown syscall %d from pid = %d\n", sys_num, p->pid);
-        panic("syscall");
+        p->tf->a0 = (uint64)-1;
     }
     else
     {

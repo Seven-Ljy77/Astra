@@ -58,6 +58,7 @@ void proc_make_first()
     vm_mappages(proczero->pgtbl , (VA_MAX - 3 * PGSIZE) , (uint64)ustack , PGSIZE , PTE_R | PTE_W | PTE_U);
     proczero->ustack_npage = 1;
     proczero->heap_top = 0x2000;
+    proczero->heap_base = 0x2000;
     void *elf_data_pg = pmem_alloc(false);
     vm_mappages(proczero->pgtbl , 0x1000 , (uint64)elf_data_pg , PGSIZE , PTE_R | PTE_X | PTE_U);
     assert(initcode_len <= PGSIZE, "initcode too large");
@@ -161,6 +162,7 @@ proc_t *proc_alloc()
         p->tf = pmem_alloc(true);
         p->pgtbl = proc_pgtbl_init((uint64)p->tf);
         p->heap_top = 0;
+        p->heap_base = 0;
         p->ustack_npage = 0;
         p->mmap = NULL;
         p->cwd = NULL;
@@ -202,6 +204,7 @@ void proc_free(proc_t *p)
     p->pid = 0;
     p->name[0] = '\0';
     p->heap_top = 0;
+    p->heap_base = 0;
     p->ustack_npage = 0;
     p->parent = NULL;
     p->exit_code = 0;
@@ -223,15 +226,26 @@ int proc_fork()
     if (child == NULL)
         return -1;
 
-    uvm_copy_pgtbl(parent->pgtbl, child->pgtbl, parent->heap_top,
-                   parent->ustack_npage, parent->mmap);
+    if (uvm_copy_pgtbl(parent->pgtbl, child->pgtbl, parent->heap_top,
+                       parent->ustack_npage, parent->mmap) < 0) {
+        // 用户物理内存不足: 回收已经拷贝的部分, fork失败
+        proc_free(child);
+        spinlock_release(&child->lk);
+        return -1;
+    }
     child->heap_top = parent->heap_top;
+    child->heap_base = parent->heap_base;
     child->ustack_npage = parent->ustack_npage;
     memmove(child->name, parent->name, sizeof(child->name));
 
     mmap_region_t **list = &child->mmap;
     for (mmap_region_t *src = parent->mmap; src != NULL; src = src->next) {
         mmap_region_t *node = mmap_region_alloc();
+        if (node == NULL) { // mmap节点耗尽: 回收已经构建好的部分, fork失败
+            proc_free(child);
+            spinlock_release(&child->lk);
+            return -1;
+        }
         node->begin = src->begin;
         node->npages = src->npages;
         node->next = NULL;
@@ -314,6 +328,10 @@ static void proc_reparent(proc_t *parent) // 传入父指针
 void proc_exit(int exit_code)
 {
     proc_t *p = myproc();
+
+    // proczero是所有孤儿进程的收养者, 它没有父进程, 退出意味着系统无法继续运行
+    if (p == proczero)
+        panic("proc_exit: proczero exiting");
 
     // 关闭所有打开的文件, 放弃工作目录
     for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {

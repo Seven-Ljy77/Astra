@@ -90,6 +90,33 @@ void main(int argc, char *argv[])
 	sys_wait(&state);
 	check(state != 0, "child killed by illegal access, parent still alive");
 
+	/* 6. 内存系统调用的边界 */
+	uint64 top = sys_brk(0);
+	check(sys_brk(0x1000) == (uint64)-1, "brk below the program image fails");
+	check(sys_brk(top + 2 * PGSIZE) == top + 2 * PGSIZE, "brk grows the heap");
+	check(sys_brk(top) == top, "brk shrinks back");
+	check(sys_mmap(MMAP_BEGIN + 1, PGSIZE) == (uint64)-1, "mmap unaligned start fails");
+	int mapped = 0;
+	for (int i = 0; i < 400; i++) { // 隔页映射, 区域无法合并, 节点仓库迟早耗尽
+		if (sys_mmap(MMAP_BEGIN + (uint64)i * 2 * PGSIZE, PGSIZE) == (uint64)-1)
+			break;
+		mapped++;
+	}
+	check(mapped > 0 && mapped < 400, "mmap region exhaustion returns an error instead of panicking");
+	for (int i = 0; i < mapped; i++)
+		sys_munmap(MMAP_BEGIN + (uint64)i * 2 * PGSIZE, PGSIZE);
+
+	/* 7. 物理内存耗尽时返回错误而不是panic, 并且失败的映射会被完整撤销 */
+	check(sys_mmap(0, 40000ul * PGSIZE) == (uint64)-1, "mmap more than physical memory fails");
+	check(sys_brk(top + 40000ul * PGSIZE) == (uint64)-1, "brk beyond physical memory fails");
+	check(sys_brk(0) == top, "heap top unchanged after failed brk");
+	pid = sys_fork();
+	if (pid == 0)
+		sys_exit(0);
+	state = 1;
+	sys_wait(&state);
+	check(state == 0, "fork still works after the failures (no leaked pages)");
+
 	fprintf(STDOUT, fails == 0 ? "all checks passed\n" : "%d checks failed\n", fails);
 	sys_exit(fails == 0 ? 0 : 1);
 }

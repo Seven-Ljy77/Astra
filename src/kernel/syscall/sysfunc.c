@@ -19,7 +19,7 @@ uint64 sys_brk()
         return proc->heap_top;
     }
 
-    if (new_heap_top > MMAP_BEGIN || new_heap_top < 0x2000)
+    if (new_heap_top > MMAP_BEGIN || new_heap_top < proc->heap_base)
         return -1;
     
     uint64 heap_top_delta_uint64 = new_heap_top > proc->heap_top ? new_heap_top - proc->heap_top : proc->heap_top - new_heap_top;
