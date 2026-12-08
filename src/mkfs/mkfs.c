@@ -171,13 +171,44 @@ void inode_append(inode_disk_t *ip, void *data, unsigned int len)
     ip->size += tar_len;
 }
 
+/*
+    /aaaa/bbb/ccc.elf -> ccc (取最后一级路径, 并去掉第一个'.'之后的扩展名)
+    name的缓冲区至少MAXLEN_FILENAME字节
+*/
+static void get_name_from_path(char *path, char *name)
+{
+    char *basename = path;
+    char *p = strrchr(path, '/');
+    if (p != NULL)
+        basename = p + 1;
+
+    char *dot = strchr(basename, '.');
+    int len = dot != NULL ? (int)(dot - basename) : (int)strlen(basename);
+    if (len >= MAXLEN_FILENAME)
+        len = MAXLEN_FILENAME - 1;
+    memcpy(name, basename, len);
+    name[len] = '\0';
+}
+
+/*
+    用法: mkfs <disk.img> [文件1 文件2 ...]
+    没有额外参数: 在根目录下放Lab7/Lab8测试用的ABCD.txt和abcd.txt
+    有额外参数: 把这些文件(例如编译好的测试程序ELF)放入根目录, 文件名取路径最后一级并去掉扩展名
+*/
 int main(int argc, char* argv[])
 {
     assert(BLOCK_SIZE % sizeof(inode_disk_t) == 0);
 
-    inode_disk_t inode[3];
-    unsigned int inode_num[3];
-    dentry_t dentry[4];
+    if (argc < 2 || argc - 2 > ELF_MAXARGS - 2) {
+        fprintf(stderr, "usage: %s <disk.img> [file ...] (at most %d files)\n", argv[0], ELF_MAXARGS - 2);
+        exit(1);
+    }
+
+    inode_disk_t inode[ELF_MAXARGS];
+    unsigned int inode_num[ELF_MAXARGS];
+    dentry_t dentry[ELF_MAXARGS];
+    int nfile = argc - 2;
+    int ninode = 1 + (nfile > 0 ? nfile : 2); /* 根目录 + 其他文件 */
 
     /* 目录项的name没写满的部分也要是0, 否则会把栈上的垃圾数据写进磁盘 */
     memset(dentry, 0, sizeof(dentry));
@@ -225,29 +256,56 @@ int main(int argc, char* argv[])
     strcpy(dentry[0].name, ".");
     strcpy(dentry[1].name, "..");
     inode_append(&inode[0], dentry, sizeof(dentry_t) * 2);
+    if (nfile > 0)
+        inode[0].nlink = 2; /* Lab9: 目录的链接数 = 父目录中的目录项 + 自己的"." (根目录的父目录是它自己) */
 
-    /* step-5: 在根目录下创建两个文件 */
-    inode_num[1] = inode_alloc();
-    inode_num[2] = inode_alloc();
-    inode_init(&inode[1], INODE_TYPE_DATA, INODE_MAJOR_DEFAULT, INODE_MINOR_DEFAULT);
-    inode_init(&inode[2], INODE_TYPE_DATA, INODE_MAJOR_DEFAULT, INODE_MINOR_DEFAULT);
-
-    dentry[2].inode_num = xint(inode_num[1]);
-    dentry[3].inode_num = xint(inode_num[2]);
-    strcpy(dentry[2].name, "ABCD.txt");
-    strcpy(dentry[3].name, "abcd.txt");
-    inode_append(&inode[0], dentry + 2, sizeof(dentry_t) * 2);
+    /* step-5: 在根目录下创建文件 */
+    char name[MAXLEN_FILENAME];
+    for (int i = 1; i < ninode; i++) {
+        inode_num[i] = inode_alloc();
+        inode_init(&inode[i], INODE_TYPE_DATA, INODE_MAJOR_DEFAULT, INODE_MINOR_DEFAULT);
+        dentry[i + 1].inode_num = xint(inode_num[i]);
+        if (nfile == 0) {
+            strcpy(dentry[i + 1].name, i == 1 ? "ABCD.txt" : "abcd.txt");
+        } else {
+            get_name_from_path(argv[i + 1], name);
+            strcpy(dentry[i + 1].name, name);
+        }
+    }
+    inode_append(&inode[0], dentry + 2, sizeof(dentry_t) * (ninode - 1));
 
     /* step-6: 填充文件内容 */
-    char tmp[26];
-    for (int i = 0; i < 26; i++)
-        tmp[i] = 'A' + i;
-    for (int i = 0; i < 200; i++)
-        inode_append(&inode[1], tmp, sizeof(tmp));
-    for (int i = 0; i < 26; i++)
-        tmp[i] = 'a' + i;
-    for (int i = 0; i < 500; i++)
-        inode_append(&inode[2], tmp, sizeof(tmp));
+    if (nfile == 0) {
+        char tmp[26];
+        for (int i = 0; i < 26; i++)
+            tmp[i] = 'A' + i;
+        for (int i = 0; i < 200; i++)
+            inode_append(&inode[1], tmp, sizeof(tmp));
+        for (int i = 0; i < 26; i++)
+            tmp[i] = 'a' + i;
+        for (int i = 0; i < 500; i++)
+            inode_append(&inode[2], tmp, sizeof(tmp));
+    } else {
+        char buf[BLOCK_SIZE];
+        for (int i = 1; i < ninode; i++) {
+            int fd = open(argv[i + 1], O_RDONLY);
+            if (fd < 0) {
+                perror(argv[i + 1]);
+                exit(1);
+            }
+            while (1) {
+                ssize_t read_len = read(fd, buf, BLOCK_SIZE);
+                if (read_len < 0) {
+                    perror("read fail!");
+                    exit(1);
+                }
+                if (read_len == 0)
+                    break;
+                inode_append(&inode[i], buf, (unsigned int)read_len);
+            }
+            close(fd);
+        }
+    }
 
     /* step-7: 写回super block和inode */
     sb.magic_num = xint(sb.magic_num);
@@ -265,7 +323,7 @@ int main(int argc, char* argv[])
     memcpy(data_buf, &sb, sizeof(sb));
     block_rw(0, data_buf, true);
 
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < ninode; i++) {
         inode[i].type = xshort(inode[i].type);
         inode[i].major = xshort(inode[i].major);
         inode[i].minor = xshort(inode[i].minor);

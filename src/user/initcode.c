@@ -1,15 +1,77 @@
 /*
-    Lab7 的用户态测试程序 (proczero)
+    proczero: 系统中第一个用户进程, 整个程序必须能放进一个页面 (见user.ld)
 
-    通过 make run TEST=<编号> 选择测试用例 (切换编号后请先 make clean):
-    1: 读入superblock, 检验磁盘和缓冲系统的基本能力
-    2: bitmap中资源申请和释放的正确性
-    3: 缓冲系统的LRU管理逻辑
-    4~7: Lab8的内核态自测, 见 src/kernel/fs/selftest.c
+    make run                  默认(TEST=0): 启动lab9的测试流程 initcode -> fork + exec + wait -> test_N
+    make run PROG=test_2      选择启动哪个测试程序 (test_1 ~ test_4, 来自src/user/test_*.c)
+    make run TEST=<编号>      lab7/lab8的测试 (切换编号后请先 make clean):
+        1: 读入superblock, 检验磁盘和缓冲系统的基本能力
+        2: bitmap中资源申请和释放的正确性
+        3: 缓冲系统的LRU管理逻辑
+        4~7: Lab8的内核态自测, 见 src/kernel/fs/selftest.c
 */
 #include "sys.h"
 
-#if TEST_CASE == 1
+#ifndef INIT_PROG
+#define INIT_PROG test_1
+#endif
+#define STR_(x) #x
+#define STR(x) STR_(x)
+
+#if TEST_CASE == 0
+
+// 向标准输出(fd=1)打印字符串
+static void print(const char *s)
+{
+    int len = 0;
+    while (s[len] != '\0')
+        len++;
+    syscall(SYS_write, 1, len, s);
+}
+
+__attribute__((section(".text.main")))
+int main()
+{
+    char path[] = "./" STR(INIT_PROG);
+    char arg0[] = STR(INIT_PROG);
+    char arg1[] = "111";
+    char arg2[] = "222";
+    char arg3[] = "333";
+    char *argv[] = {arg0, arg1, arg2, arg3, 0};
+
+    int pid = syscall(SYS_fork);
+
+    if (pid < 0) {
+        print("initcode: fork fail!\n");
+    } else if (pid == 0) {
+        // 子进程: 打印将要执行的命令, 然后用exec变成测试程序
+        print("run ");
+        print(path);
+        for (int i = 0; argv[i] != 0; i++) {
+            print(" ");
+            print(argv[i]);
+        }
+        print("\n\n======== test start  ========\n\n");
+        int ret = syscall(SYS_exec, path, argv);
+        if (ret < 0) {
+            print("initcode: exec fail!\n");
+            syscall(SYS_exit, 1);
+        }
+    } else {
+        // 父进程: 等待测试程序结束, 根据退出状态判断成败
+        unsigned int exit_state = 0;
+        syscall(SYS_wait, &exit_state);
+        if (exit_state == 0)
+            print("\n======== test sucess ========\n");
+        else
+            print("\n======== test fail   ========\n");
+    }
+
+    while (1)
+        ;
+    return 0;
+}
+
+#elif TEST_CASE == 1
 
 int main()
 {

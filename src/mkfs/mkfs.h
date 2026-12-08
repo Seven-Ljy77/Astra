@@ -102,3 +102,6 @@ typedef struct dentry {
 #define INODE_PER_BLOCK   (BLOCK_SIZE / sizeof(inode_disk_t))
 #define DENTRY_PER_BLOCK  (BLOCK_SIZE / sizeof(dentry_t))
 #define COUNT_BLOCKS(ele_num, ele_per_block)  (((ele_num) + (ele_per_block) - 1) / (ele_per_block)) 
+
+// 输入参数限制 (与内核exec的限制保持一致, 同时限制了可以写入根目录的文件数量)
+#define ELF_MAXARGS          32
