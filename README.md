@@ -1,0 +1,41 @@
+# Astra
+
+Astra 是一个面向 RISC-V（RV64GC，Sv39）的小型教学操作系统内核，使用 C 与 RISC-V 汇编编写，设计参考 MIT xv6，
+起源于华东师范大学操作系统课程（ECNU-OSLAB-2026）的 9 次实验。本分支 `contest` 用于参加
+「2026 全国大学生计算机系统能力大赛·操作系统设计赛（华东区域赛）·OS 原理赛道·内核实现方向」。
+
+- 平台：QEMU `virt` 机器，2 核，OpenSBI 引导（`-bios default`）；VisionFive2 相关驱动（`src/kernel/fs/sdio.c`）原样保留，未验证。
+- 基础版本：git tag `base-lab9`（完成 lab1~lab9 的教学内核）；其后的提交是增量贡献，详见 [docs/design.md](docs/design.md)。
+
+## 构建与运行
+
+依赖：`riscv64-linux-gnu-gcc` 工具链、`qemu-system-riscv64`、`xxd`、宿主机 `gcc`（用于生成磁盘映像的 mkfs）。
+
+```bash
+make run                  # 默认: lab9 完整系统, initcode 通过 fork+exec 启动 test_1
+make run PROG=test_2      # 选择测试程序 test_1 ~ test_5
+make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
+make clean                # 切换 TEST / PROG 之前必须先 clean
+```
+
+`test_4` 与 `test_1` 需要键盘输入（行缓冲，回车提交），按照屏幕提示输入即可。`TEST=4~7` 为 lab8 的内核态自测，
+不会自动关机，用 Ctrl-A X 退出 QEMU。
+
+## 目录结构
+
+```
+src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}   内核
+src/user                                                   用户态: initcode、系统调用封装、测试程序
+src/mkfs                                                   磁盘映像生成工具 (运行在宿主机上)
+kernel.ld / user.ld / user_test.ld                          链接脚本
+docs/                                                      设计文档
+```
+
+## 文档
+
+- [docs/labs.md](docs/labs.md)：lab1~lab9 各阶段的功能、实现要点与验证结果
+- [docs/design.md](docs/design.md)：基础版本与增量贡献、引用来源与授权、AI 工具使用说明
+
+## 许可
+
+源码使用 [MIT License](LICENSE)；文档（`docs/` 与本 README）使用 CC-BY-SA 4.0。

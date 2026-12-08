@@ -1,0 +1,31 @@
+# 设计说明
+
+> 本文随开发推进持续补充。当前阶段：基础版本（lab1~lab9）已完成，拓展改造尚未开始。
+
+## 1 基础版本与增量贡献
+
+- **基础版本**：git tag `base-lab9`。它是依据华东师范大学操作系统课程 9 次实验要求实现的小型内核，
+  含：机器启动、物理/虚拟内存、中断与时钟、多进程与调度、系统调用、virtio 磁盘、块缓冲、inode/目录、文件与设备、exec、控制台。
+  各阶段功能见 [labs.md](labs.md)。
+- **增量贡献**：`base-lab9` 之后的提交。目前包括：
+  - `test_5`：错误路径与健壮性测试；
+  - 清理遗留的调试输出与过时注释，`proc_wait` 复用带错误返回的 `uvm_copyout`。
+
+  拓展改造（功能、性能、架构方向）待与指导教师/用户讨论后在此补充。
+
+## 2 引用来源与授权
+
+| 来源 | 用途 | 授权 |
+| --- | --- | --- |
+| ECNU-OSLAB-2026 课程框架（教师提供的实验仓库） | 目录结构、数据结构定义、`virtio.c`、`sdio.c`（VisionFive2 SD 卡驱动，参考 Ailen 的实现）、`mkfs`、`console.c`、`device.c` 中的读写函数、`exec.c` 中的 `load_segment / prepare_heap / prepare_stack`、用户态 `help.c / syscall.c / test_1~4.c` 与链接脚本 | 课程资料，按教师要求使用 |
+| MIT xv6 | 整体架构思想（trampoline/trapframe、睡眠锁、buffer cache、inode 层次等） | MIT License |
+
+源码中借鉴或直接来自上述来源的文件在文件头或函数处注明来源。
+
+## 3 AI 工具使用说明
+
+- 工具：Claude Code（Anthropic 的命令行/桌面编码助手）。
+- 使用场景：阅读教师实验说明并整合 lab7~lab9 的代码；实现 buffer、bitmap、inode、dentry、文件层、设备文件、exec、系统调用等模块；
+  编写测试程序与文档初稿；代码审查与清理。
+- 成果：lab7~lab9 的大部分实现、`test_5`、本文档初稿。所有代码均在 QEMU 中实际运行验证，作者负责审查与取舍。
+- 交互记录由作者另行导出保存。
