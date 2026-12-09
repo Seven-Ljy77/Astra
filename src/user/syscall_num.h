@@ -36,3 +36,4 @@
 #define SYS_pipe 36             // 创建管道
 #define SYS_dup2 37             // 复制文件描述符到指定编号
 #define SYS_getcwd 38           // 获取工作目录的绝对路径
+#define SYS_consmode 39         // 切换控制台的原始/行模式

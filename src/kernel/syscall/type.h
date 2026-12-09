@@ -46,7 +46,9 @@
 #define SYS_dup2 37             // 复制文件描述符到指定编号
 #define SYS_getcwd 38           // 获取工作目录的绝对路径
 
-#define SYS_MAX_NUM 38
+#define SYS_consmode 39         // 切换控制台的原始/行模式
+
+#define SYS_MAX_NUM 39
 
 /* sys_memstat返回的信息 (用户态help.h中有同样的定义) */
 typedef struct memstat {

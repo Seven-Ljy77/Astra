@@ -232,3 +232,11 @@ int sys_getcwd(char *buf, uint32 len)
 {
 	return syscall(SYS_getcwd, buf, len);
 }
+
+/*
+	切换控制台模式: raw=1 原始模式 (内核不做行编辑和回显), raw=0 行模式
+*/
+uint32 sys_consmode(uint32 raw)
+{
+	return syscall(SYS_consmode, raw);
+}

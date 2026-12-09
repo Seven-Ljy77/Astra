@@ -51,3 +51,4 @@ uint64 sys_memstat();
 uint64 sys_pipe();
 uint64 sys_dup2();
 uint64 sys_getcwd();
+uint64 sys_consmode();

@@ -13,6 +13,8 @@ void cons_init();
 uint32 cons_write(uint32 len, uint64 src, bool is_user_src);
 uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst);
 void cons_edit(int c);
+void cons_set_raw(bool raw, int pid);
+void cons_proc_exit(int pid);
 
 /* uart.c: UART驱动函数 */
 

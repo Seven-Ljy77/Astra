@@ -4,6 +4,7 @@
  *   - 命令 + 参数; 不含'/'的命令名在根目录下查找 (所有用户程序都放在根目录)
  *   - 管道 a | b | c
  *   - 重定向 < file, > file (覆盖), >> file (追加)
+ *   - 行编辑: 方向键、历史(上下键)、Tab补全 (控制台原始模式, 由shell自己处理, 见下面的行编辑器)
  *   - 内置命令 cd、pwd、exit; 提示符显示当前工作目录; clear是独立的用户程序
  *   - 从标准输入逐行读取命令 (Ctrl-D退出), 所以也可以用 sh < script 批量执行
  */
@@ -26,20 +27,277 @@ static cmd_t cmds[MAX_STAGE];
 
 static int is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
-/* 读一行: 返回0表示EOF; 一次read一个字节, 避免多读走后续程序要用的输入 */
+/*
+ * ---------------- 行编辑器 ----------------
+ * 控制台切换到原始模式后, 内核不再回显和编辑, 所有按键以字节的形式交给shell, 编辑完全在这里完成:
+ *   左右/Home/End/Delete 移动与删除, 行内插入, Ctrl-A/E/U/K, Ctrl-C 放弃本行, Ctrl-D 空行退出,
+ *   上下键浏览历史, Tab 补全命令名和文件名
+ * 每次修改都整行重绘: "\r" + 提示符 + 内容 + 清除行尾 + 把光标移回编辑位置 (不处理超过终端宽度的长行)
+ */
+#define HIST_MAX 32
+
+static char hist[HIST_MAX][LINE_MAX];
+static int nhist;
+static char prompt[MAXLEN_STR + 8];
+static int len, pos;           // 当前行长度与光标位置
+static char saved[LINE_MAX];   // 浏览历史时暂存正在输入的内容
+
+static void refresh(void)
+{
+	line[len] = '\0';
+	fprintf(STDOUT, "\r%s%s\033[K", prompt, line);
+	if (len > pos)
+		fprintf(STDOUT, "\033[%dD", len - pos);
+}
+
+static void insert(char c)
+{
+	if (len >= LINE_MAX - 1)
+		return;
+	for (int i = len; i > pos; i--)
+		line[i] = line[i - 1];
+	line[pos++] = c;
+	len++;
+}
+
+static void insert_str(char *s)
+{
+	for (; *s; s++)
+		insert(*s);
+}
+
+static void erase(int from, int to) // 删除[from, to)
+{
+	int n = to - from;
+	for (int i = to; i <= len; i++)
+		line[i - n] = line[i];
+	len -= n;
+	pos = from;
+}
+
+static void load_line(char *s)
+{
+	strcpy(line, s);
+	len = pos = strlen(s);
+}
+
+static void history_add(void)
+{
+	line[len] = '\0';
+	if (len == 0 || (nhist > 0 && strcmp(hist[nhist - 1], line) == 0))
+		return;
+	if (nhist == HIST_MAX) {
+		for (int i = 1; i < HIST_MAX; i++)
+			strcpy(hist[i - 1], hist[i]);
+		nhist--;
+	}
+	strcpy(hist[nhist++], line);
+}
+
+/* ---- Tab补全 ---- */
+
+static char matches[32][MAXLEN_FILENAME];
+static int nmatch;
+
+/* 收集目录dir中以base开头的名字 */
+static void collect(char *dir, char *base)
+{
+	static dentry_t de[64];
+	nmatch = 0;
+	uint32 fd = sys_open(dir, OPEN_READ);
+	if (fd == (uint32)-1)
+		return;
+	uint32 bytes = sys_get_dentries(fd, de, sizeof(de));
+	sys_close(fd);
+	int bl = strlen(base);
+	for (uint32 i = 0; i < bytes / sizeof(dentry_t) && nmatch < 32; i++) {
+		char *name = de[i].name;
+		if (strncmp(name, base, bl) != 0)
+			continue;
+		if (name[0] == '.' && base[0] != '.')
+			continue; // 不补全 . 和 ..
+		strcpy(matches[nmatch++], name);
+	}
+}
+
+static void complete(void)
+{
+	int ws = pos;
+	while (ws > 0 && !is_space(line[ws - 1]) && line[ws - 1] != '|' && line[ws - 1] != '<' && line[ws - 1] != '>')
+		ws--;
+	char word[MAXLEN_STR + 1];
+	if (pos - ws > MAXLEN_STR)
+		return;
+	for (int i = ws; i < pos; i++)
+		word[i - ws] = line[i];
+	word[pos - ws] = '\0';
+
+	/* 这个词是不是命令 (它前面没有其他词, 或者前面是 |) */
+	int k = ws;
+	while (k > 0 && is_space(line[k - 1]))
+		k--;
+	int is_cmd = (k == 0 || line[k - 1] == '|');
+
+	char dir[MAXLEN_STR + 1];
+	char *base = word;
+	char *slash = NULL;
+	for (char *p = word; *p; p++)
+		if (*p == '/')
+			slash = p;
+	if (slash != NULL) {
+		int dl = slash - word;
+		if (dl == 0) {
+			strcpy(dir, "/");
+		} else {
+			for (int i = 0; i < dl; i++)
+				dir[i] = word[i];
+			dir[dl] = '\0';
+		}
+		base = slash + 1;
+	} else
+		strcpy(dir, is_cmd ? "/" : ".");
+
+	collect(dir, base);
+	if (nmatch == 0)
+		return;
+
+	/* 公共前缀 */
+	char common[MAXLEN_FILENAME];
+	strcpy(common, matches[0]);
+	int cl = strlen(common);
+	for (int i = 1; i < nmatch; i++) {
+		int j = 0;
+		while (j < cl && matches[i][j] == common[j])
+			j++;
+		cl = j;
+	}
+	common[cl] = '\0';
+	int bl = strlen(base);
+
+	if (nmatch == 1) {
+		insert_str(common + bl);
+		/* 目录补一个'/', 其他补一个空格 */
+		char full[MAXLEN_STR + 1];
+		int dl = strlen(dir);
+		strcpy(full, dir);
+		if (dl > 0 && full[dl - 1] != '/')
+			full[dl++] = '/';
+		strcpy(full + dl, common);
+		uint32 fd = sys_open(full, OPEN_READ);
+		file_stat_t st;
+		int is_dir = fd != (uint32)-1 && sys_fstat(fd, &st) != (uint32)-1 && st.type == TYPE_DIR;
+		if (fd != (uint32)-1)
+			sys_close(fd);
+		insert(is_dir ? '/' : ' ');
+	} else if (cl > bl) {
+		insert_str(common + bl);
+	} else {
+		/* 没有更多公共前缀: 列出所有候选, 再重绘当前行 */
+		fprintf(STDOUT, "\r\n");
+		for (int i = 0; i < nmatch; i++)
+			fprintf(STDOUT, "%s  ", matches[i]);
+		fprintf(STDOUT, "\r\n");
+	}
+}
+
+/* 读一个字节, EOF返回-1 (一次只读一个字节, 提前敲下的字符留在内核缓冲区里给后面的程序) */
+static int getch(void)
+{
+	char c;
+	return sys_read(STDIN, 1, &c) == 1 ? (uint8)c : -1;
+}
+
+/* 读一行: 返回0表示EOF。编辑期间控制台处于原始模式, 返回前恢复行模式, 这样被启动的程序行为不变 */
 static int read_line(void)
 {
-	int n = 0;
-	char c = 0;
-	while (n < LINE_MAX - 1) {
-		if (sys_read(STDIN, 1, &c) != 1)
+	int hidx;
+	len = pos = 0;
+	line[0] = '\0';
+	hidx = nhist;
+	sys_consmode(1);
+	fprintf(STDOUT, "%s", prompt);
+
+	for (;;) {
+		int c = getch();
+		if (c < 0) { // 输入已经结束 (例如sh < script)
+			sys_consmode(0);
+			return len > 0;
+		}
+		if (c == '\n') {
+			fprintf(STDOUT, "\r\n");
 			break;
-		if (c == '\n')
+		} else if (c == 4) { // Ctrl-D: 空行时是EOF, 否则删除光标处字符
+			if (len == 0) {
+				sys_consmode(0);
+				return 0;
+			}
+			if (pos < len)
+				erase(pos, pos + 1);
+		} else if (c == 3) { // Ctrl-C: 放弃本行
+			fprintf(STDOUT, "^C\r\n");
+			len = pos = 0;
 			break;
-		line[n++] = c;
+		} else if (c == 1) {
+			pos = 0;
+		} else if (c == 5) {
+			pos = len;
+		} else if (c == 21) { // Ctrl-U: 删除光标前的内容
+			erase(0, pos);
+		} else if (c == 11) { // Ctrl-K: 删除光标后的内容
+			erase(pos, len);
+		} else if (c == 127 || c == 8) {
+			if (pos > 0)
+				erase(pos - 1, pos);
+		} else if (c == '\t') {
+			complete();
+		} else if (c == 27) { // 转义序列: ESC [ ...
+			if (getch() != '[')
+				continue;
+			int d = getch();
+			if (d == 'A') { // 上: 更早的历史
+				if (hidx > 0) {
+					if (hidx == nhist) {
+						line[len] = '\0';
+						strcpy(saved, line);
+					}
+					load_line(hist[--hidx]);
+				}
+			} else if (d == 'B') { // 下: 更新的历史, 最后回到正在输入的内容
+				if (hidx < nhist) {
+					hidx++;
+					load_line(hidx == nhist ? saved : hist[hidx]);
+				}
+			} else if (d == 'C') {
+				if (pos < len)
+					pos++;
+			} else if (d == 'D') {
+				if (pos > 0)
+					pos--;
+			} else if (d == 'H') {
+				pos = 0;
+			} else if (d == 'F') {
+				pos = len;
+			} else if (d >= '0' && d <= '9') { // ESC [ n ~
+				int e = getch();
+				if (e == '~') {
+					if (d == '3' && pos < len)
+						erase(pos, pos + 1);
+					else if (d == '1' || d == '7')
+						pos = 0;
+					else if (d == '4' || d == '8')
+						pos = len;
+				}
+			}
+		} else if (c >= 32 && c < 127) {
+			insert((char)c);
+		}
+		refresh();
 	}
-	line[n] = '\0';
-	return n > 0 || c == '\n';
+
+	line[len] = '\0';
+	history_add();
+	sys_consmode(0);
+	return 1;
 }
 
 /* 解析一行命令到cmds, 返回阶段数, 语法错误返回-1; 原地修改line, 把单词切开 */
@@ -216,11 +474,10 @@ static void run_line(int ncmd)
 void main(int argc, char *argv[])
 {
 	while (1) {
-		/* 提示符: 当前工作目录 + "$ " (目录由每个命令执行后重新查询, cd之后立即生效) */
-		char cwd[MAXLEN_STR + 1];
-		if (sys_getcwd(cwd, sizeof(cwd)) < 0)
-			strcpy(cwd, "?");
-		fprintf(STDOUT, "%s $ ", cwd);
+		/* 提示符: 当前工作目录 + " $ " (每次重新查询, cd之后立即生效) */
+		if (sys_getcwd(prompt, MAXLEN_STR + 1) < 0)
+			strcpy(prompt, "?");
+		strcpy(prompt + strlen(prompt), " $ ");
 		if (!read_line())
 			break;
 		int n = parse();

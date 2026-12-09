@@ -329,6 +329,8 @@ void proc_exit(int exit_code)
     if (p == proczero)
         panic("proc_exit: proczero exiting");
 
+    cons_proc_exit(p->pid); // 如果它把控制台设成了原始模式, 恢复行模式
+
     // 关闭所有打开的文件, 放弃工作目录
     for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {
         if (p->open_file[i] != NULL) {

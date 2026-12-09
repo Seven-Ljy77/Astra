@@ -752,3 +752,16 @@ uint64 sys_getcwd()
         return -1;
     return path_len;
 }
+
+/*
+    切换控制台模式
+    uint32 raw (1: 原始模式, 内核不再做行编辑和回显, 字节直接交给read; 0: 恢复行模式)
+    进程退出时如果控制台还处于它设置的原始模式, 内核会自动恢复行模式
+*/
+uint64 sys_consmode()
+{
+    uint32 raw;
+    arg_uint32(0, &raw);
+    cons_set_raw(raw != 0, myproc()->pid);
+    return 0;
+}

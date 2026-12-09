@@ -16,6 +16,8 @@ void cons_init()
 	cons.read_idx = 0;
 	cons.writ_idx = 0;
 	cons.edit_idx = 0;
+	cons.raw = false;
+	cons.raw_owner = 0;
 }
 
 static void cons_putc(int c)
@@ -67,13 +69,16 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst)
 	spinlock_acquire(&cons.lk);
 	while (read_len < len)
 	{
+		// 原始模式: 已经读到数据, 缓冲区暂时空了就直接返回, 不等待更多输入
+		if (cons.raw && read_len > 0 && cons.read_idx == cons.writ_idx)
+			break;
 		while (cons.read_idx == cons.writ_idx)
 			proc_sleep(&cons.read_idx, &cons.lk);
 		
 		c = cons.buf[cons.read_idx++ % CONSOLE_INPUT_BUF];
 
 		// Ctrl-D是文件结束符(EOF): 如果这次read已经读到了数据, 把它留给下一次read(那次会返回0)
-		if (c == Ctrl('D')) {
+		if (c == Ctrl('D') && !cons.raw) {
 			if (read_len > 0)
 				cons.read_idx--;
 			break;
@@ -88,7 +93,7 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst)
 		dst++;
 		read_len++;
 
-		if (c == '\n')
+		if (c == '\n' && !cons.raw)
 			break;
 	}
 	spinlock_release(&cons.lk);
@@ -100,6 +105,17 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst)
 void cons_edit(int c)
 {
 	spinlock_acquire(&cons.lk);
+
+	if (cons.raw) {
+		// 原始模式: 不回显、不编辑 ('\r'仍然转换成'\n'), 字节直接交给读者, 由用户程序自己处理
+		if (c != 0 && cons.edit_idx - cons.read_idx < CONSOLE_INPUT_BUF) {
+			cons.buf[cons.edit_idx++ % CONSOLE_INPUT_BUF] = (c == '\r') ? '\n' : c;
+			cons.writ_idx = cons.edit_idx;
+			proc_wakeup(&cons.read_idx);
+		}
+		spinlock_release(&cons.lk);
+		return;
+	}
 
 	switch (c)
 	{
@@ -140,4 +156,27 @@ void cons_edit(int c)
 	}
 
 	spinlock_release(&cons.lk);
+}
+
+/*
+    切换控制台模式 (raw为true进入原始模式, 否则恢复行模式), pid是发起切换的进程
+    还没有被读走的输入(提前敲下的字符)保留在缓冲区里, 切换模式不会丢失它们
+*/
+void cons_set_raw(bool raw, int pid)
+{
+	spinlock_acquire(&cons.lk);
+	cons.raw = raw;
+	cons.raw_owner = raw ? pid : 0;
+	spinlock_release(&cons.lk);
+}
+
+// 进程退出时调用: 如果它让控制台处于原始模式, 恢复行模式, 否则后面的程序将无法正常输入
+void cons_proc_exit(int pid)
+{
+	bool owner;
+	spinlock_acquire(&cons.lk);
+	owner = cons.raw && cons.raw_owner == pid;
+	spinlock_release(&cons.lk);
+	if (owner)
+		cons_set_raw(false, pid);
 }

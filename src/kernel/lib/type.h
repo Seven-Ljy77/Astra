@@ -65,4 +65,6 @@ typedef struct console
     int read_idx;                // 读者已消费到的位置
     int writ_idx;                // 已提交(按下回车)的位置, [read_idx, writ_idx)可读
     int edit_idx;                // 正在编辑的位置, [writ_idx, edit_idx)是未提交的当前行
+    bool raw;                    // 原始模式: 内核不做行编辑和回显, 收到的字节立即交给读者
+    int raw_owner;               // 设置原始模式的进程pid, 它退出时自动恢复行模式
 } console_t;
