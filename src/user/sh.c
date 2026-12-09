@@ -4,7 +4,7 @@
  *   - 命令 + 参数; 不含'/'的命令名在根目录下查找 (所有用户程序都放在根目录)
  *   - 管道 a | b | c
  *   - 重定向 < file, > file (覆盖), >> file (追加)
- *   - 内置命令 cd、pwd、exit
+ *   - 内置命令 cd、pwd、exit; 提示符显示当前工作目录; clear是独立的用户程序
  *   - 从标准输入逐行读取命令 (Ctrl-D退出), 所以也可以用 sh < script 批量执行
  */
 #include "help.h"
@@ -216,7 +216,11 @@ static void run_line(int ncmd)
 void main(int argc, char *argv[])
 {
 	while (1) {
-		fprintf(STDOUT, "$ ");
+		/* 提示符: 当前工作目录 + "$ " (目录由每个命令执行后重新查询, cd之后立即生效) */
+		char cwd[MAXLEN_STR + 1];
+		if (sys_getcwd(cwd, sizeof(cwd)) < 0)
+			strcpy(cwd, "?");
+		fprintf(STDOUT, "%s $ ", cwd);
 		if (!read_line())
 			break;
 		int n = parse();

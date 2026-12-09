@@ -57,7 +57,7 @@ QEMU 下为模拟时钟，数值只用于相对比较。
 - 管道上的 `lseek/fstat/get_dentries` 返回错误。
 
 ### 2.3 用户程序
-`src/user/` 下新增 `sh`（管道 `|`、重定向 `<` `>` `>>`、内置 `cd/pwd/exit`、逐行读标准输入）以及 `ls cat echo grep wc mkdir rm`。
+`src/user/` 下新增 `sh`（管道 `|`、重定向 `<` `>` `>>`、内置 `cd/pwd/exit`、提示符显示当前工作目录、逐行读标准输入）以及 `ls cat echo grep wc mkdir rm clear`。
 所有程序自动随磁盘镜像写入根目录；shell 对不含 `/` 的命令在根目录查找。运行：`make run`（默认进入 shell），然后在控制台输入命令，Ctrl-D 退出。
 
 ### 2.4 测试
