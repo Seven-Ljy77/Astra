@@ -77,13 +77,13 @@ QEMUOPTS += -drive file=$(DISKIMG),if=none,format=raw,id=x0  # 初始磁盘映�
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟磁盘设备
 
 # 默认(TEST=0)是Lab9的完整系统: 磁盘根目录下放着所有测试程序, initcode通过fork+exec启动其中一个
-#   make run PROG=test_2     选择启动的测试程序 (test_1 ~ test_4)
+#   make run PROG=test_2     选择启动的测试程序 (sh 或 test_1 ~ test_7, 默认 sh)
 # Lab7/Lab8的实验测试: make run TEST=<编号>, 1~3由src/user/initcode.c解释, 4~7由src/kernel/fs/selftest.c解释
 # 这些测试要求磁盘布局保持原样, 所以磁盘里只放ABCD.txt/abcd.txt, 内核也不创建/dev
 # (切换TEST或PROG后请先make clean)
 # Lab7的buffer测试(2/3)需要把N_BUFFER缩小到N_BUFFER_TEST
 TEST ?= 0
-PROG ?= test_1
+PROG ?= sh
 CFLAGS += -DTEST_CASE=$(TEST) -DINIT_PROG=$(PROG)
 ifeq ($(EAGER_FORK),1)
 CFLAGS += -DEAGER_FORK
