@@ -72,6 +72,13 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst)
 		
 		c = cons.buf[cons.read_idx++ % CONSOLE_INPUT_BUF];
 
+		// Ctrl-D是文件结束符(EOF): 如果这次read已经读到了数据, 把它留给下一次read(那次会返回0)
+		if (c == Ctrl('D')) {
+			if (read_len > 0)
+				cons.read_idx--;
+			break;
+		}
+
 		if (is_user_dst) {
 			if (uvm_copyout(p->pgtbl, dst, (uint64)&c, 1) < 0)
 				break; // 用户地址非法: 返回已经读到的部分
@@ -118,12 +125,13 @@ void cons_edit(int c)
 			if (c == '\r')
 				c = '\n';
 			
-			cons_putc(c);
+			if (c != Ctrl('D')) // EOF标记不回显
+				cons_putc(c);
 
 			cons.buf[cons.edit_idx++ % CONSOLE_INPUT_BUF] = c;
 
 			// 唤醒读者的情况: 读到行尾 / 缓冲区已满
-			if (c == '\n' || cons.edit_idx == cons.read_idx + CONSOLE_INPUT_BUF) {
+			if (c == '\n' || c == Ctrl('D') || cons.edit_idx == cons.read_idx + CONSOLE_INPUT_BUF) {
 				cons.writ_idx = cons.edit_idx;
 				proc_wakeup(&cons.read_idx);
 			}

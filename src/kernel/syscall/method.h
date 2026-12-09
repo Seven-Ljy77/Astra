@@ -46,3 +46,8 @@ uint64 sys_write_block();
 uint64 sys_show_buffer();
 uint64 sys_flush_buffer();
 uint64 sys_print_str();
+// 拓展: 内存统计、管道
+uint64 sys_memstat();
+uint64 sys_pipe();
+uint64 sys_dup2();
+uint64 sys_getcwd();

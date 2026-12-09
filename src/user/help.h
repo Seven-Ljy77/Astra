@@ -61,6 +61,13 @@ typedef struct file_stat {
     uint32 offset;      // file->offset
 } file_stat_t;
 
+typedef struct memstat {
+    uint32 free_kernel_pages;   // 内核空间空闲页数
+    uint32 free_user_pages;     // 用户空间空闲页数
+    uint64 cow_faults;          // 累计的写时复制缺页次数
+    uint64 lazy_faults;         // 累计的懒分配缺页次数
+} memstat_t;
+
 /* 第一类: 系统调用函数 */
 
 uint64 sys_brk(uint64 new_heap_top);
@@ -85,10 +92,19 @@ uint32 sys_chdir(char *new_path);
 uint32 sys_print_cwd();
 uint32 sys_link(char *old_path, char *new_path);
 uint32 sys_unlink(char *path);
+uint32 sys_memstat(memstat_t *st);
+uint32 sys_pipe(uint32 fds[2]);
+uint32 sys_dup2(uint32 old_fd, uint32 new_fd);
+int    sys_getcwd(char *buf, uint32 len);
 
 /* 第二类: 其他辅助函数 */
 
 void memset(void *begin, uint8 data, uint32 n);
+int strcmp(const char *p, const char *q);
+char *strcpy(char *dst, const char *src);
+char *strchr(const char *s, char c);
+int atoi(const char *s);
+uint64 rdtime();                 // 读取时钟计数器 (QEMU virt上频率是10MHz)
 void memmove(void *dst, const void *src, uint32 n);
 int strncmp(const char *p, const char *q, uint32 n);
 int strlen(const char *str);

@@ -29,7 +29,12 @@ uint64 sys_brk()
     uint32 heap_top_delta_uint32 = (uint32)(heap_top_delta_uint64);
 
     if (new_heap_top > proc->heap_top) {
-        new_heap_top = uvm_heap_grow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32 , PTE_R | PTE_W);
+        // 堆增长是懒分配的: 这里只移动堆顶, 物理页在第一次访问时由缺页处理(uvm_fault)分配
+        // 但申请的页数超过全部空闲页时一定无法满足, 提前拒绝
+        uint32 free_kernel_pages, free_user_pages;
+        pmem_stat(&free_kernel_pages, &free_user_pages);
+        if (heap_top_delta_uint32 / PGSIZE + 1 > free_user_pages)
+            return -1;
     }
     else {
         new_heap_top = uvm_heap_ungrow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32);
@@ -374,6 +379,8 @@ uint64 sys_get_dentries()
     arg_uint64(1, &addr);
     arg_uint32(2, &buffer_len);
 
+    if (file->type == FILE_TYPE_PIPE)
+        return -1;
     inode_t *ip = file->ip;
     inode_lock(ip);
     if (ip->disk_info.type != INODE_TYPE_DIR || !file->readable) {
@@ -645,4 +652,103 @@ uint64 sys_print_str()
         return -1;
     printf("%s", buf);
     return 0;
+}
+
+/*
+    获取内存统计信息
+    memstat_t *addr
+    成功返回0, 用户地址非法返回-1
+*/
+uint64 sys_memstat()
+{
+    uint64 addr;
+    memstat_t st;
+    arg_uint64(0, &addr);
+
+    pmem_stat(&st.free_kernel_pages, &st.free_user_pages);
+    uvm_fault_stat(&st.cow_faults, &st.lazy_faults);
+    return uvm_copyout(myproc()->pgtbl, addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
+}
+
+/*
+    创建管道
+    uint32 fds[2] (用户地址: fds[0]是读端, fds[1]是写端)
+    成功返回0, 失败返回-1
+*/
+uint64 sys_pipe()
+{
+    uint64 addr;
+    arg_uint64(0, &addr);
+
+    file_t *rf, *wf;
+    if (pipe_alloc(&rf, &wf) < 0)
+        return -1;
+
+    uint32 fds[2];
+    fds[0] = alloc_fd(rf);
+    fds[1] = fds[0] == (uint32)-1 ? (uint32)-1 : alloc_fd(wf);
+    if (fds[0] == (uint32)-1 || fds[1] == (uint32)-1 ||
+        uvm_copyout(myproc()->pgtbl, addr, (uint64)fds, sizeof(fds)) < 0) {
+        if (fds[0] != (uint32)-1)
+            myproc()->open_file[fds[0]] = NULL;
+        if (fds[1] != (uint32)-1)
+            myproc()->open_file[fds[1]] = NULL;
+        file_close(rf);
+        file_close(wf);
+        return -1;
+    }
+    return 0;
+}
+
+/*
+    复制文件描述符, 并指定新的编号 (重定向的基础)
+    uint32 old_fd
+    uint32 new_fd (如果它已经打开, 先关闭它)
+    成功返回new_fd, 失败返回-1
+*/
+uint64 sys_dup2()
+{
+    file_t *file;
+    uint32 new_fd;
+
+    if (arg_fd(0, NULL, &file) < 0)
+        return -1;
+    arg_uint32(1, &new_fd);
+    if (new_fd >= N_OPEN_FILE_PER_PROC)
+        return -1;
+
+    proc_t *p = myproc();
+    if (p->open_file[new_fd] == file)
+        return new_fd;
+    file_dup(file);
+    file_t *old = p->open_file[new_fd];
+    p->open_file[new_fd] = file;
+    if (old != NULL)
+        file_close(old);
+    return new_fd;
+}
+
+/*
+    获取当前工作目录的绝对路径
+    char *buf (用户缓冲区)
+    uint32 len (缓冲区长度, 包括结尾的'\0')
+    成功返回路径长度(不含'\0'), 失败(缓冲区太小/地址非法)返回-1
+*/
+uint64 sys_getcwd()
+{
+    char path[STR_MAXLEN + 1];
+    uint64 addr;
+    uint32 len;
+    arg_uint64(0, &addr);
+    arg_uint32(1, &len);
+
+    uint32 offset = inode_to_path(myproc()->cwd, path, sizeof(path));
+    if (offset == (uint32)-1)
+        return -1;
+    uint32 path_len = strlen(path + offset);
+    if (path_len + 1 > len)
+        return -1;
+    if (uvm_copyout(myproc()->pgtbl, addr, (uint64)(path + offset), path_len + 1) < 0)
+        return -1;
+    return path_len;
 }

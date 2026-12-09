@@ -74,6 +74,13 @@ file_t* file_dup(file_t* file);
 uint32 file_get_stat(file_t* file, uint64 user_dst);
 void fs_init();
 
+/* pipe.c: 管道 */
+
+int pipe_alloc(file_t **rf, file_t **wf);
+void pipe_close(pipe_t *pp, bool is_write_end);
+uint32 pipe_read(pipe_t *pp, uint32 len, uint64 dst, bool is_user_dst);
+uint32 pipe_write(pipe_t *pp, uint32 len, uint64 src, bool is_user_src);
+
 /* device.c: 设备文件 */
 
 void device_init();

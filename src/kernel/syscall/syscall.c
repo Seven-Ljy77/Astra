@@ -38,6 +38,10 @@ static uint64 (*syscalls[])(void) = {
     [SYS_show_buffer] sys_show_buffer,
     [SYS_flush_buffer] sys_flush_buffer,
     [SYS_print_str] sys_print_str,
+    [SYS_memstat] sys_memstat,
+    [SYS_pipe] sys_pipe,
+    [SYS_dup2] sys_dup2,
+    [SYS_getcwd] sys_getcwd,
 };
 
 // 基于系统调用表的请求跳转

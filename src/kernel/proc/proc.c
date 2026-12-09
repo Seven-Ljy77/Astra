@@ -226,13 +226,9 @@ int proc_fork()
     if (child == NULL)
         return -1;
 
-    if (uvm_copy_pgtbl(parent->pgtbl, child->pgtbl, parent->heap_top,
-                       parent->ustack_npage, parent->mmap) < 0) {
-        // 用户物理内存不足: 回收已经拷贝的部分, fork失败
-        proc_free(child);
-        spinlock_release(&child->lk);
-        return -1;
-    }
+    // 写时复制: 只复制页表, 不复制数据页面
+    uvm_copy_pgtbl(parent->pgtbl, child->pgtbl, parent->heap_top,
+                   parent->ustack_npage, parent->mmap);
     child->heap_top = parent->heap_top;
     child->heap_base = parent->heap_base;
     child->ustack_npage = parent->ustack_npage;

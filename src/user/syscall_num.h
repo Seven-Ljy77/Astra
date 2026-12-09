@@ -32,3 +32,7 @@
 #define SYS_show_buffer 32      // 输出buffer链表的状态
 #define SYS_flush_buffer 33     // 释放非活跃链表中buffer持有的物理内存资源 (测试buffer_freemem)
 #define SYS_print_str 34        // 打印字符串 (lab7测试专用)
+#define SYS_memstat 35          // 获取内存统计信息
+#define SYS_pipe 36             // 创建管道
+#define SYS_dup2 37             // 复制文件描述符到指定编号
+#define SYS_getcwd 38           // 获取工作目录的绝对路径

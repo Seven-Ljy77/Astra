@@ -219,8 +219,24 @@ typedef struct dentry {
 #define FILE_LSEEK_ADD   1     // file->offset += lseek_offset
 #define FILE_LSEEK_SUB   2     // file->offset -= lseek_offset
 
+/* 管道: 一页内核内存, 包含环形缓冲区 */
+#define PIPE_SIZE 4000
+typedef struct pipe {
+    spinlock_t lk;                    // 保护下面所有字段
+    uint8 data[PIPE_SIZE];            // 环形缓冲区
+    uint32 nread;                     // 已经读走的字节总数 (取模PIPE_SIZE得到读位置)
+    uint32 nwrite;                    // 已经写入的字节总数
+    bool read_open;                   // 是否还有读端
+    bool write_open;                  // 是否还有写端
+} pipe_t;
+
+#define FILE_TYPE_INODE 0   // 文件对应磁盘上的inode (数据文件/目录/设备文件)
+#define FILE_TYPE_PIPE  1   // 文件是管道的一端
+
 typedef struct file {
-    inode_t *ip;        // 对应的inode
+    uint8 type;         // FILE_TYPE_INODE 或 FILE_TYPE_PIPE
+    pipe_t *pipe;       // type == FILE_TYPE_PIPE时有效
+    inode_t *ip;        // 对应的inode (type == FILE_TYPE_INODE时有效)
     bool readable;      // 是否可读
     bool writbale;      // 是否可写
     uint32 offset;      // 读/写指针的偏移量

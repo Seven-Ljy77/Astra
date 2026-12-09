@@ -196,3 +196,39 @@ uint32 sys_unlink(char *path)
 {
 	return syscall(SYS_unlink, path);
 }
+
+/*
+	获取内存统计信息 (空闲页数、写时复制/懒分配缺页次数)
+	成功返回0, 失败返回-1
+*/
+uint32 sys_memstat(memstat_t *st)
+{
+	return syscall(SYS_memstat, st);
+}
+
+/*
+	创建管道: fds[0]是读端, fds[1]是写端
+	成功返回0, 失败返回-1
+*/
+uint32 sys_pipe(uint32 fds[2])
+{
+	return syscall(SYS_pipe, fds);
+}
+
+/*
+	复制文件描述符到指定编号 (如果new_fd已经打开则先关闭)
+	成功返回new_fd, 失败返回-1
+*/
+uint32 sys_dup2(uint32 old_fd, uint32 new_fd)
+{
+	return syscall(SYS_dup2, old_fd, new_fd);
+}
+
+/*
+	获取当前工作目录的绝对路径
+	成功返回路径长度, 失败返回-1
+*/
+int sys_getcwd(char *buf, uint32 len)
+{
+	return syscall(SYS_getcwd, buf, len);
+}

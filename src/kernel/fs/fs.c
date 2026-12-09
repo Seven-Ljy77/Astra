@@ -23,6 +23,8 @@ file_t* file_alloc()
 		file_t *file = &file_table[i];
 		if (file->ref == 0) {
 			file->ref = 1;
+			file->type = FILE_TYPE_INODE;
+			file->pipe = NULL;
 			file->ip = NULL;
 			file->readable = false;
 			file->writbale = false;
@@ -84,11 +86,18 @@ void file_close(file_t *file)
 		spinlock_release(&lk_file_table);
 		return;
 	}
+	uint8 type = file->type;
+	pipe_t *pp = file->pipe;
+	bool is_write_end = file->writbale;
 	inode_t *ip = file->ip;
 	file->ip = NULL;
+	file->pipe = NULL;
 	spinlock_release(&lk_file_table);
 
-	inode_put(ip); /* 可能触发inode的删除(读写磁盘), 不能持自旋锁 */
+	if (type == FILE_TYPE_PIPE)
+		pipe_close(pp, is_write_end);
+	else
+		inode_put(ip); /* 可能触发inode的删除(读写磁盘), 不能持自旋锁 */
 }
 
 /* 读取文件内容, 返回读到的字节数量 */
@@ -96,6 +105,8 @@ uint32 file_read(file_t* file, uint32 len, uint64 dst, bool is_user_dst)
 {
 	if (!file->readable)
 		return 0;
+	if (file->type == FILE_TYPE_PIPE)
+		return pipe_read(file->pipe, len, dst, is_user_dst);
 
 	inode_t *ip = file->ip;
 	uint32 read_len = 0;
@@ -121,6 +132,8 @@ uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src)
 {
 	if (!file->writbale)
 		return 0;
+	if (file->type == FILE_TYPE_PIPE)
+		return pipe_write(file->pipe, len, src, is_user_src);
 
 	inode_t *ip = file->ip;
 	uint32 write_len = 0;
@@ -149,6 +162,8 @@ uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src)
 */
 uint32 file_lseek(file_t *file, uint32 lseek_offset, uint32 lseek_flag)
 {
+	if (file->type == FILE_TYPE_PIPE)
+		return 0; /* 管道不能定位 */
 	inode_t *ip = file->ip;
 
 	inode_lock(ip);
@@ -194,6 +209,8 @@ file_t* file_dup(file_t* file)
 uint32 file_get_stat(file_t* file, uint64 user_dst)
 {
 	file_stat_t stat;
+	if (file->type == FILE_TYPE_PIPE)
+		return (uint32)-1;
 	inode_t *ip = file->ip;
 
 	inode_lock(ip);

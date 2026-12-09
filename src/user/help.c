@@ -31,6 +31,49 @@ int strncmp(const char *p, const char *q, uint32 n)
     return (uint8)*p - (uint8)*q;
 }
 
+int strcmp(const char *p, const char *q)
+{
+    while (*p && *p == *q)
+        p++, q++;
+    return (uint8)*p - (uint8)*q;
+}
+
+char *strcpy(char *dst, const char *src)
+{
+    char *d = dst;
+    while ((*d++ = *src++) != '\0')
+        ;
+    return dst;
+}
+
+char *strchr(const char *s, char c)
+{
+    for (; *s; s++) {
+        if (*s == c)
+            return (char *)s;
+    }
+    return NULL;
+}
+
+int atoi(const char *s)
+{
+    int n = 0, neg = 0;
+    if (*s == '-') {
+        neg = 1;
+        s++;
+    }
+    while (*s >= '0' && *s <= '9')
+        n = n * 10 + (*s++ - '0');
+    return neg ? -n : n;
+}
+
+uint64 rdtime()
+{
+    uint64 t;
+    asm volatile("rdtime %0" : "=r"(t));
+    return t;
+}
+
 int strlen(const char *str)
 {
   int i = 0;

@@ -41,7 +41,20 @@
 
 #define SYS_print_str 34        // 打印字符串 (lab7测试时文件系统尚未提供标准输出, 所以单独保留)
 
-#define SYS_MAX_NUM 34
+#define SYS_memstat 35          // 获取内存统计信息 (空闲页数、写时复制/懒分配缺页次数)
+#define SYS_pipe 36             // 创建管道
+#define SYS_dup2 37             // 复制文件描述符到指定编号
+#define SYS_getcwd 38           // 获取工作目录的绝对路径
+
+#define SYS_MAX_NUM 38
+
+/* sys_memstat返回的信息 (用户态help.h中有同样的定义) */
+typedef struct memstat {
+    uint32 free_kernel_pages;   // 内核空间空闲页数
+    uint32 free_user_pages;     // 用户空间空闲页数
+    uint64 cow_faults;          // 累计的写时复制缺页次数
+    uint64 lazy_faults;         // 累计的懒分配缺页次数
+} memstat_t;
 
 /* 可以传入的最大字符串长度 */
 #define STR_MAXLEN 127
