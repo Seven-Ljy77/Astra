@@ -120,6 +120,12 @@ static inline uint64 r_stval()
     return x;
 }
 
+// 允许U-mode读取性能计数器 (bit0: cycle, bit1: time, bit2: instret), 用户程序用rdtime做性能测量
+static inline void w_scounteren(uint64 x)
+{
+    asm volatile("csrw scounteren, %0" : : "r"(x));
+}
+
 // 读取时钟信息
 static inline uint64 r_time()
 {

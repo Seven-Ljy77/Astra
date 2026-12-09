@@ -116,6 +116,7 @@ typedef pte_t *pgtbl_t;
 #define PTE_G (1 << 5) // global
 #define PTE_A (1 << 6) // accessed
 #define PTE_D (1 << 7) // dirty
+#define PTE_COW (1 << 8) // RSW保留位: 写时复制页 (物理页被多个页表共享, 写入时需要先复制)
 
 #ifdef VISIONFIVE2
 #define PTE_MACHINE // TODO

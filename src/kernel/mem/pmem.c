@@ -3,6 +3,19 @@
 // 内核空间和用户空间的可分配物理页分开描述
 static alloc_region_t kern_region, user_region;
 
+/*
+    用户物理页的引用计数 (写时复制fork会让多个页表共享同一个物理页)
+    下标是页在用户区域内的序号, 由user_region.lk保护
+    ref == 0: 空闲; ref >= 1: 被ref个页表映射
+*/
+#define MAX_USER_PAGES 40000
+static uint16 page_ref[MAX_USER_PAGES];
+
+static inline uint32 user_page_index(uint64 pa)
+{
+    return (uint32)((pa - user_region.begin) / PGSIZE);
+}
+
 // 物理内存的初始化
 // 本质上就是填写kern_region和user_region, 包括基本数值和空闲链表
 void pmem_init(void)
@@ -24,6 +37,9 @@ void pmem_init(void)
     user_region.end = (uint64)(ALLOC_END);
     user_region.allocable = (uint32)(((uint64)ALLOC_END - (uint64)ALLOC_BEGIN) / PGSIZE - kern_region.allocable);
     spinlock_init(&(user_region.lk) , (char *)"user_region_lk");
+    assert(user_region.allocable <= MAX_USER_PAGES, "pmem_init: too many user pages");
+    for (int i = 0; i < MAX_USER_PAGES; i++)
+        page_ref[i] = 0;
     user_region.list_head.next = (page_node_t *)(user_region.begin);
 
     ptr = user_region.list_head.next;
@@ -47,6 +63,8 @@ void *pmem_alloc_reserve(bool in_kernel, uint32 reserve) // true : 从 kern_regi
     }
     region->list_head.next = page->next;
     region->allocable --;
+    if (!in_kernel)
+        page_ref[user_page_index((uint64)page)] = 1;
     spinlock_release(&region->lk);
     memset((void *)page , (uint8)0 , (uint32)PGSIZE);
     return page;
@@ -69,6 +87,27 @@ void pmem_free(uint64 page, bool in_kernel)
     alloc_region_t *region = in_kernel ? &kern_region : &user_region;
 
     spinlock_acquire(&region->lk);
+
+    // 用户页可能被多个页表共享: 只有最后一个使用者释放时才真正回收
+    if (!in_kernel && page >= region->begin && page <= region->end - PGSIZE && (page - region->begin) % (uint64)PGSIZE == 0) {
+        uint32 idx = user_page_index(page);
+        if (page_ref[idx] == 0) {
+            spinlock_release(&region->lk);
+            assert(false , (char *)"Invalid Page Address");
+            return;
+        }
+        if (--page_ref[idx] > 0) {
+            spinlock_release(&region->lk);
+            return;
+        }
+
+        // 引用计数已经能检测重复释放, 用户页直接头插回空闲链表 (O(1), 不需要像内核页那样按地址有序插入)
+        ((page_node_t *)page)->next = region->list_head.next;
+        region->list_head.next = (page_node_t *)page;
+        region->allocable ++;
+        spinlock_release(&region->lk);
+        return;
+    }
 
     page_node_t *ptr = region->list_head.next; // 起始页节点
 
@@ -121,4 +160,23 @@ void pmem_stat(uint32 *free_pages_in_kernel, uint32 *free_pages_in_user)
     spinlock_acquire(&user_region.lk);
     *free_pages_in_user = user_region.allocable;
     spinlock_release(&user_region.lk);
+}
+
+// 用户物理页的引用数+1 (写时复制fork时, 子进程的页表也映射了这个页)
+void pmem_ref_inc(uint64 pa)
+{
+    spinlock_acquire(&user_region.lk);
+    assert(pa >= user_region.begin && pa < user_region.end && page_ref[user_page_index(pa)] > 0, "pmem_ref_inc: bad page");
+    page_ref[user_page_index(pa)]++;
+    spinlock_release(&user_region.lk);
+}
+
+// 查询用户物理页当前的引用数
+uint32 pmem_ref_get(uint64 pa)
+{
+    spinlock_acquire(&user_region.lk);
+    assert(pa >= user_region.begin && pa < user_region.end, "pmem_ref_get: bad page");
+    uint32 ref = page_ref[user_page_index(pa)];
+    spinlock_release(&user_region.lk);
+    return ref;
 }

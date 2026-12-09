@@ -85,6 +85,9 @@ QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟�
 TEST ?= 0
 PROG ?= test_1
 CFLAGS += -DTEST_CASE=$(TEST) -DINIT_PROG=$(PROG)
+ifeq ($(EAGER_FORK),1)
+CFLAGS += -DEAGER_FORK
+endif
 ifneq ($(TEST),0)
 CFLAGS += -DLAB_SELFTEST
 MKFS_FILES =

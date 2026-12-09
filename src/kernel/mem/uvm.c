@@ -12,8 +12,15 @@ static uint64 user_va_to_pa(pgtbl_t pgtbl, uint64 va, int perm)
     if (va >= VA_MAX)
         return 0;
     pte_t *pte = vm_getpte(pgtbl, va, false);
-    if (pte == NULL || (*pte & (PTE_V | PTE_U | perm)) != (uint64)(PTE_V | PTE_U | perm))
-        return 0;
+    if (pte == NULL || (*pte & (PTE_V | PTE_U | perm)) != (uint64)(PTE_V | PTE_U | perm)) {
+        // 内核代表用户访问还没有分配的页面(懒分配)或者写时复制页面时, 同样要走缺页处理, 然后重试一次
+        proc_t *p = myproc();
+        if (p == NULL || p->pgtbl != pgtbl || uvm_fault(p, va, (perm & PTE_W) != 0) < 0)
+            return 0;
+        pte = vm_getpte(pgtbl, va, false);
+        if (pte == NULL || (*pte & (PTE_V | PTE_U | perm)) != (uint64)(PTE_V | PTE_U | perm))
+            return 0;
+    }
     return PTE_TO_PA(*pte) + va % PGSIZE;
 }
 
@@ -89,6 +96,94 @@ int uvm_copyin_str(pgtbl_t pgtbl, uint64 dst, uint64 src, uint32 maxlen)
     }
 
     *((char *)(dst + maxlen - 1)) = '\0';
+    return -1;
+}
+
+/*--------------------part-1.5: 缺页处理 (懒分配 + 写时复制)--------------------*/
+
+// 统计信息 (用于测试和文档中的数据, sys_memstat读取)
+static uint64 stat_cow_faults, stat_lazy_faults;
+
+void uvm_fault_stat(uint64 *cow_faults, uint64 *lazy_faults)
+{
+    *cow_faults = __sync_fetch_and_add(&stat_cow_faults, 0);
+    *lazy_faults = __sync_fetch_and_add(&stat_lazy_faults, 0);
+}
+
+/*
+    写时复制: 打破页面共享, 让进程独占一个可写的页面
+    如果自己是唯一的使用者(其他共享者已经复制走或者退出了), 直接把页面改成可写
+    内存不足返回-1
+*/
+static int cow_break(pte_t *pte)
+{
+    uint64 pa = PTE_TO_PA(*pte);
+
+    if (pmem_ref_get(pa) == 1) {
+        *pte = (*pte & ~(uint64)PTE_COW) | PTE_W;
+    } else {
+        void *copy = pmem_alloc_reserve(false, 0);
+        if (copy == NULL)
+            return -1;
+        memmove(copy, (const void *)pa, PGSIZE);
+        uint64 flags = (PTE_FLAGS(*pte) & ~(uint64)PTE_COW) | PTE_W;
+        *pte = PA_TO_PTE(copy) | flags;
+        pmem_free(pa, false); // 放弃对共享页面的引用
+    }
+    sfence_vma();
+    __sync_fetch_and_add(&stat_cow_faults, 1);
+    return 0;
+}
+
+// va是否落在进程的某个mmap区域内
+static bool in_mmap_region(proc_t *p, uint64 va)
+{
+    for (mmap_region_t *r = p->mmap; r != NULL; r = r->next) {
+        if (va >= r->begin && va < r->begin + (uint64)r->npages * PGSIZE)
+            return true;
+    }
+    return false;
+}
+
+/*
+    处理进程p在用户地址va上的缺页 (write表示访问方式是不是写)
+    1. 页面存在, 是写时复制页, 且访问方式是写: 复制页面 (cow_break)
+    2. 页面不存在, 地址落在合法区域(堆/mmap区/栈增长范围): 分配一个清零的页面 (懒分配)
+    其他情况(访问了没有映射的地址, 或者写了只读页)都是非法访问
+    成功返回0, 非法访问或者内存不足返回-1
+*/
+int uvm_fault(proc_t *p, uint64 va, bool write)
+{
+    if (va >= TRAPFRAME || va < USER_BASE)
+        return -1;
+    uint64 base = va - va % PGSIZE;
+
+    pte_t *pte = vm_getpte(p->pgtbl, base, false);
+    if (pte != NULL && (*pte & PTE_V)) {
+        if (write && (*pte & PTE_U) && (*pte & PTE_COW))
+            return cow_break(pte);
+        return -1;
+    }
+
+    // 栈向下增长 (可能一次需要增长多个页面)
+    if (va >= MMAP_END && va < TRAPFRAME - PGSIZE * p->ustack_npage) {
+        uint64 n = uvm_ustack_grow(p->pgtbl, p->ustack_npage, va);
+        if (n == (uint64)-1)
+            return -1;
+        p->ustack_npage = n;
+        __sync_fetch_and_add(&stat_lazy_faults, 1);
+        return 0;
+    }
+
+    if (va < p->heap_top || in_mmap_region(p, va)) {
+        void *page = pmem_alloc_reserve(false, 0);
+        if (page == NULL)
+            return -1;
+        vm_mappages(p->pgtbl, base, (uint64)page, PGSIZE, PTE_R | PTE_W | PTE_U);
+        __sync_fetch_and_add(&stat_lazy_faults, 1);
+        return 0;
+    }
+
     return -1;
 }
 
@@ -176,6 +271,13 @@ static uint64 uvm_mmap_find(mmap_region_t *head_mmap, uint64 len, mmap_region_t 
 uint64 uvm_mmap(uint64 begin, uint32 npages, int perm)
 {
     proc_t *proc = myproc();
+
+    // 懒分配不会马上占用物理页, 但申请的页数超过全部空闲页时一定无法满足, 提前拒绝
+    uint32 free_kernel_pages, free_user_pages;
+    pmem_stat(&free_kernel_pages, &free_user_pages);
+    if (npages > free_user_pages)
+        return -1;
+
     mmap_region_t *mmap_region = mmap_region_alloc();
     if (mmap_region == NULL)
         return (uint64)-1;
@@ -289,14 +391,7 @@ uint64 uvm_mmap(uint64 begin, uint32 npages, int perm)
         }
     }
 
-    for(int i=0 ; i<npages ; i++) {
-        void *pa = pmem_alloc_reserve(false , 0);
-        if (pa == NULL) { // 用户物理内存耗尽: 撤销整个映射(包括已经映射的部分页面)
-            uvm_munmap(begin , npages);
-            return -1;
-        }
-        vm_mappages(proc->pgtbl , begin + i * PGSIZE , (uint64)pa , PGSIZE , perm);
-    }
+    // 物理页面不在这里分配: 第一次访问时由缺页处理(uvm_fault)按需分配 (懒分配)
 
     return begin;
 }
@@ -474,7 +569,9 @@ uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr
 
     uint64 new_ustack_npage = old_ustack_npage;
     while (TRAPFRAME - PGSIZE * new_ustack_npage > fault_addr) {
-        void *new_page = pmem_alloc(false);
+        void *new_page = pmem_alloc_reserve(false , 0);
+        if (new_page == NULL)
+            return -1;
         vm_mappages(pgtbl , TRAPFRAME - PGSIZE * new_ustack_npage - PGSIZE , (uint64)new_page , PGSIZE , PTE_R | PTE_W | PTE_U);
         new_ustack_npage ++;
     }
@@ -509,47 +606,49 @@ void uvm_destroy_pgtbl(pgtbl_t pgtbl)
     destroy_pgtbl(pgtbl, 3);
 }
 
-// 连续虚拟空间的复制
-// 在uvm_copy_pgtbl中使用
-static int copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
+/*
+    连续虚拟空间的共享 (写时复制)
+    old中已经映射的每个页面都不复制, 而是让new映射同一个物理页, 引用数+1:
+    - 原本可写的页面: old和new的PTE都去掉PTE_W, 并标记PTE_COW, 任何一方第一次写入时才复制 (见uvm_fault)
+    - 只读页面(代码段)和已经是COW的页面: 直接共享
+    - 还没有分配的页面(懒分配): 跳过, 子进程第一次访问时同样会按需分配
+*/
+static void copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
 {
-    uint64 va, pa, page;
-    int flags;
-    pte_t *pte;
-
-    for (va = begin; va < end; va += PGSIZE)
+    for (uint64 va = begin; va < end; va += PGSIZE)
     {
-        pte = vm_getpte(old, va, false);
-        assert(pte != NULL, "uvm_copy_pgtbl: pte == NULL");
-        assert((*pte) & PTE_V, "uvm_copy_pgtbl: pte not valid");
+        pte_t *pte = vm_getpte(old, va, false);
+        if (pte == NULL || !(*pte & PTE_V))
+            continue;
 
-        pa = (uint64)PTE_TO_PA(*pte);
-        flags = (int)PTE_FLAGS(*pte);
+        uint64 pa = PTE_TO_PA(*pte);
+#ifdef EAGER_FORK
+        // 对照实验: 回到基础版本的做法, fork时立即复制每一个页面 (make run EAGER_FORK=1)
+        void *copy = pmem_alloc(false);
+        memmove(copy, (const void *)pa, PGSIZE);
+        vm_mappages(new, va, (uint64)copy, PGSIZE, (int)(PTE_FLAGS(*pte) & (PTE_R | PTE_W | PTE_X | PTE_U)));
+        continue;
+#endif
+        if (*pte & PTE_W)
+            *pte = (*pte & ~(uint64)PTE_W) | PTE_COW;
+        uint64 flags = PTE_FLAGS(*pte);
 
-        page = (uint64)pmem_alloc_reserve(false, 0);
-        if (page == 0)
-            return -1; // 已经拷贝的页面留在new里, 由调用者销毁new时统一回收
-        memmove((char *)page, (const char *)pa, PGSIZE);
-        vm_mappages(new, va, page, PGSIZE, flags);
+        pmem_ref_inc(pa);
+        vm_mappages(new, va, pa, PGSIZE, (int)(flags & (PTE_R | PTE_W | PTE_X | PTE_U)));
+        *vm_getpte(new, va, false) |= (flags & PTE_COW);
     }
-    return 0;
 }
 
 // 拷贝页表 (拷贝并不包括 trapframe 和 trampoline)
 // 拷贝的页表管理的物理页是原来页表的复制品
-// 成功返回0, 用户物理内存不足返回-1 (此时new里只有部分页面, 调用者应销毁new)
-int uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap)
+// 拷贝页表采用写时复制: 只复制页表本身, 数据页面由父子进程共享 (见copy_range)
+void uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap)
 {
-    if (copy_range(old , new , USER_BASE , heap_top % PGSIZE == 0 ? heap_top : (heap_top / PGSIZE + 1) * PGSIZE) < 0)
-        return -1;
-    if (copy_range(old , new , TRAPFRAME - ustack_npage * PGSIZE , TRAPFRAME) < 0)
-        return -1;
+    copy_range(old , new , USER_BASE , heap_top % PGSIZE == 0 ? heap_top : (heap_top / PGSIZE + 1) * PGSIZE);
+    copy_range(old , new , TRAPFRAME - ustack_npage * PGSIZE , TRAPFRAME);
 
-    mmap_region_t *ptr = mmap;
-    while (ptr != NULL){
-        if (copy_range(old , new , ptr->begin , ptr->begin + ptr->npages * PGSIZE) < 0)
-            return -1;
-        ptr = ptr->next;
-    }
-    return 0;
+    for (mmap_region_t *ptr = mmap; ptr != NULL; ptr = ptr->next)
+        copy_range(old , new , ptr->begin , ptr->begin + (uint64)ptr->npages * PGSIZE);
+
+    sfence_vma(); // old里的PTE被去掉了写权限, 本核的TLB必须刷新
 }

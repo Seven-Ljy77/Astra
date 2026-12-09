@@ -54,6 +54,7 @@ void main(void)
 
     // 以下初始化是每个CPU各自独有的
     kvm_inithart();
+    w_scounteren(0x2); // 用户态可以读time寄存器
     trap_kernel_inithart();
     timer_init();
 

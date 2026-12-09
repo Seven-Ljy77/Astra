@@ -56,15 +56,13 @@ void trap_user_handler()
         // 异常
         switch (trap_id) // 异常产生原因分类
         {
-            // load/store page fault: 只有访问到用户栈下方时才会自动增长栈, 其他情况视为非法访问
-            case 13 :
+                        case 13 :
             case 15 : {
-                uint64 new_ustack_npage = uvm_ustack_grow(proc->pgtbl , proc->ustack_npage , stval);
-                if (new_ustack_npage != (uint64)(-1)) {
-                    proc->ustack_npage = new_ustack_npage;
+                // 懒分配 / 写时复制 / 用户栈增长: 处理完以后返回用户态重新执行出错的指令
+                // 无法处理说明是非法访问, 按用户异常处理
+                if (uvm_fault(proc , stval , trap_id == 15) == 0)
                     break;
-                } else
-                    goto user_fault;
+                goto user_fault;
             }
 
             case 8: {
