@@ -88,6 +88,8 @@ void main(int argc, char *argv[])
 			sys_exit(1);
 
 		// 子进程写10个页面: 每个页面触发一次写时复制
+		// (上面的fprintf会写libc缓冲区所在的数据页, 它也要复制一次, 所以在这里重新取基准)
+		c1 = stat();
 		for (int i = 0; i < 10; i++)
 			heap[i * PGSIZE] = 0xEE;
 		memstat_t c2 = stat();

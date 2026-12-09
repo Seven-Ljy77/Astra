@@ -1,11 +1,13 @@
 /* ls: 列出目录内容 (名字, 类型, 大小, inode号); 参数是文件时只显示这个文件 */
 #include "help.h"
 
-static char *type_name[] = {"file", "dir", "dev"};
+static char *type_name[] = {"file", "dir", "dev"}; // 对应 TYPE_DATA/TYPE_DIR/TYPE_DIVICE
 
 static void show(char *path, char *name)
 {
 	uint32 fd = sys_open(path, OPEN_READ);
+	if (fd == (uint32)-1)
+		fd = sys_open(path, OPEN_WRITE); // /dev/stdout等设备只能写方式打开
 	file_stat_t st;
 	if (fd == (uint32)-1 || sys_fstat(fd, &st) == (uint32)-1) {
 		fprintf(STDERR, "ls: cannot stat %s\n", path);

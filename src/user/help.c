@@ -101,6 +101,30 @@ uint32 stderr(char *str, uint32 len)
 
 /* 格式化输出 fprintf */
 
+/*
+    fprintf一次调用只产生一次write: 先写入缓冲区, 满了或者结束时再flush。
+    否则一条消息会被拆成很多次write, 写到stderr设备时每次都会带上"ERROR: "前缀,
+    重定向到管道时也会和其他进程的输出交错得更碎。
+*/
+static char obuf[256];
+static uint32 olen;
+
+static void flush_out(uint32 fd)
+{
+    if (olen > 0)
+        sys_write(fd, olen, obuf);
+    olen = 0;
+}
+
+static void emit(uint32 fd, uint32 n, const char *p)
+{
+    for (uint32 i = 0; i < n; i++) {
+        if (olen == sizeof(obuf))
+            flush_out(fd);
+        obuf[olen++] = p[i];
+    }
+}
+
 static char digits[] = "0123456789ABCDEF";
 
 static void printint(uint32 fd, int xx, int base, int sign)
@@ -125,8 +149,8 @@ static void printint(uint32 fd, int xx, int base, int sign)
         buf[i--] = '-';
     i++;
     if (i < 0)
-        sys_write(fd, 14, "printint error");
-    sys_write(fd, 16 - i, buf + i);
+        emit(fd, 14, "printint error");
+    emit(fd, 16 - i, buf + i);
 }
 
 static void printptr(uint32 fd, uint64 x)
@@ -138,7 +162,7 @@ static void printptr(uint32 fd, uint64 x)
     for (j = 0; j < (sizeof(uint64) * 2); j++, x <<= 4)
         buf[i++] = digits[x >> (sizeof(uint64) * 8 - 4)];
     buf[i] = 0;
-    sys_write(fd, i, buf);
+    emit(fd, i, buf);
 }
 
 void fprintf(uint32 fd, const char *fmt, ...)
@@ -158,7 +182,7 @@ void fprintf(uint32 fd, const char *fmt, ...)
         for (z = s; s[0] == '%' && s[1] == '%'; z++, s += 2)
             ;
         l = z - a;
-        sys_write(fd, l, a);
+        emit(fd, l, a);
         if (l)
             continue;
         if (s[1] == 0)
@@ -176,22 +200,23 @@ void fprintf(uint32 fd, const char *fmt, ...)
             break;
 		case 'c':
 			c = va_arg(ap, int);
-			sys_write(fd, 1, &c);
+			emit(fd, 1, &c);
 			break;
         case 's':
             if ((a = va_arg(ap, char*)) == 0)
                 a = "(null)";
             l = strlen(a);
-            sys_write(fd, l, a);
+            emit(fd, l, a);
             break;
         default:
-            sys_write(fd, 1, "%");
-            sys_write(fd, 1, s + 1);
+            emit(fd, 1, "%");
+            emit(fd, 1, s + 1);
             break;
         }
         s += 2;
     }
     va_end(ap);
+    flush_out(fd);
 }
 
 /* 辅助输出dentry和fstat */
