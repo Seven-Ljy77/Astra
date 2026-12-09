@@ -765,3 +765,32 @@ uint64 sys_consmode()
     cons_set_raw(raw != 0, myproc()->pid);
     return 0;
 }
+
+/*
+    读取进程的调度统计信息
+    uint32 pid (0表示调用者自己)
+    schedstat_t *addr
+    成功返回0, 进程不存在或地址非法返回-1
+*/
+uint64 sys_schedstat()
+{
+    uint32 pid;
+    uint64 addr;
+    arg_uint32(0, &pid);
+    arg_uint64(1, &addr);
+    return proc_schedstat((int)pid, addr);
+}
+
+/*
+    设置基础优先级 (0最高, NLEVEL-1最低), 之后fork出的子进程继承它
+    成功返回0, 级别越界返回-1
+*/
+uint64 sys_nice()
+{
+    uint32 level;
+    arg_uint32(0, &level);
+    if (level >= NLEVEL)
+        return -1;
+    sched_set_base_prio(myproc(), (int)level);
+    return 0;
+}

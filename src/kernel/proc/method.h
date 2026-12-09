@@ -17,6 +17,18 @@ void proc_wakeup(void *sleep_space);                // 进程唤醒
 void proc_sched();                                  // 进程切换到调度器
 void proc_scheduler();                              // 调度器选择合适的进程执行
 
+// sched.c: 调度策略 (多级反馈队列)
+
+void sched_init(void);
+void sched_make_runnable(proc_t *p, int reason);    // 进程变为RUNNABLE后加入就绪队列 (持有p->lk)
+proc_t *sched_pick(void);                           // 调度器取下一个进程, 没有返回NULL (中断必须关闭)
+void sched_cpu_idle(void);                          // 当前核不再运行进程
+bool sched_tick(proc_t *p);                         // 时钟滴答记账, 返回true表示p应当让出CPU
+bool sched_should_preempt(proc_t *p);               // 有更高级别的进程在等待吗
+void sched_set_base_prio(proc_t *p, int level);     // nice
+void sched_get_stat(proc_t *p, int *prio, int *base_prio, uint64 *cpu_ticks, uint64 *nsched);
+int proc_schedstat(int pid, uint64 user_addr);      // 读取指定进程(0是自己)的调度统计信息
+
 // exec.c: 重置进程以执行ELF文件
 
 int proc_exec(char *path, char **argv);             // 执行ELF文件, 成功返回argc, 失败返回-1

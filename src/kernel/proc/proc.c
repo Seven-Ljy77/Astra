@@ -14,7 +14,7 @@ extern void swtch(context_t *old, context_t *new);
 // in trap/trap_user.c
 extern void trap_user_return();
 
-static proc_t proc_list[N_PROC];
+proc_t proc_list[N_PROC]; // sched.c也要遍历它
 static proc_t *proczero;
 
 // 获得一个初始化过的用户页表
@@ -67,6 +67,7 @@ void proc_make_first()
     proczero->tf->user_to_kern_epc = 0x1000;
 
     proczero->state = RUNNABLE;
+    sched_make_runnable(proczero, SCHED_NEW);
     spinlock_release(&proczero->lk);
 }
 
@@ -121,6 +122,7 @@ void proc_init()
 {
     global_pid = 1;
     spinlock_init(&pid_lk , (char *)"pid_lk");
+    sched_init();
 
     for (int i=0 ; i < N_PROC ; i++) {
         proc_t *p = &proc_list[i];
@@ -158,6 +160,11 @@ proc_t *proc_alloc()
         p->parent = NULL;
         p->exit_code = 0;
         p->sleep_space = NULL;
+        p->qnext = NULL;
+        p->prio = p->base_prio = 0;
+        p->slice_left = 0;
+        p->cpu_ticks = 0;
+        p->nsched = 0;
 
         p->tf = pmem_alloc(true);
         p->pgtbl = proc_pgtbl_init((uint64)p->tf);
@@ -262,7 +269,9 @@ int proc_fork()
 
     child->parent = parent;
     int pid = child->pid;
+    child->base_prio = parent->base_prio; // 子进程继承父进程的基础优先级
     child->state = RUNNABLE;
+    sched_make_runnable(child, SCHED_NEW);
 
     // proc_alloc 会带锁返回，需要手动释放
     spinlock_release(&child->lk);
@@ -280,6 +289,7 @@ void proc_yield()
     spinlock_acquire(&p->lk);
     assert(p->state == RUNNING, "proc_yield: process not running");
     p->state = RUNNABLE;
+    sched_make_runnable(p, SCHED_YIELD);
     proc_sched();
 
     spinlock_release(&p->lk);
@@ -292,8 +302,10 @@ void proc_yield()
 */
 static void proc_try_wakeup(proc_t *p)
 {
-    if (p->state == SLEEPING && p->sleep_space == p)
+    if (p->state == SLEEPING && p->sleep_space == p) {
         p->state = RUNNABLE;
+        sched_make_runnable(p, SCHED_WAKEUP);
+    }
 }
 
 /*
@@ -454,8 +466,10 @@ void proc_wakeup(void *sleep_space)
 
         spinlock_acquire(&p->lk);
 
-        if (p->state == SLEEPING && p->sleep_space == sleep_space)
+        if (p->state == SLEEPING && p->sleep_space == sleep_space) {
             p->state = RUNNABLE;
+            sched_make_runnable(p, SCHED_WAKEUP);
+        }
 
         spinlock_release(&p->lk);
     }
@@ -486,14 +500,17 @@ void proc_sched()
 }
 
 /*
-    调度器
+    调度器 (每个核一个, 永不返回)
     RUNNABLE->RUNNING
+    选择哪个进程由sched.c的多级反馈队列决定; 编译时加SCHED=rr则使用基础版本的做法:
+    每次从头遍历进程表, 遇到RUNNABLE就运行
 */
 void proc_scheduler()
 {
     cpu_t *cpu = mycpu();
     cpu->proc = NULL;
 
+#ifdef SCHED_RR
     while (1) {
         intr_on();
 
@@ -509,11 +526,64 @@ void proc_scheduler()
             p->state = RUNNING;
             cpu->proc = p;
 
-
             swtch(&cpu->ctx, &p->ctx);
 
             cpu->proc = NULL;
             spinlock_release(&p->lk);
         }
     }
+#else
+    while (1) {
+        // 取队头必须在关中断时进行: 否则"队列为空"和"wfi"之间到来的中断会被错过, 核会睡到下一个时钟
+        intr_off();
+        proc_t *p = sched_pick();
+        if (p == NULL) {
+            asm volatile("wfi"); // 没有可运行的进程: 睡眠直到有中断(时钟/IPI/外设)
+            intr_on();
+            continue;
+        }
+        intr_on();
+
+        // p已经不在队列里, 状态一定是RUNNABLE (只有调度器会把它改成RUNNING)
+        spinlock_acquire(&p->lk);
+        assert(p->state == RUNNABLE, "proc_scheduler: queued process not runnable");
+        p->state = RUNNING;
+        cpu->proc = p;
+
+        swtch(&cpu->ctx, &p->ctx);
+
+        cpu->proc = NULL;
+        spinlock_release(&p->lk);
+        sched_cpu_idle();
+    }
+#endif
+}
+
+/*
+    读取进程的调度统计信息, 写到用户地址user_addr (schedstat_t)
+    pid为0表示调用者自己; 找不到进程或者用户地址非法返回-1
+*/
+int proc_schedstat(int pid, uint64 user_addr)
+{
+    proc_t *me = myproc();
+    schedstat_t st;
+    proc_t *target = NULL;
+
+    for (int i = 0; i < N_PROC; i++) {
+        proc_t *p = &proc_list[i];
+        spinlock_acquire(&p->lk);
+        if (p->state != UNUSED && p->pid == (pid == 0 ? me->pid : pid)) {
+            st.pid = p->pid;
+            st.state = p->state;
+            target = p;
+            sched_get_stat(p, &st.prio, &st.base_prio, &st.cpu_ticks, &st.nsched);
+            spinlock_release(&p->lk);
+            break;
+        }
+        spinlock_release(&p->lk);
+    }
+    (void)target;
+    if (target == NULL)
+        return -1;
+    return uvm_copyout(me->pgtbl, user_addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
 }

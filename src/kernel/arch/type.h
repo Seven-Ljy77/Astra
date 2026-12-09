@@ -55,6 +55,10 @@ extern uint64 boot_hartid;
 #define SBI_EXT_RFENCE 0x52464E43
 #define SBI_RFENCE_SFENCE_VMA 1
 
+/* SBI IPI extension (发送处理器间中断, 对方hart收到S-mode软件中断) */
+#define SBI_EXT_IPI 0x735049
+#define SBI_IPI_SEND 0
+
 /* SBI System Reset extension */
 #define SBI_EXT_SRST 0x53525354
 #define SBI_SRST_RESET 0

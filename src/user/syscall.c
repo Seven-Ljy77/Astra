@@ -240,3 +240,21 @@ uint32 sys_consmode(uint32 raw)
 {
 	return syscall(SYS_consmode, raw);
 }
+
+/*
+	读取进程的调度统计信息 (pid为0表示自己)
+	成功返回0, 失败返回-1
+*/
+uint32 sys_schedstat(uint32 pid, schedstat_t *st)
+{
+	return syscall(SYS_schedstat, pid, st);
+}
+
+/*
+	设置基础优先级: 0最高, 3最低 (多级反馈队列共4级); 之后fork出的子进程继承
+	成功返回0, 失败返回-1
+*/
+uint32 sys_nice(uint32 level)
+{
+	return syscall(SYS_nice, level);
+}

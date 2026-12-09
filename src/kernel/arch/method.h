@@ -9,6 +9,7 @@ sbi_ret_t sbi_hart_start(uint64 hartid, uint64 start_addr, uint64 opaque);
 sbi_ret_t sbi_hart_stop(void);
 sbi_ret_t sbi_set_timer(uint64 stime_value);
 sbi_ret_t sbi_remote_sfence_vma(uint64 hart_mask, uint64 hart_mask_base, uint64 start_addr, uint64 size);
+sbi_ret_t sbi_send_ipi(uint64 hart_mask, uint64 hart_mask_base);
 sbi_ret_t sbi_system_reset(uint64 reset_type, uint64 reset_reason);
 
 /* RISC-V相关的寄存器读写 */

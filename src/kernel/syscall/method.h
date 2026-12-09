@@ -52,3 +52,5 @@ uint64 sys_pipe();
 uint64 sys_dup2();
 uint64 sys_getcwd();
 uint64 sys_consmode();
+uint64 sys_schedstat();
+uint64 sys_nice();

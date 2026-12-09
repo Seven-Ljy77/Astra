@@ -15,7 +15,7 @@ void timer_init(void)
     sbi_set_timer(r_time() + INTERVAL);
 
     // 使能S-mode时钟中断 (sie中的STIE位)
-    w_sie(r_sie() | SIE_STIE);
+    w_sie(r_sie() | SIE_STIE | SIE_SSIE); // SSIE: 接收调度器发来的IPI
 }
 
 // 系统时钟的创建, 只需要做一次(位于trap_kernel_init中)

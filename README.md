@@ -13,7 +13,8 @@ Astra 是一个面向 RISC-V（RV64GC，Sv39）的小型教学操作系统内核
 
 ```bash
 make run                  # 默认直接进入 shell (PROG=sh)
-make run PROG=test_2      # 选择测试程序 test_1 ~ test_7
+make run PROG=test_2      # 选择测试程序 test_1 ~ test_8
+make run SCHED=rr         # 使用基础版本的轮转调度器 (默认是 MLFQ)
 make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
@@ -34,7 +35,7 @@ docs/                                                      设计文档
 ## 文档
 
 - [docs/labs.md](docs/labs.md)：lab1~lab9 各阶段的功能、实现要点与验证结果
-- [docs/extensions.md](docs/extensions.md)：拓展一（写时复制 + 懒分配）与拓展二（管道 + shell）的设计、测试与数据
+- [docs/extensions.md](docs/extensions.md)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）与拓展三（MLFQ 调度器）的设计、测试与数据
 - [docs/design.md](docs/design.md)：基础版本与增量贡献、引用来源与授权、AI 工具使用说明
 
 ## 许可

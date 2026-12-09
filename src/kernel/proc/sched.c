@@ -1,0 +1,263 @@
+/*
+ * 调度器策略: 多级反馈队列 MLFQ (Astra拓展)
+ *
+ * 基础版本的调度器每次从proc_list[0]扫到proc_list[N_PROC-1], 遇到RUNNABLE就运行, 时间片固定, 没有优先级。
+ * 这里改成按优先级分层的就绪队列:
+ *   - NLEVEL级就绪队列, 0级最高。每次调度从最高的非空队列取队头 (O(1), 不再扫描进程表)。
+ *   - 每级有自己的时间片 (单位: 时钟滴答, 级别越低时间片越长): 用完时间片就降一级, 因此长时间占用CPU的进程
+ *     会沉到低级队列, 不会拖慢交互进程。
+ *   - 进程因为等待I/O而睡眠时保持原来的级别; 被唤醒后放到本级队列的队头, 并给它一个新的时间片。
+ *     所以交互进程(shell等)总是停留在高级队列, 响应快。
+ *   - 唤醒或新建了一个比某个核上正在运行的进程优先级更高的进程时, 向那个核(或者空闲核)发处理器间中断(IPI),
+ *     对方在中断里让出CPU, 不必等到时间片用完。
+ *   - 每隔BOOST_TICKS个滴答把所有进程提回它的基础级别, 防止低级队列的进程饿死。
+ *   - 没有可运行进程的核执行wfi睡眠等待中断, 不再空转。
+ * 编译时加 SCHED=rr 可以回到基础版本的调度器 (用于对照实验)。
+ *
+ * 并发: 所有队列、cpu_level[]以及proc_t里的调度字段(prio/base_prio/slice_left/qnext/cpu_ticks/nsched)
+ * 由sched_lk保护。加锁顺序固定为 进程锁(p->lk) -> sched_lk, 所以调度器取到队头之后必须先放开sched_lk, 再去拿进程锁。
+ */
+#include "mod.h"
+#include "../trap/mod.h"
+
+extern uint64 boot_hartid;
+extern proc_t proc_list[N_PROC];
+
+#ifndef SCHED_RR
+
+#define IDLE_LEVEL NLEVEL // cpu_level[]的取值: 核空闲 (任何可运行进程都能抢占它)
+
+// 每级的时间片 (滴答数, 1个滴答约0.1秒)
+static const int slice_ticks[NLEVEL] = {1, 2, 4, 8};
+
+#define BOOST_TICKS 50 // 每50个滴答(约5秒)把所有进程提回基础级别
+
+static spinlock_t sched_lk;
+static proc_t *qhead[NLEVEL], *qtail[NLEVEL];
+static int cpu_level[NCPU]; // 每个核上正在运行的进程所在的级别, 空闲时为IDLE_LEVEL
+static int boost_count;
+
+void sched_init(void)
+{
+    spinlock_init(&sched_lk, "sched_lk");
+    for (int i = 0; i < NLEVEL; i++)
+        qhead[i] = qtail[i] = NULL;
+    for (int i = 0; i < NCPU; i++)
+        cpu_level[i] = IDLE_LEVEL;
+    boost_count = 0;
+}
+
+static void q_push(proc_t *p, bool at_head)
+{
+    int l = p->prio;
+    p->qnext = NULL;
+    if (qhead[l] == NULL) {
+        qhead[l] = qtail[l] = p;
+    } else if (at_head) {
+        p->qnext = qhead[l];
+        qhead[l] = p;
+    } else {
+        qtail[l]->qnext = p;
+        qtail[l] = p;
+    }
+}
+
+static proc_t *q_pop(int l)
+{
+    proc_t *p = qhead[l];
+    qhead[l] = p->qnext;
+    if (qhead[l] == NULL)
+        qtail[l] = NULL;
+    p->qnext = NULL;
+    return p;
+}
+
+// 比级别l更高的队列里是否有等待的进程
+static bool higher_waiting(int l)
+{
+    for (int i = 0; i < l; i++)
+        if (qhead[i] != NULL)
+            return true;
+    return false;
+}
+
+static void send_ipi(int hart)
+{
+    sbi_send_ipi(1UL << hart, 0);
+}
+
+/*
+    进程变为RUNNABLE时加入就绪队列 (调用者持有p->lk, 并且已经把p->state设为RUNNABLE)
+    SCHED_NEW:    新进程, 从基础级别开始, 排队尾
+    SCHED_WAKEUP: 睡眠被唤醒, 保持级别, 刷新时间片, 排队头
+    SCHED_YIELD:  被抢占或用完时间片(级别和时间片已经由sched_tick更新), 排队尾
+*/
+void sched_make_runnable(proc_t *p, int reason)
+{
+    int self = mycpuid();
+    int target = -1;
+
+    spinlock_acquire(&sched_lk);
+    if (reason == SCHED_NEW) {
+        p->prio = p->base_prio;
+        p->slice_left = slice_ticks[p->prio];
+    } else if (reason == SCHED_WAKEUP) {
+        p->slice_left = slice_ticks[p->prio];
+    }
+    q_push(p, reason == SCHED_WAKEUP);
+
+    // 找一个正在运行更低优先级进程(或者空闲)的核, 让它尽快来调度
+    if (reason != SCHED_YIELD) {
+        int worst = p->prio;
+        for (int c = 0; c < NCPU; c++) {
+            if (c != self && cpu_level[c] > worst) {
+                worst = cpu_level[c];
+                target = c;
+            }
+        }
+    }
+    spinlock_release(&sched_lk);
+
+    if (target >= 0)
+        send_ipi(target);
+}
+
+/*
+    调度器取下一个要运行的进程 (调用时中断必须是关闭的)
+    没有可运行的进程返回NULL, 并把这个核标记为空闲
+*/
+proc_t *sched_pick(void)
+{
+    proc_t *p = NULL;
+    int self = mycpuid();
+
+    spinlock_acquire(&sched_lk);
+    for (int l = 0; l < NLEVEL; l++) {
+        if (qhead[l] != NULL) {
+            p = q_pop(l);
+            p->nsched++;
+            break;
+        }
+    }
+    cpu_level[self] = p == NULL ? IDLE_LEVEL : p->prio;
+    spinlock_release(&sched_lk);
+    return p;
+}
+
+// 进程让出CPU回到调度器后, 这个核暂时不运行任何进程
+void sched_cpu_idle(void)
+{
+    spinlock_acquire(&sched_lk);
+    cpu_level[mycpuid()] = IDLE_LEVEL;
+    spinlock_release(&sched_lk);
+}
+
+// 把所有进程提回基础级别, 并按原来的先后顺序重新排队 (持有sched_lk)
+static void boost(void)
+{
+    proc_t *waiting[N_PROC];
+    int n = 0;
+
+    for (int l = 0; l < NLEVEL; l++) {
+        while (qhead[l] != NULL)
+            waiting[n++] = q_pop(l);
+    }
+    for (int i = 0; i < N_PROC; i++) {
+        proc_t *p = &proc_list[i];
+        p->prio = p->base_prio;
+        p->slice_left = slice_ticks[p->prio];
+    }
+    for (int i = 0; i < n; i++)
+        q_push(waiting[i], false);
+}
+
+/*
+    时钟滴答时由正在运行的进程p所在的核调用, 返回true表示p应当让出CPU
+    - 累计CPU时间; 时间片用完则降一级并重置时间片, 让出CPU
+    - 时间片没用完, 但是有更高级别的进程在等待, 也让出CPU (抢占)
+*/
+bool sched_tick(proc_t *p)
+{
+    bool yield;
+
+    spinlock_acquire(&sched_lk);
+    p->cpu_ticks++;
+    if (--p->slice_left <= 0) {
+        if (p->prio < NLEVEL - 1)
+            p->prio++;
+        p->slice_left = slice_ticks[p->prio];
+        yield = true;
+    } else {
+        yield = higher_waiting(p->prio);
+    }
+    cpu_level[mycpuid()] = p->prio;
+
+    if (mycpuid() == (int)boot_hartid && ++boost_count >= BOOST_TICKS) {
+        boost_count = 0;
+        boost();
+    }
+    spinlock_release(&sched_lk);
+    return yield;
+}
+
+// 外部中断/IPI之后检查: 有更高级别的进程在等待就应该让出CPU
+bool sched_should_preempt(proc_t *p)
+{
+    spinlock_acquire(&sched_lk);
+    bool r = higher_waiting(p->prio);
+    spinlock_release(&sched_lk);
+    return r;
+}
+
+// 修改进程的基础优先级 (nice), 立即生效
+void sched_set_base_prio(proc_t *p, int level)
+{
+    spinlock_acquire(&sched_lk);
+    p->base_prio = level;
+    p->prio = level;
+    p->slice_left = slice_ticks[level];
+    cpu_level[mycpuid()] = level;
+    spinlock_release(&sched_lk);
+}
+
+// 读取进程的调度统计信息
+void sched_get_stat(proc_t *p, int *prio, int *base_prio, uint64 *cpu_ticks, uint64 *nsched)
+{
+    spinlock_acquire(&sched_lk);
+    *prio = p->prio;
+    *base_prio = p->base_prio;
+    *cpu_ticks = p->cpu_ticks;
+    *nsched = p->nsched;
+    spinlock_release(&sched_lk);
+}
+
+#else // SCHED_RR: 基础版本的调度器 (proc_scheduler遍历进程表, 每个滴答都让出CPU)
+
+void sched_init(void) {}
+void sched_make_runnable(proc_t *p, int reason) { (void)p; (void)reason; }
+proc_t *sched_pick(void) { return NULL; }
+void sched_cpu_idle(void) {}
+
+bool sched_tick(proc_t *p)
+{
+    __sync_fetch_and_add(&p->cpu_ticks, 1);
+    return true;
+}
+
+bool sched_should_preempt(proc_t *p) { (void)p; return false; }
+
+void sched_set_base_prio(proc_t *p, int level)
+{
+    p->base_prio = level; // 轮转调度没有优先级, 只记录
+    p->prio = level;
+}
+
+void sched_get_stat(proc_t *p, int *prio, int *base_prio, uint64 *cpu_ticks, uint64 *nsched)
+{
+    *prio = p->prio;
+    *base_prio = p->base_prio;
+    *cpu_ticks = p->cpu_ticks;
+    *nsched = p->nsched;
+}
+
+#endif

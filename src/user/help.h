@@ -68,6 +68,15 @@ typedef struct memstat {
     uint64 lazy_faults;         // 累计的懒分配缺页次数
 } memstat_t;
 
+typedef struct schedstat {
+    int pid;
+    int state;          // 0 UNUSED, 1 RUNNABLE, 2 RUNNING, 3 SLEEPING, 4 ZOMBIE
+    int prio;           // 当前级别 (0最高)
+    int base_prio;      // 基础级别
+    uint64 cpu_ticks;   // 累计占用CPU的滴答数 (1滴答约0.1秒)
+    uint64 nsched;      // 被调度运行的次数
+} schedstat_t;
+
 /* 第一类: 系统调用函数 */
 
 uint64 sys_brk(uint64 new_heap_top);
@@ -97,6 +106,8 @@ uint32 sys_pipe(uint32 fds[2]);
 uint32 sys_dup2(uint32 old_fd, uint32 new_fd);
 int    sys_getcwd(char *buf, uint32 len);
 uint32 sys_consmode(uint32 raw);
+uint32 sys_schedstat(uint32 pid, schedstat_t *st);
+uint32 sys_nice(uint32 level);
 
 /* 第二类: 其他辅助函数 */
 

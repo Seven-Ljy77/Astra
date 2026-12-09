@@ -91,6 +91,22 @@ enum proc_state
     ZOMBIE,   // 濒临死亡
 };
 
+// MLFQ就绪队列的级别数 (0最高), 以及进入就绪队列的原因
+#define NLEVEL 4
+#define SCHED_NEW 0    // 新创建的进程
+#define SCHED_WAKEUP 1 // 睡眠后被唤醒
+#define SCHED_YIELD 2  // 被抢占或者用完时间片
+
+// sys_schedstat返回的调度统计信息 (用户态help.h中有同样的定义)
+typedef struct schedstat {
+    int pid;
+    int state;          // enum proc_state
+    int prio;           // 当前级别
+    int base_prio;      // 基础级别
+    uint64 cpu_ticks;   // 累计占用CPU的滴答数
+    uint64 nsched;      // 被调度运行的次数
+} schedstat_t;
+
 // 单个进程最多打开N_OPEN_FILE_PER_PROC个文件
 #define N_OPEN_FILE_PER_PROC 10
 
@@ -117,6 +133,14 @@ typedef struct proc
 
     uint64 kstack; // 内核栈的虚拟地址
     context_t ctx; // 内核态进程上下文
+
+    // 调度信息 (MLFQ, 由sched.c中的sched_lk保护, 见proc/sched.c)
+    struct proc *qnext; // 就绪队列中的下一个进程
+    int prio;           // 当前所在的级别 (0最高)
+    int base_prio;      // 基础级别 (nice设置, 被提升时回到这里, fork继承)
+    int slice_left;     // 当前级别剩余的时间片 (滴答数)
+    uint64 cpu_ticks;   // 累计占用CPU的滴答数
+    uint64 nsched;      // 被调度运行的次数
 
     inode_t *cwd;                            // 工作目录 (进程私有, 不需要锁)
     file_t *open_file[N_OPEN_FILE_PER_PROC]; // 打开文件表: fd -> file (进程私有, 不需要锁)

@@ -39,11 +39,20 @@ void trap_user_handler()
         {
             case 9:
                 external_interrupt_handler();
+                if (sched_should_preempt(proc)) // 外设中断可能唤醒了优先级更高的进程
+                    proc_yield();
+                break;
+
+            case 1: // S-mode软件中断: 其他核发来的IPI, 通知这个核重新考虑调度
+                w_sip(r_sip() & ~2UL);
+                if (sched_should_preempt(proc))
+                    proc_yield();
                 break;
 
             case 5:
                 timer_interrupt_handler();
-                proc_yield();
+                if (sched_tick(proc))
+                    proc_yield();
                 break;
 
             default: // 例外处理

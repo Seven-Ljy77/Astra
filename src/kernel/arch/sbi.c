@@ -49,6 +49,13 @@ sbi_ret_t sbi_remote_sfence_vma(uint64 hart_mask, uint64 hart_mask_base, uint64 
                    hart_mask, hart_mask_base, start_addr, size, 0, 0);
 }
 
+// 向hart_mask指定的hart发送处理器间中断 (hart_mask_base是掩码的起始hart编号)
+sbi_ret_t sbi_send_ipi(uint64 hart_mask, uint64 hart_mask_base)
+{
+  return sbi_ecall(SBI_EXT_IPI, SBI_IPI_SEND,
+                   hart_mask, hart_mask_base, 0, 0, 0, 0);
+}
+
 // 重启或关闭整个系统
 sbi_ret_t sbi_system_reset(uint64 reset_type, uint64 reset_reason)
 {

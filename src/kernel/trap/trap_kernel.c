@@ -91,15 +91,29 @@ void trap_kernel_handler()
         // 1-中断处理
         switch (trap_id) // 中断产生原因分类
         {
-            case 9:
+            case 9: {
                 external_interrupt_handler();
+
+                // 外设中断可能唤醒了一个优先级更高的进程 (比如等待键盘的shell)
+                proc_t *p = myproc();
+                if (p != NULL && p->state == RUNNING && sched_should_preempt(p))
+                    proc_yield();
                 break;
+            }
+
+            case 1: { // S-mode软件中断: 其他核发来的IPI, 通知这个核重新考虑调度
+                w_sip(r_sip() & ~2UL);
+                proc_t *p = myproc();
+                if (p != NULL && p->state == RUNNING && sched_should_preempt(p))
+                    proc_yield();
+                break;
+            }
 
             case 5: {
                 timer_interrupt_handler();
             
                 proc_t *p = myproc();
-                if (p != NULL && p->state == RUNNING)
+                if (p != NULL && p->state == RUNNING && sched_tick(p))
                     proc_yield();
             
                 break;
