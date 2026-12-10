@@ -1,7 +1,7 @@
 /*
- * vi: 类vim的简易全屏文本编辑器 (Astra拓展)
+ * vim: 类vim的简易全屏文本编辑器 (Astra拓展)
  *
- * 用法: vi 文件名  (文件不存在时保存后创建)
+ * 用法: vim 文件名  (文件不存在时保存后创建)
  * 三种模式:
  *   普通模式  h j k l / 方向键 移动, 0 $ 行首行尾, gg G 文件首尾, x 删除字符,
  *             dd 删除(剪切)一行, yy 复制一行, p P 在下方/上方粘贴,
@@ -584,7 +584,7 @@ void main(int argc, char *argv[])
 {
 	if (argc > 1) {
 		if (strlen(argv[1]) > MAXLEN_STR) {
-			fprintf(STDERR, "vi: file name too long\n");
+			fprintf(STDERR, "vim: file name too long\n");
 			sys_exit(1);
 		}
 		strcpy(filename, argv[1]);

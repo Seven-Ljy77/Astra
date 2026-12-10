@@ -1,7 +1,7 @@
 /*
  * sh: Astra的简易shell (拓展)
  * 支持:
- *   - 命令 + 参数; 不含'/'的命令名在根目录下查找 (所有用户程序都放在根目录)
+ *   - 命令 + 参数; 不含'/'的命令名依次在 /bin、/test 中查找 (相当于PATH=/bin:/test)
  *   - 管道 a | b | c
  *   - 重定向 < file, > file (覆盖), >> file (追加)
  *   - 行编辑: 方向键、历史(上下键)、Tab补全 (控制台原始模式, 由shell自己处理, 见下面的行编辑器)
@@ -99,11 +99,14 @@ static void history_add(void)
 static char matches[32][MAXLEN_FILENAME];
 static int nmatch;
 
-/* 收集目录dir中以base开头的名字 */
+/* 命令搜索路径 (相当于PATH=/bin:/test): 工具在/bin, 测试程序在/test */
+static char *path_dirs[] = {"/bin", "/test"};
+#define NPATH ((int)(sizeof(path_dirs) / sizeof(path_dirs[0])))
+
+/* 把目录dir中以base开头的名字追加到matches[] (调用者负责清零nmatch, 重名只保留一个) */
 static void collect(char *dir, char *base)
 {
 	static dentry_t de[64];
-	nmatch = 0;
 	uint32 fd = sys_open(dir, OPEN_READ);
 	if (fd == (uint32)-1)
 		return;
@@ -116,7 +119,12 @@ static void collect(char *dir, char *base)
 			continue;
 		if (name[0] == '.' && base[0] != '.')
 			continue; // 不补全 . 和 ..
-		strcpy(matches[nmatch++], name);
+		int dup = 0;
+		for (int k = 0; k < nmatch; k++)
+			if (strcmp(matches[k], name) == 0)
+				dup = 1;
+		if (!dup)
+			strcpy(matches[nmatch++], name);
 	}
 }
 
@@ -155,9 +163,15 @@ static void complete(void)
 		}
 		base = slash + 1;
 	} else
-		strcpy(dir, is_cmd ? "/" : ".");
+		strcpy(dir, ".");
 
-	collect(dir, base);
+	nmatch = 0;
+	int search_path = is_cmd && slash == NULL; // 命令名: 在搜索路径的各个目录里找
+	if (search_path) {
+		for (int i = 0; i < NPATH; i++)
+			collect(path_dirs[i], base);
+	} else
+		collect(dir, base);
 	if (nmatch == 0)
 		return;
 
@@ -174,7 +188,10 @@ static void complete(void)
 	common[cl] = '\0';
 	int bl = strlen(base);
 
-	if (nmatch == 1) {
+	if (nmatch == 1 && search_path) {
+		insert_str(common + bl);
+		insert(' '); // 命令名补全后加空格
+	} else if (nmatch == 1) {
 		insert_str(common + bl);
 		/* 目录补一个'/', 其他补一个空格 */
 		char full[MAXLEN_STR + 1];
@@ -401,9 +418,16 @@ static void run_child(cmd_t *c)
 	if (strchr(name, '/') != NULL) {
 		sys_exec(name, c->argv);
 	} else {
-		path[0] = '/';
-		strcpy(path + 1, name);
-		sys_exec(path, c->argv);
+		/* 依次尝试 /bin/name、/test/name; exec成功就不会返回 */
+		for (int i = 0; i < NPATH; i++) {
+			int dl = strlen(path_dirs[i]);
+			if (dl + 1 + strlen(name) > MAXLEN_STR)
+				break;
+			strcpy(path, path_dirs[i]);
+			path[dl] = '/';
+			strcpy(path + dl + 1, name);
+			sys_exec(path, c->argv);
+		}
 	}
 	fprintf(STDERR, "sh: %s: command not found\n", name);
 	sys_exit(127);

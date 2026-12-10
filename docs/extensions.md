@@ -260,7 +260,7 @@ main 循环:
 
 执行一个管道 `a | b | c` 的过程：对第 i 个阶段，如果后面还有阶段就先 `pipe()`；`fork` 出子进程，子进程把上一阶段管道的读端 `dup2` 到标准输入，把本阶段管道的写端 `dup2` 到标准输出，再处理 `<`、`>`、`>>`，最后 `exec`。父进程必须及时关闭自己手里的写端，否则下游读者永远等不到 EOF。
 
-命令查找：命令名含 `/` 时按路径执行；否则在根目录查找（所有用户程序都放在根目录），找不到输出 `command not found`。
+命令查找：命令名含 `/` 时按路径执行；否则依次尝试 `/bin/命令`、`/test/命令`（相当于 `PATH=/bin:/test`，`exec` 成功就不会返回），都失败时输出 `command not found`。因此测试程序既可以写 `test_7`，也可以写 `/test/test_7`。
 
 **语法**
 
@@ -298,13 +298,13 @@ main 循环:
 | Ctrl-D | 空行时退出 shell；否则删除光标处字符 |
 | Enter | 执行 |
 
-Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|` 后面时，视为命令名，在根目录查找；否则视为文件名，在当前目录查找，单词里有 `/` 时在对应目录查找。只有一个候选时补全，目录后加 `/`，文件后加空格；多个候选时补全公共前缀；无法继续补全时列出全部候选。
+Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|` 后面时，视为命令名，在 `/bin` 和 `/test` 中查找（重名只列一次，唯一候选补全后加空格）；否则视为文件名，在当前目录查找，单词里有 `/` 时在对应目录查找。只有一个候选时补全，目录后加 `/`，文件后加空格；多个候选时补全公共前缀；无法继续补全时列出全部候选。
 
 实现方式：每次按键后整行重绘，即 `\r` + 提示符 + 内容 + `ESC[K`（清到行尾）+ `ESC[nD`（光标左移到编辑位置）。行编辑期间控制台处于原始模式，回车后恢复行模式再运行命令，所以 `cat`、`wc` 等程序读标准输入的方式和以前一样。
 
 ### 2.6 用户工具
 
-所有 `src/user/*.c` 会被自动编译并写入磁盘根目录。
+所有 `src/user/*.c` 会被自动编译并写入磁盘：`test_*` 放在 `/test`，其余程序放在 `/bin`（见 2.9）。
 
 | 命令 | 用法 | 说明 |
 | --- | --- | --- |
@@ -318,12 +318,12 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 | `cp` | `cp 源 目标`、`cp 源... 目录` | 复制普通文件；目标存在则覆盖（先删除再创建，文件系统没有截断功能）；目标是目录时保留文件名；不支持复制目录 |
 | `mv` | `mv 源 目标`、`mv 源... 目录` | 先 `link` 新名字再 `unlink` 旧名字，数据不移动；目标是已有普通文件时先删除；文件系统不允许对目录建硬链接，所以不能移动目录 |
 | `clear` | `clear` | 输出 `ESC[2J ESC[H` 清屏 |
-| `vi` | `vi 文件` | 类 vim 文本编辑器（见 2.7） |
+| `vim` | `vim 文件` | 类 vim 文本编辑器（见 2.7） |
 | `sh` | `sh` | shell，可以嵌套运行，也可以 `sh < 脚本` 批量执行 |
 
 用户库 `help.c` 也做了相应改动：新增 `strcmp/strcpy/strchr/atoi/rdtime`；`fprintf` 改为先写入缓冲区、每次调用只 `write` 一次（否则一条消息会拆成很多次 `write`，写到 `/dev/stderr` 时每次都会带上 `ERROR: ` 前缀）。
 
-### 2.7 文本编辑器 `vi`（`src/user/vi.c`）
+### 2.7 文本编辑器 `vim`（`src/user/vim.c`）
 
 **模式切换**
 
@@ -392,9 +392,35 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 - **shell**：在 QEMU 中实际执行 `echo hello world`、`mkdir d`、`cd d`、`pwd`（输出 `/d`）、`echo abc > f`、`echo def >> f`、`cat f`（输出 abc、def 两行）、`cat f | wc`（输出 `2 2 8`）、`cat < f | grep de`（输出 def）、`ls | grep test_ | wc`。
 - **行编辑**：向 QEMU 输入脚本化按键，实际观察到 `ech`+Tab 补全为 `echo `；↑ 调出上一条命令并执行；`echo abXd` 后按两次 ← 插入 `c` 得到 `abcXd`；`/dev/`+Tab 列出 `stdin stdout stderr zero null gpt0`。
 - **插入模式方向键**：脚本化按键 `i abc ← ← X → def 回车 line2 ↑ up`，然后 Esc、`G o last` Esc、`:wq`，文件内容为 `aXbdeupf` / `line2c` / `last`，与逐步推算的光标位置一致，说明方向键没有退出插入模式；shell 中 `echo ab` 后单独按 Esc 被忽略，再按 ← 插入 `Z`，执行输出 `aZb`。
-- **工具与编辑器**：`vi` 新建文件并插入两行后 `:wq`，`cat` 内容正确；`gg dd p` 交换两行；修改后 `:q` 被拒绝、`:q!` 后文件不变；方向键移动后插入并保存，内容正确；`cp a.txt b.txt`、`cp a.txt b.txt d`、`mv b.txt c.txt`、`mv c.txt d` 之后 `ls d` 列出三个文件，`cat d/c.txt | wc` 输出 `2 4 27`；`mv d d2`、`cp d x` 给出错误提示；`ls dev` 列出全部 6 个设备。
+- **工具与编辑器**：`vim`（当时名为 `vi`）新建文件并插入两行后 `:wq`，`cat` 内容正确；`gg dd p` 交换两行；修改后 `:q` 被拒绝、`:q!` 后文件不变；方向键移动后插入并保存，内容正确；`cp a.txt b.txt`、`cp a.txt b.txt d`、`mv b.txt c.txt`、`mv c.txt d` 之后 `ls d` 列出三个文件，`cat d/c.txt | wc` 输出 `2 4 27`；`mv d d2`、`cp d x` 给出错误提示；`ls dev` 列出全部 6 个设备。
 
-### 2.9 限制
+### 2.9 磁盘布局：`/bin` 与 `/test`
+
+基础版本的 `mkfs` 只能把文件放进根目录（`mkfs disk.img 文件...`），所有用户程序和测试程序混在一起，并且最多 30 个文件（数组按 `ELF_MAXARGS` 分配）。
+现在 `mkfs`（`src/mkfs/mkfs.c`）支持一级子目录：
+
+```
+mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
+例: mkfs disk.img -d bin sh.elf ls.elf ... -d test test_1.elf ...   →  /bin/sh  /bin/ls  /test/test_1
+```
+
+实现：先解析参数，得到要创建的节点表（根目录、子目录、文件，记录父目录和来源文件）；依次分配 inode（根目录一定是第一个，编号 0）；为每个目录写 `.`、`..` 和孩子的目录项（子目录的 `..` 指向根目录，每个目录不超过一个块即 64 项，与内核的假设一致）；再写入文件内容。
+目录的链接数沿用内核 `mkdir` 的约定（父目录中的目录项 + 自己的 `.` = 2）。同一目录下重名会报错；文件总数上限提高到 127。
+不带参数时仍生成 lab7/lab8 测试用的布局（根目录下的 `ABCD.txt`、`abcd.txt`），`make run TEST=4` 的输出与修改前逐行相同。
+
+`Makefile` 中 `make run` 生成的布局：
+
+```
+/
+├── bin/    cat clear cp echo grep ls mkdir mv rm sh vim wc
+├── test/   test_1 ~ test_8
+└── dev/    stdin stdout stderr zero null gpt0   (内核启动时创建)
+```
+
+`initcode` 启动的程序也随之改变：`PROG` 以 `test_` 开头时启动 `/test/$(PROG)`，否则启动 `/bin/$(PROG)`（`Makefile` 计算出 `INIT_DIR` 传给 `initcode.c`）。默认 `make run` 启动 `/bin/sh`。
+验证：`ls /` 只显示 `bin`、`test`、`dev`；`ls /bin` 列出 12 个工具；`ls /test | wc` 输出 8 行；shell 中直接输入 `test_7 | grep passed` 输出 `all checks passed`；`/bin/echo full path` 正常执行；`vi`+Tab 补全为 `vim `；`make run PROG=test_1` ~ `test_8` 启动 `/test/test_N` 并全部通过。
+
+### 2.10 限制
 
 - 没有信号机制：Ctrl-C 只在 shell 编辑命令行时有效，不能中断正在运行的程序。
 - 命令历史只保存在内存里，shell 退出后丢失。

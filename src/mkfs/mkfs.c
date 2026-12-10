@@ -191,27 +191,84 @@ static void get_name_from_path(char *path, char *name)
 }
 
 /*
-    用法: mkfs <disk.img> [文件1 文件2 ...]
+    磁盘上要创建的一个节点 (根目录、子目录或者文件)
+*/
+#define MAX_NODES 128
+typedef struct node {
+    inode_disk_t inode;
+    unsigned int inode_num;
+    char name[MAXLEN_FILENAME];
+    int parent;           // 父目录在nodes[]中的下标 (根目录是它自己)
+    int is_dir;
+    const char *src;      // 文件内容来自宿主机上的这个文件 (目录为NULL)
+} node_t;
+
+static node_t nodes[MAX_NODES];
+static int nnode;
+
+static int add_node(const char *name, int parent, int is_dir, const char *src)
+{
+    if (nnode == MAX_NODES) {
+        fprintf(stderr, "mkfs: too many files (at most %d)\n", MAX_NODES - 1);
+        exit(1);
+    }
+    /* 同一目录下不能重名 */
+    for (int i = 1; i < nnode; i++) {
+        if (nodes[i].parent == parent && strcmp(nodes[i].name, name) == 0) {
+            if (is_dir && nodes[i].is_dir)
+                return i; /* 重复的-d: 沿用已有目录 */
+            fprintf(stderr, "mkfs: duplicate name %s\n", name);
+            exit(1);
+        }
+    }
+    node_t *n = &nodes[nnode];
+    memset(n, 0, sizeof(*n));
+    strncpy(n->name, name, MAXLEN_FILENAME - 1);
+    n->parent = parent;
+    n->is_dir = is_dir;
+    n->src = src;
+    return nnode++;
+}
+
+/*
+    用法: mkfs <disk.img> [文件 ...] [-d 目录 文件 ...] ...
     没有额外参数: 在根目录下放Lab7/Lab8测试用的ABCD.txt和abcd.txt
-    有额外参数: 把这些文件(例如编译好的测试程序ELF)放入根目录, 文件名取路径最后一级并去掉扩展名
+    有额外参数: 把这些文件(例如编译好的用户程序ELF)放入磁盘, 文件名取路径最后一级并去掉扩展名
+               "-d 目录" 之后的文件放进根目录下的这个子目录 (只支持一级子目录), 之前的文件放在根目录
+    例如: mkfs disk.img -d bin sh.elf ls.elf -d test test_1.elf  得到 /bin/sh /bin/ls /test/test_1
 */
 int main(int argc, char* argv[])
 {
     assert(BLOCK_SIZE % sizeof(inode_disk_t) == 0);
 
-    if (argc < 2 || argc - 2 > ELF_MAXARGS - 2) {
-        fprintf(stderr, "usage: %s <disk.img> [file ...] (at most %d files)\n", argv[0], ELF_MAXARGS - 2);
+    if (argc < 2) {
+        fprintf(stderr, "usage: %s <disk.img> [file ...] [-d dir file ...] ...\n", argv[0]);
         exit(1);
     }
 
-    inode_disk_t inode[ELF_MAXARGS];
-    unsigned int inode_num[ELF_MAXARGS];
-    dentry_t dentry[ELF_MAXARGS];
-    int nfile = argc - 2;
-    int ninode = 1 + (nfile > 0 ? nfile : 2); /* 根目录 + 其他文件 */
-
-    /* 目录项的name没写满的部分也要是0, 否则会把栈上的垃圾数据写进磁盘 */
-    memset(dentry, 0, sizeof(dentry));
+    /* step-0: 解析参数, 建立要创建的节点列表 (nodes[0]是根目录) */
+    char name[MAXLEN_FILENAME];
+    add_node("/", 0, 1, NULL);
+    int cur_dir = 0;
+    int nfile = 0;
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "-d") == 0) {
+            if (i + 1 >= argc || strchr(argv[i + 1], '/') != NULL || strlen(argv[i + 1]) >= MAXLEN_FILENAME) {
+                fprintf(stderr, "mkfs: -d needs a directory name (one level, no '/')\n");
+                exit(1);
+            }
+            cur_dir = add_node(argv[++i], 0, 1, NULL);
+            continue;
+        }
+        get_name_from_path(argv[i], name);
+        add_node(name, cur_dir, 0, argv[i]);
+        nfile++;
+    }
+    if (nfile == 0 && nnode == 1) { /* Lab7/Lab8的磁盘布局 */
+        add_node("ABCD.txt", 0, 0, NULL);
+        add_node("abcd.txt", 0, 0, NULL);
+    }
+    int lab9 = argc > 2; /* 有额外参数就是Lab9及之后的磁盘布局 */
 
 	/* step-1: 填充 superblock 结构体 */
 	sb.magic_num = FS_MAGIC;
@@ -243,68 +300,78 @@ int main(int argc, char* argv[])
         exit(1);
     }
 
-    /* step-4: 制作根目录 */
-    inode_num[0] = inode_alloc();
-    if (inode_num[0] != ROOT_INODE_NUM) {
-        printf("invalid inode[i]_num = %u\n", inode_num[0]);
+    /* step-4: 分配inode (根目录必须是第一个, 编号为ROOT_INODE_NUM) */
+    for (int i = 0; i < nnode; i++) {
+        nodes[i].inode_num = inode_alloc();
+        inode_init(&nodes[i].inode, nodes[i].is_dir ? INODE_TYPE_DIR : INODE_TYPE_DATA,
+                   INODE_MAJOR_DEFAULT, INODE_MINOR_DEFAULT);
+        /* 目录的链接数 = 父目录中的目录项 + 自己的"." (与内核mkdir的约定一致); Lab7/Lab8布局保持原来的1 */
+        if (nodes[i].is_dir && lab9)
+            nodes[i].inode.nlink = 2;
+    }
+    if (nodes[0].inode_num != ROOT_INODE_NUM) {
+        printf("invalid root inode_num = %u\n", nodes[0].inode_num);
         return -1;
     }
-    inode_init(&inode[0], INODE_TYPE_DIR, INODE_MAJOR_DEFAULT, INODE_MINOR_DEFAULT);
 
-    dentry[0].inode_num = xint(inode_num[0]);
-    dentry[1].inode_num = xint(inode_num[0]);
-    strcpy(dentry[0].name, ".");
-    strcpy(dentry[1].name, "..");
-    inode_append(&inode[0], dentry, sizeof(dentry_t) * 2);
-    if (nfile > 0)
-        inode[0].nlink = 2; /* Lab9: 目录的链接数 = 父目录中的目录项 + 自己的"." (根目录的父目录是它自己) */
-
-    /* step-5: 在根目录下创建文件 */
-    char name[MAXLEN_FILENAME];
-    for (int i = 1; i < ninode; i++) {
-        inode_num[i] = inode_alloc();
-        inode_init(&inode[i], INODE_TYPE_DATA, INODE_MAJOR_DEFAULT, INODE_MINOR_DEFAULT);
-        dentry[i + 1].inode_num = xint(inode_num[i]);
-        if (nfile == 0) {
-            strcpy(dentry[i + 1].name, i == 1 ? "ABCD.txt" : "abcd.txt");
-        } else {
-            get_name_from_path(argv[i + 1], name);
-            strcpy(dentry[i + 1].name, name);
-        }
-    }
-    inode_append(&inode[0], dentry + 2, sizeof(dentry_t) * (ninode - 1));
-
-    /* step-6: 填充文件内容 */
-    if (nfile == 0) {
-        char tmp[26];
-        for (int i = 0; i < 26; i++)
-            tmp[i] = 'A' + i;
-        for (int i = 0; i < 200; i++)
-            inode_append(&inode[1], tmp, sizeof(tmp));
-        for (int i = 0; i < 26; i++)
-            tmp[i] = 'a' + i;
-        for (int i = 0; i < 500; i++)
-            inode_append(&inode[2], tmp, sizeof(tmp));
-    } else {
-        char buf[BLOCK_SIZE];
-        for (int i = 1; i < ninode; i++) {
-            int fd = open(argv[i + 1], O_RDONLY);
-            if (fd < 0) {
-                perror(argv[i + 1]);
+    /* step-5: 填写每个目录的目录项: ".", "..", 然后是它的孩子 (内核要求目录只占一个块) */
+    for (int d = 0; d < nnode; d++) {
+        if (!nodes[d].is_dir)
+            continue;
+        dentry_t dentry[DENTRY_PER_BLOCK];
+        int n = 0;
+        memset(dentry, 0, sizeof(dentry)); /* name没写满的部分也要是0, 否则会把栈上的垃圾数据写进磁盘 */
+        dentry[n].inode_num = xint(nodes[d].inode_num);
+        strcpy(dentry[n++].name, ".");
+        dentry[n].inode_num = xint(nodes[nodes[d].parent].inode_num);
+        strcpy(dentry[n++].name, "..");
+        for (int i = 1; i < nnode; i++) {
+            if (nodes[i].parent != d)
+                continue;
+            if (n == (int)DENTRY_PER_BLOCK) {
+                fprintf(stderr, "mkfs: too many entries in directory %s\n", nodes[d].name);
                 exit(1);
             }
-            while (1) {
-                ssize_t read_len = read(fd, buf, BLOCK_SIZE);
-                if (read_len < 0) {
-                    perror("read fail!");
-                    exit(1);
-                }
-                if (read_len == 0)
-                    break;
-                inode_append(&inode[i], buf, (unsigned int)read_len);
-            }
-            close(fd);
+            dentry[n].inode_num = xint(nodes[i].inode_num);
+            strcpy(dentry[n++].name, nodes[i].name);
         }
+        /* 先写"."和"..", 再写其他目录项 (分两次追加, 与原来的做法一致) */
+        inode_append(&nodes[d].inode, dentry, sizeof(dentry_t) * 2);
+        if (n > 2)
+            inode_append(&nodes[d].inode, dentry + 2, sizeof(dentry_t) * (n - 2));
+    }
+
+    /* step-6: 填充文件内容 */
+    char buf[BLOCK_SIZE];
+    for (int i = 1; i < nnode; i++) {
+        node_t *nd = &nodes[i];
+        if (nd->is_dir)
+            continue;
+        if (nd->src == NULL) { /* Lab7/Lab8的两个测试文件 */
+            char tmp[26];
+            int upper = strcmp(nd->name, "ABCD.txt") == 0;
+            for (int k = 0; k < 26; k++)
+                tmp[k] = (upper ? 'A' : 'a') + k;
+            for (int k = 0; k < (upper ? 200 : 500); k++)
+                inode_append(&nd->inode, tmp, sizeof(tmp));
+            continue;
+        }
+        int fd = open(nd->src, O_RDONLY);
+        if (fd < 0) {
+            perror(nd->src);
+            exit(1);
+        }
+        while (1) {
+            ssize_t read_len = read(fd, buf, BLOCK_SIZE);
+            if (read_len < 0) {
+                perror("read fail!");
+                exit(1);
+            }
+            if (read_len == 0)
+                break;
+            inode_append(&nd->inode, buf, (unsigned int)read_len);
+        }
+        close(fd);
     }
 
     /* step-7: 写回super block和inode */
@@ -323,15 +390,16 @@ int main(int argc, char* argv[])
     memcpy(data_buf, &sb, sizeof(sb));
     block_rw(0, data_buf, true);
 
-    for (int i = 0; i < ninode; i++) {
-        inode[i].type = xshort(inode[i].type);
-        inode[i].major = xshort(inode[i].major);
-        inode[i].minor = xshort(inode[i].minor);
-        inode[i].nlink = xshort(inode[i].nlink);
-        inode[i].size = xint(inode[i].size);
+    for (int i = 0; i < nnode; i++) {
+        inode_disk_t *ip = &nodes[i].inode;
+        ip->type = xshort(ip->type);
+        ip->major = xshort(ip->major);
+        ip->minor = xshort(ip->minor);
+        ip->nlink = xshort(ip->nlink);
+        ip->size = xint(ip->size);
         for(int j = 0; j < INODE_INDEX_3; j++)
-            inode[i].index[j] = xint(inode[i].index[j]);
-        inode_rw(inode_num[i], &inode[i], true);
+            ip->index[j] = xint(ip->index[j]);
+        inode_rw(nodes[i].inode_num, ip, true);
     }
 
     /* step-8: 关闭磁盘文件 */

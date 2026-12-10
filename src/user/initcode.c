@@ -1,8 +1,8 @@
 /*
     proczero: 系统中第一个用户进程, 整个程序必须能放进一个页面 (见user.ld)
 
-    make run                  默认(TEST=0): 启动lab9的测试流程 initcode -> fork + exec + wait -> test_N
-    make run PROG=test_2      选择启动哪个测试程序 (test_1 ~ test_4, 来自src/user/test_*.c)
+    make run                  默认(TEST=0): initcode -> fork + exec + wait -> /bin/sh
+    make run PROG=test_2      启动/test/test_2 (test_1 ~ test_8, 来自src/user/test_*.c)
     make run TEST=<编号>      lab7/lab8的测试 (切换编号后请先 make clean):
         1: 读入superblock, 检验磁盘和缓冲系统的基本能力
         2: bitmap中资源申请和释放的正确性
@@ -12,7 +12,10 @@
 #include "sys.h"
 
 #ifndef INIT_PROG
-#define INIT_PROG test_1
+#define INIT_PROG sh
+#endif
+#ifndef INIT_DIR
+#define INIT_DIR bin
 #endif
 #define STR_(x) #x
 #define STR(x) STR_(x)
@@ -31,7 +34,7 @@ static void print(const char *s)
 __attribute__((section(".text.main")))
 int main()
 {
-    char path[] = "./" STR(INIT_PROG);
+    char path[] = "/" STR(INIT_DIR) "/" STR(INIT_PROG);  // 工具在/bin, 测试程序在/test
     char arg0[] = STR(INIT_PROG);
     char arg1[] = "111";
     char arg2[] = "222";

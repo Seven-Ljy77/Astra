@@ -68,6 +68,9 @@ UserOBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_INIT_C))
 USER_LIB_OBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_LIB_C))
 USER_TEST_OBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_TEST_C))
 USER_TEST_ELF = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.elf, $(USER_TEST_C))
+# 磁盘布局: 测试程序(test_*)放在/test, 其他程序(sh、ls、vim等工具)放在/bin
+DISK_TEST_ELF = $(filter $(TARGET)/user/test_%.elf, $(USER_TEST_ELF))
+DISK_BIN_ELF  = $(filter-out $(DISK_TEST_ELF), $(USER_TEST_ELF))
 
 # QEMU模拟器配置
 QEMU     = qemu-system-riscv64  # 指定QEMU程序
@@ -76,15 +79,18 @@ QEMUOPTS += -m 130M -smp $(CPUNUM) -nographic  # 物理内存从0x80000000到0x8
 QEMUOPTS += -drive file=$(DISKIMG),if=none,format=raw,id=x0  # 初始磁盘映像
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟磁盘设备
 
-# 默认(TEST=0)是Lab9的完整系统: 磁盘根目录下放着所有测试程序, initcode通过fork+exec启动其中一个
-#   make run PROG=test_2     选择启动的测试程序 (sh 或 test_1 ~ test_7, 默认 sh)
+# 默认(TEST=0)是Lab9及拓展后的完整系统: 工具在/bin, 测试程序在/test, initcode通过fork+exec启动其中一个
+#   make run                 启动/bin/sh
+#   make run PROG=test_2     启动/test/test_2 (test_1 ~ test_8)
 # Lab7/Lab8的实验测试: make run TEST=<编号>, 1~3由src/user/initcode.c解释, 4~7由src/kernel/fs/selftest.c解释
 # 这些测试要求磁盘布局保持原样, 所以磁盘里只放ABCD.txt/abcd.txt, 内核也不创建/dev
 # (切换TEST或PROG后请先make clean)
 # Lab7的buffer测试(2/3)需要把N_BUFFER缩小到N_BUFFER_TEST
 TEST ?= 0
 PROG ?= sh
-CFLAGS += -DTEST_CASE=$(TEST) -DINIT_PROG=$(PROG)
+# initcode启动的程序所在目录: test_*在/test, 其他在/bin
+INIT_DIR = $(if $(filter test_%,$(PROG)),test,bin)
+CFLAGS += -DTEST_CASE=$(TEST) -DINIT_PROG=$(PROG) -DINIT_DIR=$(INIT_DIR)
 ifeq ($(SCHED),rr)
 CFLAGS += -DSCHED_RR
 endif
@@ -95,7 +101,7 @@ ifneq ($(TEST),0)
 CFLAGS += -DLAB_SELFTEST
 MKFS_FILES =
 else
-MKFS_FILES = $(USER_TEST_ELF)
+MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
 endif
 ifneq ($(filter 2 3,$(TEST)),)
 CFLAGS += -DFS_TEST_BUFFER
