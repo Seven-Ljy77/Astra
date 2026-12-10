@@ -115,6 +115,7 @@ static void addr_fp(const char *reg, long off)
 }
 
 static void gen_expr(Node *node);
+static bool gen_binary_imm(Node *node, bool u);
 static void gen_stmt(Node *node);
 
 /* 计算左值的地址, 放进a0 */
@@ -202,6 +203,73 @@ static void store(Type *ty)
 	case 2: emit("sh a0, 0(t1)"); return;
 	case 4: emit("sw a0, 0(t1)"); return;
 	default: emit("sd a0, 0(t1)"); return;
+	}
+}
+
+/* ---------- 简单的窥孔优化: 局部/全局标量变量和常数不必经过"算地址、压栈、弹栈" ---------- */
+
+static bool is_scalar_var(Node *node)
+{
+	if (node->kind != ND_VAR)
+		return false;
+	Type *ty = node->var->ty;
+	if (ty->kind == TY_ARRAY || ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_FUNC)
+		return false;
+	return !node->var->is_local || fits12(node->var->offset);
+}
+
+/* 能否不借助栈、只用一条或两条指令把值放进t1 (不改变a0) */
+static bool is_simple(Node *node)
+{
+	return node->kind == ND_NUM || is_scalar_var(node);
+}
+
+static const char *load_op(Type *ty)
+{
+	switch (ty->size) {
+	case 1: return ty->is_unsigned || ty->kind == TY_BOOL ? "lbu" : "lb";
+	case 2: return ty->is_unsigned ? "lhu" : "lh";
+	case 4: return ty->is_unsigned ? "lwu" : "lw";
+	default: return "ld";
+	}
+}
+
+static const char *store_op(Type *ty)
+{
+	switch (ty->size) {
+	case 1: return "sb";
+	case 2: return "sh";
+	case 4: return "sw";
+	default: return "sd";
+	}
+}
+
+/* 把简单的表达式(常数或标量变量)的值放进reg */
+static void gen_simple(Node *node, const char *reg)
+{
+	if (node->kind == ND_NUM) {
+		emit("li %s, %ld", reg, (long)node->val);
+		return;
+	}
+	Obj *var = node->var;
+	if (var->is_local) {
+		emit("%s %s, %d(s0)", load_op(var->ty), reg, var->offset);
+	} else {
+		vec_push(&cur_chunk->refs, var->label);
+		emit("la %s, %s", reg, var->label);
+		emit("%s %s, 0(%s)", load_op(var->ty), reg, reg);
+	}
+}
+
+/* 赋值的左边是标量变量时, 直接把a0存进去 */
+static void store_var(Obj *var)
+{
+	if (var->is_local) {
+		emit("%s a0, %d(s0)", store_op(var->ty), var->offset);
+	} else {
+		vec_push(&cur_chunk->refs, var->label);
+		emit("la t1, %s", var->label);
+		emit("%s a0, 0(t1)", store_op(var->ty));
 	}
 }
 
@@ -350,6 +418,13 @@ static void gen_expr(Node *node)
 		normalize(node->ty, "a0");
 		return;
 	case ND_VAR:
+		if (is_scalar_var(node)) {
+			gen_simple(node, "a0");
+			return;
+		}
+		gen_addr(node);
+		load(node->ty);
+		return;
 	case ND_MEMBER:
 		gen_addr(node);
 		load(node->ty);
@@ -362,6 +437,11 @@ static void gen_expr(Node *node)
 		gen_addr(node->lhs);
 		return;
 	case ND_ASSIGN:
+		if (is_scalar_var(node->lhs)) {
+			gen_expr(node->rhs);
+			store_var(node->lhs->var);
+			return;
+		}
 		gen_addr(node->lhs);
 		push();
 		gen_expr(node->rhs);
@@ -438,13 +518,23 @@ static void gen_expr(Node *node)
 		break;
 	}
 
-	/* 二元运算: 右边先算, 压栈; 再算左边; 右边弹出到t1 */
-	gen_expr(node->rhs);
-	push();
-	gen_expr(node->lhs);
-	pop("t1");
-
 	bool u = node->lhs->ty->is_unsigned;
+
+	/* 右边是12位以内的常数: 用带立即数的指令 */
+	if (node->rhs->kind == ND_NUM && fits12(node->rhs->val) && gen_binary_imm(node, u))
+		return;
+
+	/* 二元运算: 右边先算, 压栈; 再算左边; 右边弹出到t1 (右边是简单表达式时直接放进t1, 不用栈) */
+	if (is_simple(node->rhs)) {
+		gen_expr(node->lhs);
+		gen_simple(node->rhs, "t1");
+	} else {
+		gen_expr(node->rhs);
+		push();
+		gen_expr(node->lhs);
+		pop("t1");
+	}
+
 	switch (node->kind) {
 	case ND_ADD:
 		emit("add a0, a0, t1");
@@ -503,6 +593,54 @@ static void gen_expr(Node *node)
 		break;
 	}
 	error_tok(node->tok, "internal error: invalid expression");
+}
+
+/* 右边是常数v的二元运算; 能处理返回true */
+static bool gen_binary_imm(Node *node, bool u)
+{
+	long v = (long)node->rhs->val;
+	const char *op = NULL;
+	switch (node->kind) {
+	case ND_ADD: op = "addi"; break;
+	case ND_SUB:
+		if (v == -2048)
+			return false;
+		op = "addi";
+		v = -v;
+		break;
+	case ND_BITAND: op = "andi"; break;
+	case ND_BITOR: op = "ori"; break;
+	case ND_BITXOR: op = "xori"; break;
+	case ND_SHL:
+		if (v < 0 || v > 63)
+			return false;
+		op = "slli";
+		break;
+	case ND_SHR:
+		if (v < 0 || v > 63)
+			return false;
+		op = node->ty->is_unsigned ? "srli" : "srai";
+		break;
+	case ND_LT:
+		if (u && v < 0)
+			return false;   /* sltiu的立即数会符号扩展 */
+		op = u ? "sltiu" : "slti";
+		break;
+	case ND_EQ:
+	case ND_NE:
+		gen_expr(node->lhs);
+		emit("xori a0, a0, %ld", v);
+		emit(node->kind == ND_EQ ? "seqz a0, a0" : "snez a0, a0");
+		return true;
+	default:
+		return false;
+	}
+	gen_expr(node->lhs);
+	emit("%s a0, a0, %ld", op, v);
+	/* 位运算和比较的结果已经是规范形式; 加减和移位可能超出32位类型的范围 */
+	if (node->kind == ND_ADD || node->kind == ND_SUB || node->kind == ND_SHL || node->kind == ND_SHR)
+		normalize(node->ty, "a0");
+	return true;
 }
 
 /* switch中case的值要按条件表达式的类型来比较 */

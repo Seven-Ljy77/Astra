@@ -4,7 +4,8 @@
 	  - 在Astra里用/bin/gcc编译 (本测试当场编译)
 	  - 在宿主机上用riscv64-linux-gnu-gcc -O1编译的参照版本 /demo/<名字>.ref (同样的libc.c、crt0.s和头文件, 见Makefile)
 	用相同的参数和标准输入运行两个版本, 要求退出码和全部输出完全相同;
-	同时给出编译耗时、两个版本的文件大小和运行耗时 (时钟滴答为0.1秒) 作为参考
+	同时给出编译耗时、两个版本的文件大小和运行耗时 (时钟滴答为0.1秒) 作为参考;
+	bench.c是计算密集型的基准, 它输出的各项耗时不参与比较
 */
 #include "help.h"
 
@@ -80,6 +81,35 @@ static void show_head(char *s, int lines)
 		fprintf(STDOUT, "    ...\n");
 }
 
+/* "(N ticks)" 形式的耗时 */
+static int is_time(char *s)
+{
+	if (*s++ != '(')
+		return 0;
+	while (*s >= '0' && *s <= '9')
+		s++;
+	return strncmp(s, " ticks)", 7) == 0;
+}
+
+/* 比较两份输出; 括号里的耗时 "(N ticks)" 和 "total N ticks" 两个版本自然不同, 比较时跳过 */
+static int same_output(char *a, char *b)
+{
+	while (*a && *b) {
+		if (is_time(a) || strncmp(a, "total ", 6) == 0) {
+			if (*b != *a)
+				return 0;
+			while (*a && *a != '\n')
+				a++;
+			while (*b && *b != '\n')
+				b++;
+			continue;
+		}
+		if (*a++ != *b++)
+			return 0;
+	}
+	return *a == *b;
+}
+
 static void compare(char *name, char *arg, char *input)
 {
 	char src[64], ref[64], what[128];
@@ -113,7 +143,7 @@ static void compare(char *name, char *arg, char *input)
 	show_head(out, 6);
 	fprintf(STDOUT, "compile %d ticks; size astra %d / gcc %d bytes; run astra %d / gcc %d ticks\n",
 		(int)(t1 - t0), file_size(OUT), file_size(ref), (int)(t3 - t2), (int)(t4 - t3));
-	int same = st1 == st2 && strcmp(out, ref_out) == 0;
+	int same = st1 == st2 && same_output(out, ref_out);
 	if (!same)
 		fprintf(STDOUT, "exit %d vs %d\n=== astra:\n%s=== gcc:\n%s===\n", st1, st2, out, ref_out);
 	strcpy(what, name);
@@ -131,6 +161,7 @@ void main(int argc, char *argv[])
 	compare("calc", NULL, "1+2*3\nx = (4 - 6) * -5\nx % 3 + x / 3\ny = x * x - 1\n7/0\n2 +\n(1\nquit\n");
 	compare("life", "12", NULL);
 	compare("wordfreq", "/demo/wordfreq.c", NULL);
+	compare("bench", "20", NULL);
 
 	sys_unlink(OUT);
 	fprintf(STDOUT, fails == 0 ? "all checks passed\n" : "%d checks failed\n", fails);
