@@ -15,7 +15,7 @@
   - 测试：`test_5` 覆盖错误路径与内存边界（共 37 项检查）。
   - 清理遗留的调试输出与过时注释。
 
-  - 拓展一：写时复制 fork 与懒分配；拓展二：管道、重定向与用户态 shell（含行编辑）；拓展三：多级反馈队列调度器；拓展四：系统信息与进程管理命令（uname、free、df、ps、kill、uptime、sleep）及 shell 后台任务（&、jobs）；拓展五：Rust 模块接入（Rust `no_std` 静态库与 C 链接进同一个内核，双向调用、输出与 panic 桥接，`RUST=0` 可退回纯 C）；拓展六：exec 的 ELF 校验与解析用 Rust 重写（边界检查、溢出检查、不截断，Rust 版正确拒绝基础版本处理不当的 7 类畸形文件；C 侧同时修复「截断的可执行文件让内核 panic」与偏移被截断成 32 位的问题，两种构建下用户提供的 ELF 都不会再让内核停机；`test_10` 18 个畸形 ELF 用例）。设计与测试见 [extensions.md](extensions.md)。
+  - 拓展一：写时复制 fork 与懒分配；拓展二：管道、重定向与用户态 shell（含行编辑）；拓展三：多级反馈队列调度器；拓展四：系统信息与进程管理命令（uname、free、df、ps、kill、uptime、sleep）及 shell 后台任务（&、jobs）；拓展五：Rust 模块接入（Rust `no_std` 静态库与 C 链接进同一个内核，双向调用、输出与 panic 桥接，`RUST=0` 可退回纯 C）；拓展六：exec 的 ELF 校验与解析用 Rust 重写（边界检查、溢出检查、不截断，Rust 版正确拒绝基础版本处理不当的 7 类畸形文件；C 侧同时修复「截断的可执行文件让内核 panic」与偏移被截断成 32 位的问题，两种构建下用户提供的 ELF 都不会再让内核停机；`test_10` 18 个畸形 ELF 用例）；拓展七：信号机制与 Ctrl-C（信号的发送与投递、用户处理函数与 sigreturn、进程组与控制台前台进程组，Ctrl-C 只中断前台任务，`test_11`）。设计与测试见 [extensions.md](extensions.md)。
 
   后续的 Rust 模块在此补充。
 
@@ -34,6 +34,6 @@
 - 工具：Claude Code（Anthropic 的命令行/桌面编码助手）。
 - 使用场景：阅读教师实验说明并整合 lab7~lab9 的代码；实现 buffer、bitmap、inode、dentry、文件层、设备文件、exec、系统调用等模块；
   编写测试程序与文档初稿；代码审查与清理。
-- 拓展阶段：与作者讨论拓展方向与设计方案；实现 Rust 模块的构建接入（crate 配置、FFI 约定、`kprintln!`、panic 桥接、Makefile 改造），并用 QEMU 启动与完整回归验证；分析基础版本 ELF 加载的缺陷，实现 Rust 的 ELF 校验模块、宿主机单元测试和 `test_10`，在 Rust 与 C 两种构建下实测对比。
+- 拓展阶段：与作者讨论拓展方向与设计方案；实现 Rust 模块的构建接入（crate 配置、FFI 约定、`kprintln!`、panic 桥接、Makefile 改造），并用 QEMU 启动与完整回归验证；分析基础版本 ELF 加载的缺陷，实现 Rust 的 ELF 校验模块、宿主机单元测试和 `test_10`，在 Rust 与 C 两种构建下实测对比；讨论并实现信号机制、进程组与 Ctrl-C（内核 `signal.c`、控制台、shell 与 kill/ps 的改造、`test_11` 与按键脚本测试）。
 - 成果：lab7~lab9 的大部分实现、`test_5`、本文档初稿。所有代码均在 QEMU 中实际运行验证，作者负责审查与取舍。
 - 交互记录由作者另行导出保存。

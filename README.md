@@ -15,7 +15,7 @@ Rust 工具链（rustup 安装，需要 `riscv64gc-unknown-none-elf` 目标：`r
 
 ```bash
 make run                  # 默认进入 /bin/sh, 可用 ls cat cp mv vim 等工具 (都在 /bin)
-make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_10)
+make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_11)
 make run SCHED=rr         # 使用基础版本的轮转调度器 (默认是 MLFQ)
 make run RUST=0           # 不编译 Rust 模块 (src/kernel/rust)
 make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
@@ -39,7 +39,7 @@ docs/                                                      设计文档
 ## 文档
 
 - [docs/labs.md](docs/labs.md)：lab1~lab9 各阶段的功能、实现要点与验证结果
-- [docs/extensions.md](docs/extensions.md)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）与拓展六（Rust ELF 解析）的设计、测试与数据
+- [docs/extensions.md](docs/extensions.md)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）与拓展七（信号机制与 Ctrl-C）的设计、测试与数据
 - [docs/design.md](docs/design.md)：基础版本与增量贡献、引用来源与授权、AI 工具使用说明
 
 ## 许可
