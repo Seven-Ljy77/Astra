@@ -177,6 +177,7 @@ struct Obj {
 	bool is_definition;
 	bool is_static;
 	bool is_tentative;   // 没有初始值的全局变量定义 (放进.bss)
+	bool is_rodata;      // 字符串字面量: 放进只读段
 	char *init_data;     // 全局变量的初始值
 	struct Relocation *rel;  // 初始值中的地址 (指向其他全局对象)
 	/* 函数 */
@@ -359,7 +360,7 @@ void add_type(Node *node);
 int align_to(int n, int align);
 char *type_name(Type *ty);
 
-Obj *parse(Token *tok);
+Obj *parse(Token *tok, int tu_id);   // tu_id: 编译单元编号, 用于给static符号生成唯一标签
 Node *new_cast(Node *expr, Type *ty);
 int64_t const_expr(Token **rest, Token *tok);
 
@@ -384,6 +385,7 @@ typedef struct AsmImage {
 } AsmImage;
 
 bool assemble(AsmInput *inputs, int n, AsmImage *img);
+int asm_symbols(char ***names, uint64_t **addrs, int **secs);
 Buf elf_write(AsmImage *img);
 
 #endif

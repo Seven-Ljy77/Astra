@@ -21,8 +21,9 @@
  */
 #include "gcc.h"
 
-enum { SEC_TEXT, SEC_DATA, SEC_BSS, NSEC };
-static const char *sec_names[NSEC] = {".text", ".data", ".bss"};
+/* 只读数据单独收集, 最后接在代码后面 (同一个只读可执行段); 若与代码交错, 后面的指令就可能不再4字节对齐 */
+enum { SEC_TEXT, SEC_DATA, SEC_BSS, SEC_RODATA, NSEC };
+static const char *sec_names[NSEC] = {".text", ".data", ".bss", ".rodata"};
 
 #define TEXT_BASE 0x1000
 
@@ -58,6 +59,7 @@ static uint64_t sec_off[NSEC];
 static uint64_t sec_size[NSEC];
 static uint64_t sec_base[NSEC];
 static Buf *out_text, *out_data;
+static Buf out_rodata;
 static char *cur_file;
 static int cur_line;
 static int nerrors;
@@ -536,7 +538,7 @@ static void emit_bytes(const void *p, size_t n)
 		return;
 	}
 	if (pass == 2)
-		buf_write(cur_sec == SEC_TEXT ? out_text : out_data, p, n);
+		buf_write(cur_sec == SEC_TEXT ? out_text : cur_sec == SEC_RODATA ? &out_rodata : out_data, p, n);
 	sec_off[cur_sec] += n;
 }
 
@@ -614,7 +616,7 @@ static uint32_t enc_j(int rd, int64_t off)
 
 /* ---------------- 操作数 ---------------- */
 
-#define MAX_OPS 4
+#define MAX_OPS 64   // 数据伪指令(.byte等)一行可以有很多个操作数
 static char *ops[MAX_OPS];
 static int nops;
 
@@ -1144,8 +1146,10 @@ static int parse_string(char *s, Buf *out)
 
 static void set_section(const char *name)
 {
-	if (starts_with(name, ".text") || starts_with(name, ".rodata") || starts_with(name, ".srodata"))
-		cur_sec = SEC_TEXT;   /* 只读数据和代码放在同一个只读可执行段 */
+	if (starts_with(name, ".text"))
+		cur_sec = SEC_TEXT;
+	else if (starts_with(name, ".rodata") || starts_with(name, ".srodata"))
+		cur_sec = SEC_RODATA;
 	else if (starts_with(name, ".data") || starts_with(name, ".sdata"))
 		cur_sec = SEC_DATA;
 	else if (starts_with(name, ".bss") || starts_with(name, ".sbss"))
@@ -1370,6 +1374,7 @@ bool assemble(AsmInput *inputs, int n, AsmImage *img)
 	mzero(img, sizeof(*img));
 	out_text = &img->text;
 	out_data = &img->data;
+	out_rodata = (Buf){0};
 
 	pass = 1;
 	run_pass(inputs, n);
@@ -1380,7 +1385,8 @@ bool assemble(AsmInput *inputs, int n, AsmImage *img)
 
 	/* 布局: 代码段从0x1000开始; 数据段从下一页开始; bss紧跟数据段 (16字节对齐) */
 	sec_base[SEC_TEXT] = TEXT_BASE;
-	sec_base[SEC_DATA] = (TEXT_BASE + sec_size[SEC_TEXT] + 4095) & ~(uint64_t)4095;
+	sec_base[SEC_RODATA] = (TEXT_BASE + sec_size[SEC_TEXT] + 15) & ~(uint64_t)15;
+	sec_base[SEC_DATA] = (sec_base[SEC_RODATA] + sec_size[SEC_RODATA] + 4095) & ~(uint64_t)4095;
 	sec_base[SEC_BSS] = (sec_base[SEC_DATA] + sec_size[SEC_DATA] + 15) & ~(uint64_t)15;
 
 	pass = 2;
@@ -1391,6 +1397,10 @@ bool assemble(AsmInput *inputs, int n, AsmImage *img)
 		if (sec_off[i] != sec_size[i])
 			fatal("internal assembler error: section %s changed size between passes", sec_names[i]);
 
+	/* 只读数据接到代码后面 */
+	while (out_rodata.len && img->text.len < sec_base[SEC_RODATA] - sec_base[SEC_TEXT])
+		buf_putc(&img->text, 0);
+	buf_write(&img->text, out_rodata.data, out_rodata.len);
 	img->text_addr = sec_base[SEC_TEXT];
 	img->data_addr = sec_base[SEC_DATA];
 	img->bss_addr = sec_base[SEC_BSS];

@@ -11,7 +11,6 @@
  */
 #include "gcc.h"
 
-int asm_symbols(char ***names, uint64_t **addrs, int **secs);
 
 static void put16(Buf *b, uint16_t v) { buf_write(b, &v, 2); }
 static void put32(Buf *b, uint32_t v) { buf_write(b, &v, 4); }
@@ -70,10 +69,10 @@ Buf elf_write(AsmImage *img)
 		buf_puts(&strtab, names[i]);
 		buf_putc(&strtab, '\0');
 		put32(&symtab, name);
-		int type = secs[i] == 0 ? 2 : 1;   // 代码段里是函数(STT_FUNC), 否则是对象(STT_OBJECT)
+		int type = secs[i] == 0 ? 2 : 1;   // 代码里是函数(STT_FUNC), 否则是对象(STT_OBJECT)
 		buf_putc(&symtab, (char)(1 << 4 | type));   // STB_GLOBAL
 		buf_putc(&symtab, 0);
-		put16(&symtab, (uint16_t)(secs[i] + 1));    // 节号: .text=1 .data=2 .bss=3
+		put16(&symtab, (uint16_t)(secs[i] == 3 ? 1 : secs[i] + 1));    // 节号: .text(含只读数据)=1 .data=2 .bss=3
 		put64(&symtab, addrs[i]);
 		put64(&symtab, 0);
 	}
