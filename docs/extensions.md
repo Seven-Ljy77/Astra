@@ -981,7 +981,8 @@ proc_exec (C)
 
 - **Rust 只做纯计算**：输入是一段字节和文件大小，输出是一张已经验证过的段表。它不碰 inode、页表和锁，所以可以在宿主机上做单元测试。
 - **C 只做 I/O 和页表**：拿到的段表已经保证地址页对齐、递增不重叠、段内容完整地在文件内，`load_segment` 不会再读不够。
-- `RUST=0` 时仍然编译原来的 C 解析代码，作为对照。
+- `RUST=0` 时仍然编译 C 的解析代码，作为对照。C 版只修了安全问题（见下），格式层面的完整校验是 Rust 版独有的。
+- **C 侧的安全修复（两种构建都受益）**：`load_segment` 先检查段内容是否完整地在文件内（在 64 位上比较），读不够时返回错误、让 exec 失败，不再 `panic`。Rust 路径下这一步按理不会失败，仍然检查返回值，作为纵深防御。`RUST=0` 的 C 解析器另外改为：程序头表必须完整地在文件内，遍历偏移用 64 位，不再截断成 `uint32`。
 
 ### 6.3 接口
 
@@ -1041,7 +1042,7 @@ const char *rs_elf_strerror(int code);
 | --- | --- |
 | `src/kernel/rust/src/elf.rs` | 校验与解析、错误码、C 接口、宿主机单元测试 |
 | `src/kernel/rust/mod.h` | `elf_seg_t` / `elf_image_t` 与函数声明 |
-| `src/kernel/proc/exec.c` | `parse_elf`（读入文件开头并调用 Rust）、`prepare_heap_rs`（按段表载入）；`seg_perm` 由两条路径共用；`#ifdef ASTRA_RUST` 选择实现 |
+| `src/kernel/proc/exec.c` | `parse_elf`（读入文件开头并调用 Rust）、`prepare_heap_rs`（按段表载入）；`load_segment` 读不够时返回错误而不是 panic；C 解析器不再截断偏移；`seg_perm` 由两条路径共用；`#ifdef ASTRA_RUST` 选择实现 |
 | `src/kernel/rust/src/lib.rs` | 测试时启用 std，不编译依赖 C 的部分 |
 | `src/user/test_10.c` | 畸形 ELF 测试 |
 
@@ -1057,37 +1058,39 @@ cd src/kernel/rust && cargo test --target x86_64-unknown-linux-gnu
 
 **`test_10`**：以 `/bin/echo` 为样本，每个用例改坏一个字段（或截断文件）后写成 `/t10.elf`，再 fork 一个子进程去 exec 它。exec 失败时子进程以 100 退出（判定为「被拒绝」）；exec 成功时 echo 会运行，或者程序跑起来后触发异常被杀死（退出码 -1）。除用例 0 外都应该被拒绝。`test_10 <编号>` 只运行一个用例。
 
-`RUST=1` 下运行 `make run PROG=test_10`，18 个用例全部通过（`all 18 cases passed, kernel still alive`），每个被拒绝的用例都打印了原因。作为对照，在 `RUST=0`（基础版本的 C 解析器）下从 shell 逐个运行 `/test/test_10 <编号>`，实测结果如下：
+`RUST=1` 下运行 `make run PROG=test_10`，18 个用例全部通过（`all 18 cases passed, kernel still alive`），每个被拒绝的用例都打印了原因。作为对照，在 `RUST=0` 下从 shell 逐个运行 `/test/test_10 <编号>`，分别测了两个版本的 C 解析器：基础版本的（提交 `fb79028`，即本节 C 侧修复之前）和修复后的。实测结果如下：
 
-| 用例 | RUST=1（Rust 解析） | RUST=0（C 解析） |
-| --- | --- | --- |
-| 0 原样复制 `/bin/echo` | 正常运行 | 正常运行 |
-| 1 魔数错误 | 拒绝：`bad magic number` | 拒绝 |
-| 2 32 位 class | 拒绝：`not a 64-bit ELF` | **接受**，程序运行 |
-| 3 大端 | 拒绝：`not little-endian` | **接受**，程序运行 |
-| 4 `ET_DYN` | 拒绝：`not an executable` | **接受**，程序运行 |
-| 5 机器类型 x86-64 | 拒绝：`not a RISC-V binary` | **接受**，程序运行 |
-| 6 没有程序头 | 拒绝：`bad number of program headers` | **接受**，程序一运行就触发 `Instruction page fault` 被杀死 |
-| 7 程序头大小错误 | 拒绝：`bad program header entry size` | 拒绝 |
-| 8 程序头表在文件外 | 拒绝：`program header table outside the file` | 拒绝 |
-| 9 程序头偏移 ≥ 4GB | 拒绝：`program header table outside the file` | 拒绝（见下） |
-| 10 文件在段中间被截断 | 拒绝：`segment data outside the file` | **内核 panic**：`panic! load_segment: read fail!` |
-| 11 段偏移 ≥ 4GB | 拒绝：`segment data outside the file` | **接受**，偏移被截断成原值，程序照常运行 |
-| 12 `filesz > memsz` | 拒绝 | 拒绝 |
-| 13 `va + memsz` 溢出 | 拒绝：`segment address out of user range` | 拒绝 |
-| 14 段地址不对齐 | 拒绝：`segment address not page aligned` | 拒绝 |
-| 15 两个段重叠 | 拒绝：`segments overlap or are not sorted` | 拒绝 |
-| 16 入口在不可执行段 | 拒绝：`entry point not in an executable segment` | **接受**，程序一运行就触发 `Instruction page fault` 被杀死 |
-| 17 段在内核高地址 | 拒绝：`segment address out of user range` | 拒绝 |
+| 用例 | Rust（RUST=1） | 基础版本的 C（修复前） | 修复后的 C（RUST=0） |
+| --- | --- | --- | --- |
+| 0 原样复制 `/bin/echo` | 正常运行 | 正常运行 | 正常运行 |
+| 1 魔数错误 | 拒绝：`bad magic number` | 拒绝 | 拒绝 |
+| 2 32 位 class | 拒绝：`not a 64-bit ELF` | **接受**，程序运行 | **接受**，程序运行 |
+| 3 大端 | 拒绝：`not little-endian` | **接受**，程序运行 | **接受**，程序运行 |
+| 4 `ET_DYN` | 拒绝：`not an executable` | **接受**，程序运行 | **接受**，程序运行 |
+| 5 机器类型 x86-64 | 拒绝：`not a RISC-V binary` | **接受**，程序运行 | **接受**，程序运行 |
+| 6 没有程序头 | 拒绝：`bad number of program headers` | **接受**，运行即 `Instruction page fault` 被杀死 | **接受**，运行即 `Instruction page fault` 被杀死 |
+| 7 程序头大小错误 | 拒绝：`bad program header entry size` | 拒绝 | 拒绝 |
+| 8 程序头表在文件外 | 拒绝：`program header table outside the file` | 拒绝 | 拒绝 |
+| 9 程序头偏移 ≥ 4GB | 拒绝：`program header table outside the file` | 拒绝（碰巧，见下） | 拒绝 |
+| 10 文件在段中间被截断 | 拒绝：`segment data outside the file` | **内核 panic**：`panic! load_segment: read fail!` | 拒绝 |
+| 11 段偏移 ≥ 4GB | 拒绝：`segment data outside the file` | **接受**，偏移被截断成原值，程序照常运行 | 拒绝 |
+| 12 `filesz > memsz` | 拒绝 | 拒绝 | 拒绝 |
+| 13 `va + memsz` 溢出 | 拒绝：`segment address out of user range` | 拒绝 | 拒绝 |
+| 14 段地址不对齐 | 拒绝：`segment address not page aligned` | 拒绝 | 拒绝 |
+| 15 两个段重叠 | 拒绝：`segments overlap or are not sorted` | 拒绝 | 拒绝 |
+| 16 入口在不可执行段 | 拒绝：`entry point not in an executable segment` | **接受**，运行即 `Instruction page fault` 被杀死 | **接受**，运行即 `Instruction page fault` 被杀死 |
+| 17 段在内核高地址 | 拒绝：`segment address out of user range` | 拒绝 | 拒绝 |
 
-C 版有 7 个用例处理不当，其中用例 10 让整个内核停机。用例 9 在 C 版下虽然也被拒绝，但从代码看并不是因为检查到了偏移非法：偏移被截断成 `0x40` 后，循环先按真实的程序头载入了各个段，然后继续把后面的字节（代码、数据）当作程序头读取，直到碰上不合法的「程序头」或读出文件末尾才失败。被拒绝只是碰巧。
+- **基础版本的 C** 有 7 个用例处理不当，其中用例 10 让整个内核停机。用例 9 虽然也被拒绝，但从代码看并不是因为检查到了偏移非法：偏移被截断成 `0x40` 后，循环先按真实的程序头载入了各个段，然后继续把后面的字节（代码、数据）当作程序头读取，直到碰上不合法的「程序头」或读出文件末尾才失败。被拒绝只是碰巧。
+- **修复后的 C** 处理好了 9、10、11 这三个与偏移、长度、截断有关的用例，任何用例都不会再让内核停机。剩下的 2～6 和 16 属于格式层面的校验：这些文件要么能运行，要么运行后只是进程自己被杀死，不影响内核。C 版有意没有补这些检查。
+- **Rust** 18 个用例全部正确拒绝。
 
 **完整回归**：两种构建各跑一轮（每项先 `make clean`）：
 
 | 项目 | RUST=1 | RUST=0 |
 | --- | --- | --- |
 | test_1 ~ test_9 | 全部 `test sucess`，无 FAIL | 全部 `test sucess`，无 FAIL |
-| test_10 | `test sucess`，18 个用例全部通过 | 按上表依次出现 FAIL，到用例 10 时内核 `panic! load_segment: read fail!`（预期中的对照结果） |
+| test_10 | `test sucess`，18 个用例全部通过 | 用例 2～6、16 共 6 个 FAIL（`6 of 18 cases failed`，`test fail`），与上表一致；内核没有 panic，跑完全部用例 |
 | `TEST=1`（lab7） | `hello, world!` | `hello, world!` |
 | `TEST=4`（lab8） | `test end` | `test end` |
 
@@ -1096,7 +1099,7 @@ C 版有 7 个用例处理不当，其中用例 10 让整个内核停机。用�
 
 - 程序头表必须位于文件的前 4KB 内（`ld` 生成的程序头表紧跟在 ELF 头之后，Astra 的所有程序都满足）。
 - 每次 exec 都多申请、释放一个内核页作为读入缓冲区。
-- `RUST=0` 时使用的仍是基础版本的 C 解析器，上表中的问题依然存在；它被保留下来作为对照，没有修改。
+- `RUST=0` 时的 C 解析器只修了安全问题，不做格式层面的校验（上表用例 2～6、16）。
 - 段的权限换算、页面映射和文件读取仍在 C 中，Rust 只保证传给它们的数字是合法的。
 
 ## 7 引用说明

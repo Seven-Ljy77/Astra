@@ -15,7 +15,7 @@
   - 测试：`test_5` 覆盖错误路径与内存边界（共 37 项检查）。
   - 清理遗留的调试输出与过时注释。
 
-  - 拓展一：写时复制 fork 与懒分配；拓展二：管道、重定向与用户态 shell（含行编辑）；拓展三：多级反馈队列调度器；拓展四：系统信息与进程管理命令（uname、free、df、ps、kill、uptime、sleep）及 shell 后台任务（&、jobs）；拓展五：Rust 模块接入（Rust `no_std` 静态库与 C 链接进同一个内核，双向调用、输出与 panic 桥接，`RUST=0` 可退回纯 C）；拓展六：exec 的 ELF 校验与解析用 Rust 重写（边界检查、溢出检查、不截断，修复截断文件导致内核 panic 等 7 类问题，`test_10` 18 个畸形 ELF 用例）。设计与测试见 [extensions.md](extensions.md)。
+  - 拓展一：写时复制 fork 与懒分配；拓展二：管道、重定向与用户态 shell（含行编辑）；拓展三：多级反馈队列调度器；拓展四：系统信息与进程管理命令（uname、free、df、ps、kill、uptime、sleep）及 shell 后台任务（&、jobs）；拓展五：Rust 模块接入（Rust `no_std` 静态库与 C 链接进同一个内核，双向调用、输出与 panic 桥接，`RUST=0` 可退回纯 C）；拓展六：exec 的 ELF 校验与解析用 Rust 重写（边界检查、溢出检查、不截断，Rust 版正确拒绝基础版本处理不当的 7 类畸形文件；C 侧同时修复「截断的可执行文件让内核 panic」与偏移被截断成 32 位的问题，两种构建下用户提供的 ELF 都不会再让内核停机；`test_10` 18 个畸形 ELF 用例）。设计与测试见 [extensions.md](extensions.md)。
 
   后续的 Rust 模块在此补充。
 
