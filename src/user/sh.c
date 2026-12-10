@@ -5,7 +5,8 @@
  *   - 管道 a | b | c
  *   - 重定向 < file, > file (覆盖), >> file (追加)
  *   - 行编辑: 方向键、历史(上下键)、Tab补全 (控制台原始模式, 由shell自己处理, 见下面的行编辑器)
- *   - 内置命令 cd、pwd、exit; 提示符显示当前工作目录; clear是独立的用户程序
+ *   - 后台任务: 命令行以 & 结尾时不等待它结束; 每次显示提示符前报告已经结束的后台任务
+ *   - 内置命令 cd、pwd、exit、jobs; 提示符显示当前工作目录; clear是独立的用户程序
  *   - 从标准输入逐行读取命令 (Ctrl-D退出), 所以也可以用 sh < script 批量执行
  */
 #include "help.h"
@@ -24,6 +25,26 @@ typedef struct cmd {
 
 static char line[LINE_MAX];
 static cmd_t cmds[MAX_STAGE];
+static int background;      // 这一行以 & 结尾 (parse设置)
+
+/*
+	后台任务表: 一个任务就是一条以&结尾的命令行(可能是多个阶段的管道)
+	任务编号是 槽位下标+1, 和bash一样优先使用最小的空闲编号
+	所有阶段都被回收后, 任务才算结束
+*/
+#define MAX_JOBS 8
+#define JOB_TEXT 64
+typedef struct job {
+	int used;
+	int pids[MAX_STAGE];    // 各阶段的pid, 回收后置0
+	int npid;
+	int left;               // 还没有回收的阶段数
+	int status;             // 最后一个阶段的退出码 (管道的退出码以最后一个阶段为准)
+	char text[JOB_TEXT];    // 命令行原文 (显示用)
+} job_t;
+static job_t jobs[MAX_JOBS];
+static char line_text[JOB_TEXT];  // parse会切开line, 所以先保存一份原文
+static void reap_jobs(void);
 
 static int is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
@@ -131,7 +152,7 @@ static void collect(char *dir, char *base)
 static void complete(void)
 {
 	int ws = pos;
-	while (ws > 0 && !is_space(line[ws - 1]) && line[ws - 1] != '|' && line[ws - 1] != '<' && line[ws - 1] != '>')
+	while (ws > 0 && !is_space(line[ws - 1]) && line[ws - 1] != '|' && line[ws - 1] != '<' && line[ws - 1] != '>' && line[ws - 1] != '&')
 		ws--;
 	char word[MAXLEN_STR + 1];
 	if (pos - ws > MAXLEN_STR)
@@ -326,6 +347,7 @@ static int parse(void)
 	int ncmd = 0;
 	char *p = line;
 	memset(&cmds[0], 0, sizeof(cmd_t));
+	background = 0;
 
 	while (1) {
 		while (is_space(*p))
@@ -333,6 +355,16 @@ static int parse(void)
 		if (*p == '\0')
 			break;
 		cmd_t *c = &cmds[ncmd];
+
+		if (*p == '&') { // & 只能出现在行尾
+			*p++ = '\0';
+			while (is_space(*p))
+				p++;
+			if (*p != '\0' || c->argc == 0)
+				return -1;
+			background = 1;
+			break;
+		}
 
 		if (*p == '|') {
 			if (c->argc == 0 || ncmd + 1 == MAX_STAGE)
@@ -361,7 +393,7 @@ static int parse(void)
 		}
 
 		char *word = p;
-		while (*p && !is_space(*p) && *p != '|' && *p != '<' && *p != '>')
+		while (*p && !is_space(*p) && *p != '|' && *p != '<' && *p != '>' && *p != '&')
 			p++;
 		if (word == p)
 			return -1;
@@ -451,8 +483,27 @@ static void run_line(int ncmd)
 		}
 		if (strcmp(a0, "exit") == 0)
 			sys_exit(0);
+		if (strcmp(a0, "jobs") == 0) {
+			reap_jobs(); // 先回收已经结束的, 剩下的才是还在运行的
+			for (int j = 0; j < MAX_JOBS; j++)
+				if (jobs[j].used)
+					fprintf(STDOUT, "[%d]  Running   %s\n", j + 1, jobs[j].text);
+			return;
+		}
 	}
 
+	job_t *job = NULL;
+	if (background) {
+		for (int j = 0; j < MAX_JOBS && job == NULL; j++)
+			if (!jobs[j].used)
+				job = &jobs[j];
+		if (job == NULL) {
+			fprintf(STDERR, "sh: too many background jobs\n");
+			return;
+		}
+	}
+
+	int pids[MAX_STAGE];
 	uint32 prev_read = (uint32)-1; // 上一阶段管道的读端
 	int started = 0;
 	for (int i = 0; i < ncmd; i++) {
@@ -471,6 +522,14 @@ static void run_line(int ncmd)
 			break;
 		}
 		if (pid == 0) {
+			/* 后台任务不能和shell抢键盘输入: 第一个阶段的标准输入改为/dev/null */
+			if (background && i == 0 && cmds[0].in_file == NULL) {
+				uint32 fd = sys_open("/dev/null", OPEN_READ);
+				if (fd != (uint32)-1) {
+					sys_dup2(fd, STDIN);
+					sys_close(fd);
+				}
+			}
 			if (prev_read != (uint32)-1) {
 				sys_dup2(prev_read, STDIN);
 				sys_close(prev_read);
@@ -482,7 +541,7 @@ static void run_line(int ncmd)
 			}
 			run_child(&cmds[i]);
 		}
-		started++;
+		pids[started++] = (int)pid;
 		/* 父进程: 关掉不再需要的管道端, 否则读者永远等不到EOF */
 		if (prev_read != (uint32)-1)
 			sys_close(prev_read);
@@ -493,20 +552,74 @@ static void run_line(int ncmd)
 	if (prev_read != (uint32)-1)
 		sys_close(prev_read);
 
+	if (started == 0)
+		return;
+
+	if (job != NULL) { // 后台: 登记任务, 不等待
+		memset(job, 0, sizeof(job_t));
+		job->used = 1;
+		for (int i = 0; i < started; i++)
+			job->pids[i] = pids[i];
+		job->npid = job->left = started;
+		strcpy(job->text, line_text);
+		fprintf(STDOUT, "[%d] %d\n", (int)(job - jobs) + 1, pids[started - 1]);
+		return;
+	}
+
+	/* 前台: 逐个等待本行启动的进程; 只等指定的pid, 不会误收后台任务 */
 	uint32 status;
 	for (int i = 0; i < started; i++)
-		sys_wait(&status);
+		sys_waitpid(pids[i], &status, 0);
+}
+
+/* 不阻塞地回收已经结束的后台进程; 整个任务结束时报告一次 */
+static void reap_jobs(void)
+{
+	uint32 status;
+	int pid;
+	while ((pid = sys_waitpid(-1, &status, WAIT_NOHANG)) > 0) {
+		for (int j = 0; j < MAX_JOBS; j++) {
+			job_t *job = &jobs[j];
+			if (!job->used)
+				continue;
+			for (int i = 0; i < job->npid; i++) {
+				if (job->pids[i] != pid)
+					continue;
+				job->pids[i] = 0;
+				job->left--;
+				if (i == job->npid - 1)
+					job->status = (int)status;
+			}
+			if (job->left == 0) {
+				if (job->status == 0)
+					fprintf(STDOUT, "[%d]  Done      %s\n", j + 1, job->text);
+				else if (job->status == -1)
+					fprintf(STDOUT, "[%d]  Killed    %s\n", j + 1, job->text);
+				else
+					fprintf(STDOUT, "[%d]  Exit %d    %s\n", j + 1, job->status, job->text);
+				job->used = 0;
+			}
+		}
+	}
 }
 
 void main(int argc, char *argv[])
 {
 	while (1) {
+		reap_jobs();
 		/* 提示符: 当前工作目录 + " $ " (每次重新查询, cd之后立即生效) */
 		if (sys_getcwd(prompt, MAXLEN_STR + 1) < 0)
 			strcpy(prompt, "?");
 		strcpy(prompt + strlen(prompt), " $ ");
 		if (!read_line())
 			break;
+		/* 保存命令行原文 (去掉行尾的&和空白), 后台任务显示用 */
+		int tl = 0;
+		for (; line[tl] && tl < JOB_TEXT - 1; tl++)
+			line_text[tl] = line[tl];
+		while (tl > 0 && (is_space(line_text[tl - 1]) || line_text[tl - 1] == '&'))
+			tl--;
+		line_text[tl] = '\0';
 		int n = parse();
 		if (n < 0)
 			fprintf(STDERR, "sh: syntax error\n");

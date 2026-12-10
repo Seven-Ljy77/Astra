@@ -2,7 +2,7 @@
     proczero: 系统中第一个用户进程, 整个程序必须能放进一个页面 (见user.ld)
 
     make run                  默认(TEST=0): initcode -> fork + exec + wait -> /bin/sh
-    make run PROG=test_2      启动/test/test_2 (test_1 ~ test_8, 来自src/user/test_*.c)
+    make run PROG=test_2      启动/test/test_2 (test_1 ~ test_9, 来自src/user/test_*.c)
     make run TEST=<编号>      lab7/lab8的测试 (切换编号后请先 make clean):
         1: 读入superblock, 检验磁盘和缓冲系统的基本能力
         2: bitmap中资源申请和释放的正确性

@@ -60,3 +60,4 @@ uint64 sys_procinfo();
 uint64 sys_statfs();
 uint64 sys_kill();
 uint64 sys_uptime();
+uint64 sys_waitpid();

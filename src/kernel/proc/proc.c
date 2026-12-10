@@ -392,6 +392,18 @@ void proc_exit(int exit_code)
 */
 int proc_wait(uint64 user_addr)
 {
+    return proc_waitpid(-1, user_addr, false);
+}
+
+/*
+    等待子进程退出的通用版本 (sys_waitpid)
+    pid == -1 等待任意一个子进程, 否则只等待这个pid的子进程
+    nohang为true时不睡眠: 没有已经退出的(符合条件的)子进程就返回0
+    返回回收的子进程pid; 没有符合条件的子进程(或者被kill了)返回-1
+    shell用它分别等待前台命令(指定pid)和回收后台任务(-1 + nohang), 两者互不干扰
+*/
+int proc_waitpid(int pid, uint64 user_addr, bool nohang)
+{
     proc_t *parent = myproc();
 
     spinlock_acquire(&parent->lk);
@@ -400,9 +412,9 @@ int proc_wait(uint64 user_addr)
 
         for (int i = 0; i < N_PROC; i++) {
             proc_t *child = &proc_list[i];
-            if (child->parent != parent)
+            if (child->parent != parent || (pid != -1 && child->pid != pid))
                 continue;
-            
+
             spinlock_acquire(&child->lk);
             have_child = true;
             if (child->state == ZOMBIE) {
@@ -424,6 +436,10 @@ int proc_wait(uint64 user_addr)
         if (!have_child || parent->killed) { // 被kill了也不再等待
             spinlock_release(&parent->lk);
             return -1;
+        }
+        if (nohang) { // 有子进程, 但都还没有退出
+            spinlock_release(&parent->lk);
+            return 0;
         }
 
         proc_sleep(parent , &parent->lk);

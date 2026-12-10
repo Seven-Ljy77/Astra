@@ -143,6 +143,8 @@ uint32 sys_procinfo(uint32 slot, procinfo_t *info);
 uint32 sys_statfs(statfs_t *st);
 uint32 sys_kill(uint32 pid);
 uint64 sys_uptime();
+#define WAIT_NOHANG 1
+int sys_waitpid(int pid, uint32 *exit_state, uint32 options);
 
 /* 第二类: 其他辅助函数 */
 

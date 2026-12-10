@@ -890,3 +890,20 @@ uint64 sys_uptime()
 {
     return timer_get_ticks();
 }
+
+/*
+    等待子进程退出
+    int pid (-1表示任意子进程)
+    uint32 *exit_state (可以为NULL)
+    uint32 options (WAIT_NOHANG: 不阻塞)
+    返回子进程pid; WAIT_NOHANG且子进程都还没退出时返回0; 没有符合条件的子进程返回-1
+*/
+uint64 sys_waitpid()
+{
+    uint32 pid, options;
+    uint64 addr;
+    arg_uint32(0, &pid);
+    arg_uint64(1, &addr);
+    arg_uint32(2, &options);
+    return proc_waitpid((int)pid, addr, (options & WAIT_NOHANG) != 0);
+}

@@ -1,6 +1,6 @@
 /*
 	测试九 (Astra拓展) 系统信息系统调用与kill
-	uname / memstat总量 / statfs / procinfo / uptime, 以及kill对不同状态进程的效果:
+	uname / memstat总量 / statfs / procinfo / uptime / waitpid, 以及kill对不同状态进程的效果:
 	死循环的进程(在时钟中断返回用户态前退出)、sleep中的进程、阻塞在管道读上的进程
 */
 #include "help.h"
@@ -110,6 +110,21 @@ void main(int argc, char *argv[])
 	sys_close(fds[1]);
 
 	check(!find_proc(pid, &c), "killed child is gone after wait");
+
+	/* waitpid: 不阻塞的等待, 以及只等待指定的子进程 */
+	int slow = sys_fork();
+	if (slow == 0) {
+		sys_sleep(20);
+		sys_exit(7);
+	}
+	int fast = sys_fork();
+	if (fast == 0)
+		sys_exit(3);
+	uint32 st = 0;
+	check(sys_waitpid(slow, &st, WAIT_NOHANG) == 0, "waitpid(WAIT_NOHANG) returns 0 while the child is running");
+	check(sys_waitpid(slow, &st, 0) == slow && st == 7, "waitpid(slow) waits for that child, even though another exited first");
+	check(sys_waitpid(-1, &st, 0) == fast && st == 3, "the other child is still there for waitpid(-1)");
+	check(sys_waitpid(-1, &st, WAIT_NOHANG) == -1, "waitpid with no children left returns -1");
 
 	fprintf(STDOUT, fails == 0 ? "all checks passed\n" : "%d checks failed\n", fails);
 	sys_exit(fails == 0 ? 0 : 1);

@@ -45,3 +45,4 @@
 #define SYS_statfs 45           // 文件系统容量信息
 #define SYS_kill 46             // 终止进程
 #define SYS_uptime 47           // 开机以来的时钟滴答数
+#define SYS_waitpid 48          // 等待指定子进程, 可以不阻塞

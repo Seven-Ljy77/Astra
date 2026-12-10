@@ -58,8 +58,11 @@
 #define SYS_statfs 45           // 文件系统容量信息
 #define SYS_kill 46             // 终止进程
 #define SYS_uptime 47           // 开机以来的时钟滴答数
+#define SYS_waitpid 48          // 等待指定子进程, 可以不阻塞
 
-#define SYS_MAX_NUM 47
+#define SYS_MAX_NUM 48
+
+#define WAIT_NOHANG 1           // sys_waitpid的选项: 没有已退出的子进程时立即返回0
 
 /* sys_memstat返回的信息 (用户态help.h中有同样的定义) */
 typedef struct memstat {

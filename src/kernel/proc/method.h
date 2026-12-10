@@ -29,7 +29,8 @@ void sched_set_base_prio(proc_t *p, int level);     // nice
 void sched_get_stat(proc_t *p, int *prio, int *base_prio, uint64 *cpu_ticks, uint64 *nsched);
 int proc_schedstat(int pid, uint64 user_addr);
 int proc_info(int slot, uint64 user_addr);          // 读取进程表第slot个槽位的进程信息
-int proc_kill(int pid);                             // 标记进程为killed并唤醒它
+int proc_kill(int pid);
+int proc_waitpid(int pid, uint64 user_addr, bool nohang); // 等待指定子进程, 可以不阻塞                             // 标记进程为killed并唤醒它
 bool proc_killed(proc_t *p);                        // 进程是否已经被kill      // 读取指定进程(0是自己)的调度统计信息
 
 // exec.c: 重置进程以执行ELF文件

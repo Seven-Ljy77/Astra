@@ -10,7 +10,7 @@
 | 1 写时复制与懒分配 | fork 不复制数据页；堆/mmap/栈按需分配；统一缺页处理 | `mem/pmem.c` `mem/uvm.c` `trap/trap_user.c` | 35 `memstat` | `test_6` | `EAGER_FORK=1` |
 | 2 管道与 shell | 管道、重定向、控制台原始模式与带超时等待、带行编辑的 shell、常用工具、类 vim 编辑器 | `fs/pipe.c` `lib/console.c` `src/user/*.c` | 36 `pipe` 37 `dup2` 38 `getcwd` 39 `consmode` 42 `cons_wait` | `test_7` 与脚本化按键 | — |
 | 3 MLFQ 调度器 | 4 级反馈队列、降级、睡眠保持级别、周期提升、IPI 抢占、`wfi` 空闲 | `proc/sched.c` `proc/proc.c` `trap/*.c` | 40 `schedstat` 41 `nice` | `test_8` | `SCHED=rr` |
-| 4 系统信息与进程管理 | `uname` `free` `df` `ps` `kill` `uptime` 命令；kill 的标记 + 可中断等待机制；空闲块/inode 计数 | `proc/proc.c` `fs/bitmap.c` `syscall/sysfunc.c` | 43 `uname` 44 `procinfo` 45 `statfs` 46 `kill` 47 `uptime`，扩展 35 `memstat` | `test_9` | — |
+| 4 系统信息与进程管理 | `uname` `free` `df` `ps` `kill` `uptime` `sleep` 命令；kill 的标记 + 可中断等待机制；空闲块/inode 计数；shell 后台任务 `&` 与 `jobs` | `proc/proc.c` `fs/bitmap.c` `syscall/sysfunc.c` `user/sh.c` | 43 `uname` 44 `procinfo` 45 `statfs` 46 `kill` 47 `uptime` 48 `waitpid`，扩展 35 `memstat` | `test_9` | — |
 
 对照开关是编译选项，切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。
 
@@ -256,7 +256,9 @@ main 循环:
     read_line()   原始模式下逐字节读取, 行编辑器处理按键, 回车后恢复行模式
     parse()       把一行拆成最多 8 个阶段 (以 | 分隔), 每个阶段有 argv 和 < > >> 重定向
     run_line()    内置命令直接执行; 否则为每个阶段 fork, 子进程里 dup2 接好管道和重定向后 exec
-                  父进程关闭不再需要的管道端, 最后 wait 所有子进程
+                  父进程关闭不再需要的管道端, 最后用 waitpid 逐个等待本行启动的子进程
+                  (行尾有 & 时不等待, 登记为后台任务, 见 4.6)
+    每次显示提示符之前: 不阻塞地回收已经结束的后台任务并报告
 ```
 
 执行一个管道 `a | b | c` 的过程：对第 i 个阶段，如果后面还有阶段就先 `pipe()`；`fork` 出子进程，子进程把上一阶段管道的读端 `dup2` 到标准输入，把本阶段管道的写端 `dup2` 到标准输出，再处理 `<`、`>`、`>>`，最后 `exec`。父进程必须及时关闭自己手里的写端，否则下游读者永远等不到 EOF。
@@ -272,6 +274,7 @@ main 循环:
 | `< file` | 标准输入来自文件 | `wc < a.txt` |
 | `> file` | 标准输出写入文件（覆盖） | `ls > list.txt` |
 | `>> file` | 标准输出追加到文件末尾 | `echo hi >> log.txt` |
+| `cmd &` | 后台运行，不等待它结束（`&` 只能在行尾，可以用于整条管道） | `sleep 100 &` |
 
 **内置命令**（只在单独一条命令时生效）
 
@@ -280,6 +283,7 @@ main 循环:
 | `cd 目录` | 改变 shell 的工作目录 |
 | `pwd` | 输出工作目录 |
 | `exit` | 退出 shell |
+| `jobs` | 列出还在运行的后台任务 |
 
 **行编辑按键**
 
@@ -316,7 +320,7 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 | `wc` | `wc [文件...]` | 行数、单词数、字节数；无文件时读标准输入 |
 | `head` | `head [-n N] [文件...]`、`head -N` | 输出前 N 行（默认 10 行）；无文件时读标准输入，可用在管道里；多个文件时每个前面输出 `==> 文件名 <==`；读够 N 行就停止 |
 | `touch` | `touch 文件...` | 文件不存在时创建空文件；已存在则不改动（inode 没有时间戳，无需更新） |
-| `uname` `free` `df` `ps` `kill` `uptime` | 见第 4 节 | 系统信息与进程管理命令 |
+| `uname` `free` `df` `ps` `kill` `uptime` `sleep` | 见第 4 节 | 系统信息与进程管理命令 |
 | `mkdir` | `mkdir 目录...` | 创建目录 |
 | `rm` | `rm 路径...` | 删除文件或空目录 |
 | `cp` | `cp 源 目标`、`cp 源... 目录` | 复制普通文件；目标存在则覆盖（先删除再创建，文件系统没有截断功能）；目标是目录时保留文件名；不支持复制目录 |
@@ -417,7 +421,7 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 
 ```
 /
-├── bin/    cat clear cp df echo free grep head kill ls mkdir mv ps rm sh touch uname uptime vim wc
+├── bin/    cat clear cp df echo free grep head kill ls mkdir mv ps rm sh sleep touch uname uptime vim wc
 ├── test/   test_1 ~ test_9
 └── dev/    stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
@@ -654,6 +658,7 @@ Astra 没有 `/proc` 文件系统。现有的设备文件机制拿不到读偏�
 | 45 | `sys_statfs(statfs_t *)` | 块大小、数据区总块数、空闲块数、inode 总数、空闲 inode 数 | 位图空闲计数（见 4.4） |
 | 46 | `sys_kill(pid)` | 成功 0；进程不存在、已经是僵尸、或者是 1 号进程时返回 -1 | `proc_kill`（见 4.3） |
 | 47 | `sys_uptime()` | 开机以来的时钟滴答数（1 滴答约 0.1 秒） | `timer_get_ticks` |
+| 48 | `sys_waitpid(pid, &status, options)` | 等待指定子进程（`pid` 为 -1 时等待任意子进程）；`options` 为 `WAIT_NOHANG` 时不阻塞，子进程都还没退出就返回 0；没有符合条件的子进程返回 -1 | `proc_waitpid`，原来的 `proc_wait` 等于 `proc_waitpid(-1, addr, false)`（见 4.6） |
 
 `ps` 的用法是从槽位 0 开始循环调用 `procinfo`，直到返回 -1。这样用户程序不需要知道进程表有多大，也不需要预先知道有哪些 pid。
 
@@ -722,6 +727,7 @@ lab7/lab8 的测试模式（`TEST=1~7`）不做这次扫描：扫描会把位图
 | `ps` | `ps` | 每个进程的 PID、PPID、状态（`R` 运行、`r` 就绪、`S` 睡眠、`Z` 僵尸）、MLFQ 级别、CPU 时间（秒）、VSZ（KB）、名字 |
 | `kill` | `kill pid...` | 终止进程 |
 | `uptime` | `uptime` | 运行时间和当前进程数 |
+| `sleep` | `sleep N`、`sleep N.M` | 睡眠 N 秒（支持一位小数，时钟精度 0.1 秒），配合 `&` 可以造一个后台进程来测试 `ps` 和 `kill` |
 
 在 QEMU 中的实际输出：
 
@@ -750,9 +756,59 @@ up 10.1 s, 3 processes (1 running or runnable)
 
 为了让表格对齐，用户库 `help.c` 新增了 `put_col`（左对齐输出字符串）和 `put_num`（右对齐输出整数）。`fprintf` 不支持指定宽度。
 
-### 4.6 测试：`test_9`
+### 4.6 shell 后台任务（`&`）与 `waitpid`
 
-运行：`make run PROG=test_9`，实际输出 16 项全部 `[ ok ]`：
+**原来的状况**：shell 启动一行命令的所有阶段后，调用 `wait` 的次数等于启动的进程数，等它们全部结束才显示下一个提示符。`wait` 收到的是任意一个结束的子进程。
+
+**为什么不能只是“不调用 wait”**：
+1. 后台进程结束后会变成僵尸进程，一直占着进程表槽位，必须有人回收；但 shell 不能为了回收它而阻塞。
+2. 有后台进程之后，前台的 `wait` 可能先收到一个刚结束的后台进程，把它当成前台命令的一个阶段，结果前台命令还没跑完，提示符就回来了。
+
+所以新增了系统调用 `waitpid(pid, &status, options)`，解决这两个问题：
+
+| shell 的用法 | 作用 |
+| --- | --- |
+| 前台：对本行启动的每个 pid 调用 `waitpid(pid, &status, 0)` | 只等这些进程，后台进程即使先结束也不会被误收 |
+| 每次显示提示符之前：循环调用 `waitpid(-1, &status, WAIT_NOHANG)`，直到返回 0 或 -1 | 回收所有已经结束的后台进程，不阻塞 |
+
+内核实现：`proc_wait` 原来的循环加上两个条件。遍历子进程时跳过 pid 不匹配的；有符合条件的子进程但都还没退出时，如果是 `nohang` 就直接返回 0，不睡眠。原来的 `wait` 系统调用不变（等于 `waitpid(-1, addr, 0)`），教师的测试程序不受影响。
+
+**shell 的任务表**：
+- 一个后台任务就是一条以 `&` 结尾的命令行，可以是多个阶段的管道。最多 8 个任务，编号是槽位下标 + 1，和 bash 一样优先使用最小的空闲编号。
+- 启动时输出 `[编号] 最后一个阶段的pid`。
+- 回收到一个 pid 时，找到它所属的任务，剩余阶段数减 1。全部阶段都回收后，按最后一个阶段的退出码报告：0 为 `Done`，-1 为 `Killed`（被 kill 或者非法访问），其他为 `Exit N`。
+- 内置命令 `jobs` 先回收一次，再列出还在运行的任务。
+- 后台任务第一个阶段的标准输入改为 `/dev/null`（除非有 `<` 重定向），否则它会和 shell 抢键盘输入。bash 在没有作业控制时也是这么做的。
+- 结束报告在下一次显示提示符时输出，和 bash 一样。shell 在等待键盘输入的时候不会被打断。
+
+在 QEMU 中的实际输出：
+
+```
+/ $ sleep 100 &
+[1] 3
+/ $ sleep 0.3 &
+[2] 4
+/ $ jobs
+[2]  Done      sleep 0.3
+[1]  Running   sleep 100
+/ $ kill 3
+[1]  Killed    sleep 100
+/ $ jobs
+/ $ cat | wc &
+[1] 6
+/ $ 0 0 0                      ← cat 的输入是 /dev/null, 立即结束
+/ $ echo bg >o.txt &
+[1] 12
+/ $ cat o.txt
+bg
+[1]  Done      echo bg >o.txt
+/ $ echo hi & echo x
+ERROR: sh: syntax error         ← & 只能在行尾
+```
+
+### 4.7 测试：`test_9`
+
+运行：`make run PROG=test_9`，实际输出 20 项全部 `[ ok ]`：
 
 | 检查项 | 验证的内容 |
 | --- | --- |
@@ -767,11 +823,15 @@ up 10.1 s, 3 processes (1 running or runnable)
 | 长时间 `sleep` 的子进程显示为 SLEEPING，kill 后立即退出 | 唤醒 + `timer_wait` 提前结束 |
 | kill 一个阻塞在管道读上的子进程 | 唤醒 + `pipe_read` 提前返回 |
 | 被 kill 的子进程 wait 之后不再出现在进程表中 | 资源正常回收 |
+| 子进程还在运行时 `waitpid(WAIT_NOHANG)` 返回 0 | 不阻塞的等待 |
+| 先退出的是另一个子进程，`waitpid(slow)` 仍然等到 slow，退出码 7 | 只等待指定的 pid |
+| 另一个子进程还在，`waitpid(-1)` 收到它，退出码 3 | 没有被误收 |
+| 没有子进程时 `waitpid(-1, WAIT_NOHANG)` 返回 -1 | 和“有子进程但还没退出”区分开 |
 
-### 4.7 限制
+### 4.8 限制
 
 - 只有“终止”一种效果，没有信号机制：没有 `SIGINT`、`SIGSTOP`，也不能注册信号处理函数，所以 shell 里按 Ctrl-C 还不能中断前台程序。
-- shell 不支持后台运行（`&`），想在 shell 里 kill 另一个程序，需要它是由别的程序 fork 出来的。
+- 没有作业控制：没有 `fg`、`bg`、`Ctrl-Z`，后台任务不能切回前台；也没有进程组，`kill` 一次只能终止一个进程。
 - `ps` 显示的是 VSZ，不是实际占用的物理内存（RSS）。
 - 在磁盘 I/O 中的进程要等 I/O 完成才会退出。
 

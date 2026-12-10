@@ -297,3 +297,12 @@ uint64 sys_uptime()
 {
 	return syscall(SYS_uptime);
 }
+
+/*
+	等待子进程退出: pid为-1时等待任意子进程; options为WAIT_NOHANG时不阻塞
+	返回子进程pid; 不阻塞且子进程都还没退出时返回0; 没有符合条件的子进程返回-1
+*/
+int sys_waitpid(int pid, uint32 *exit_state, uint32 options)
+{
+	return (int)syscall(SYS_waitpid, pid, exit_state, options);
+}
