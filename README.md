@@ -12,7 +12,7 @@ Astra 是一个面向 RISC-V（RV64GC，Sv39）的小型教学操作系统内核
 依赖：`riscv64-linux-gnu-gcc` 工具链、`qemu-system-riscv64`、`xxd`、宿主机 `gcc`（用于生成磁盘映像的 mkfs）。
 
 ```bash
-make run                  # 默认直接进入 shell (PROG=sh)
+make run                  # 默认直接进入 shell (PROG=sh), 可用 ls cat cp mv vi 等工具
 make run PROG=test_2      # 选择测试程序 test_1 ~ test_8
 make run SCHED=rr         # 使用基础版本的轮转调度器 (默认是 MLFQ)
 make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
