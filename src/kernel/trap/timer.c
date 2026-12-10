@@ -54,6 +54,8 @@ void timer_wait(uint64 ntick)
 
     uint64 start = system_timer.ticks;
     while (system_timer.ticks - start < ntick) {
+        if (proc_killed(myproc())) // 被kill了: 提前结束睡眠
+            break;
         proc_sleep(&system_timer, &system_timer.lk);
     }
 

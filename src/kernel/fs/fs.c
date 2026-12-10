@@ -268,5 +268,7 @@ void fs_init()
 #elif !defined(LAB_SELFTEST)
 	/* 5. 保证/dev下的设备文件存在 */
 	device_init();
+	/* 6. 统计空闲数据块和inode (df使用; lab7/lab8的测试不扫描, 以免改变缓冲区的使用情况) */
+	bitmap_count_init();
 #endif
 }

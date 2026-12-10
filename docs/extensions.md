@@ -10,6 +10,7 @@
 | 1 写时复制与懒分配 | fork 不复制数据页；堆/mmap/栈按需分配；统一缺页处理 | `mem/pmem.c` `mem/uvm.c` `trap/trap_user.c` | 35 `memstat` | `test_6` | `EAGER_FORK=1` |
 | 2 管道与 shell | 管道、重定向、控制台原始模式与带超时等待、带行编辑的 shell、常用工具、类 vim 编辑器 | `fs/pipe.c` `lib/console.c` `src/user/*.c` | 36 `pipe` 37 `dup2` 38 `getcwd` 39 `consmode` 42 `cons_wait` | `test_7` 与脚本化按键 | — |
 | 3 MLFQ 调度器 | 4 级反馈队列、降级、睡眠保持级别、周期提升、IPI 抢占、`wfi` 空闲 | `proc/sched.c` `proc/proc.c` `trap/*.c` | 40 `schedstat` 41 `nice` | `test_8` | `SCHED=rr` |
+| 4 系统信息与进程管理 | `uname` `free` `df` `ps` `kill` `uptime` 命令；kill 的标记 + 可中断等待机制；空闲块/inode 计数 | `proc/proc.c` `fs/bitmap.c` `syscall/sysfunc.c` | 43 `uname` 44 `procinfo` 45 `statfs` 46 `kill` 47 `uptime`，扩展 35 `memstat` | `test_9` | — |
 
 对照开关是编译选项，切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。
 
@@ -315,6 +316,7 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 | `wc` | `wc [文件...]` | 行数、单词数、字节数；无文件时读标准输入 |
 | `head` | `head [-n N] [文件...]`、`head -N` | 输出前 N 行（默认 10 行）；无文件时读标准输入，可用在管道里；多个文件时每个前面输出 `==> 文件名 <==`；读够 N 行就停止 |
 | `touch` | `touch 文件...` | 文件不存在时创建空文件；已存在则不改动（inode 没有时间戳，无需更新） |
+| `uname` `free` `df` `ps` `kill` `uptime` | 见第 4 节 | 系统信息与进程管理命令 |
 | `mkdir` | `mkdir 目录...` | 创建目录 |
 | `rm` | `rm 路径...` | 删除文件或空目录 |
 | `cp` | `cp 源 目标`、`cp 源... 目录` | 复制普通文件；目标存在则覆盖（先删除再创建，文件系统没有截断功能）；目标是目录时保留文件名；不支持复制目录 |
@@ -415,8 +417,8 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 
 ```
 /
-├── bin/    cat clear cp echo grep head ls mkdir mv rm sh touch vim wc
-├── test/   test_1 ~ test_8
+├── bin/    cat clear cp df echo free grep head kill ls mkdir mv ps rm sh touch uname uptime vim wc
+├── test/   test_1 ~ test_9
 └── dev/    stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
@@ -627,7 +629,153 @@ while (1) {
 
 ---
 
-## 4 引用说明
+## 4 系统信息与进程管理命令
+
+### 4.1 背景：Linux 怎么提供这些信息
+
+| 命令 | Linux 的做法 | Astra 的做法 |
+| --- | --- | --- |
+| `uname` | 系统调用 `uname(struct utsname *)` | 新增系统调用 `uname`（43） |
+| `free` | 读 `/proc/meminfo`（内核在读时现场生成文本） | 扩展已有的 `memstat`（35），增加总页数 |
+| `df` | 系统调用 `statfs` / `statvfs` | 新增系统调用 `statfs`（45） |
+| `ps` | 遍历 `/proc/[pid]/stat` | 新增系统调用 `procinfo`（44），按进程表槽位读取 |
+| `kill` | 系统调用 `kill(pid, sig)`，发送信号 | 新增系统调用 `kill`（46），只有“终止”这一种效果 |
+| `uptime` | 读 `/proc/uptime`，或系统调用 `sysinfo` | 新增系统调用 `uptime`（47），返回时钟滴答数 |
+
+Astra 没有 `/proc` 文件系统。现有的设备文件机制拿不到读偏移，无法让 `cat` 正确读到文件末尾，所以这里统一用系统调用实现，用户程序只负责格式化输出。以后可以在此基础上实现简易的 procfs。
+
+### 4.2 新增与修改的系统调用
+
+| 编号 | 用户态函数 | 返回的信息 | 内核实现 |
+| --- | --- | --- | --- |
+| 35（扩展） | `sys_memstat(memstat_t *)` | 在原有字段末尾增加 `total_kernel_pages`、`total_user_pages` | `pmem_init` 记录两个区域的初始页数，`pmem_total` 读取 |
+| 43 | `sys_uname(utsname_t *)` | 系统名 `Astra`、主机名 `astra`、版本 `1.0-contest`、构建时间、架构 `riscv64`、CPU 核数 | 内核常量，构建时间来自编译器的 `__DATE__`、`__TIME__` |
+| 44 | `sys_procinfo(slot, procinfo_t *)` | 第 `slot` 个进程表槽位的 pid、父进程 pid、状态、MLFQ 级别、进程名、累计 CPU 滴答、地址空间大小；槽位空闲时 pid 为 0；`slot` 越界返回 -1 | `proc_info`，持有该进程的锁读取 |
+| 45 | `sys_statfs(statfs_t *)` | 块大小、数据区总块数、空闲块数、inode 总数、空闲 inode 数 | 位图空闲计数（见 4.4） |
+| 46 | `sys_kill(pid)` | 成功 0；进程不存在、已经是僵尸、或者是 1 号进程时返回 -1 | `proc_kill`（见 4.3） |
+| 47 | `sys_uptime()` | 开机以来的时钟滴答数（1 滴答约 0.1 秒） | `timer_get_ticks` |
+
+`ps` 的用法是从槽位 0 开始循环调用 `procinfo`，直到返回 -1。这样用户程序不需要知道进程表有多大，也不需要预先知道有哪些 pid。
+
+进程名在 `exec` 时设置（程序路径的最后一级），所以 `ps` 显示的是 `sh`、`test_9` 这样的名字。1 号进程（initcode）没有经过 `exec`，名字为空，显示为 `(init)`。
+
+“地址空间大小”（VSZ）= 代码+数据+堆的页数 + 用户栈页数 + 所有 mmap 区域的页数，和 Linux `ps` 的 VSZ 含义相同。它包括还没有真正分配的懒分配页，所以不是实际占用的物理内存（RSS）。
+这些字段由进程自己修改，读取时没有加它的锁，读到的值可能稍有滞后，但只是显示用途。这里刻意不去遍历其他进程的页表：那个进程可能正在 `exec` 中替换并释放旧页表，遍历它不安全。
+
+### 4.3 kill 的实现
+
+**原来的状况**：进程只能自己 `exit`，或者因为非法访问被内核终止，没有办法终止另一个进程。
+
+**设计**：和 xv6、Linux 的思路一样，`kill` 不直接销毁目标进程。目标进程可能正在另一个核上运行，或者正在内核里持有锁，直接回收它的资源很危险。所以只做标记，让目标进程在安全的地方自己退出。
+
+```
+proc_kill(pid):                                  (持有目标进程的锁)
+    找到进程, 设置 p->killed = 1
+    如果它正在睡眠: 改为 RUNNABLE 并放入就绪队列 (SCHED_WAKEUP)
+
+trap_user_return():                              (每次从内核返回用户态之前)
+    if p->killed:  proc_exit(-1)
+```
+
+目标进程处于不同状态时的效果：
+
+| 目标进程的状态 | 什么时候退出 |
+| --- | --- |
+| 在用户态执行（例如死循环） | 下一次时钟中断（最多 0.1 秒）陷入内核，返回用户态之前发现标记，退出 |
+| 就绪，等待调度 | 被调度后返回用户态之前退出 |
+| 在可中断的等待中睡眠 | 被 `proc_kill` 唤醒；等待循环检查到标记后提前返回，系统调用结束，返回用户态之前退出 |
+| 在磁盘 I/O 或睡眠锁上等待 | 被唤醒后发现条件仍不满足，继续等待；I/O 完成、系统调用结束后才退出（相当于 Linux 的不可中断睡眠 D 状态） |
+
+**可中断的等待**：每一处 `proc_sleep` 都在 `while (条件不满足)` 循环里，所以被 `kill` 唤醒后它们会重新检查条件，如果没有额外处理，会继续睡下去。下面这些等待循环增加了“已被 kill 就提前返回”的检查：
+
+| 等待 | 位置 | 被 kill 时的返回 |
+| --- | --- | --- |
+| 读空管道 | `pipe_read` | 返回 0 |
+| 写满管道 | `pipe_write` | 返回已写入的字节数 |
+| 读控制台 | `cons_read` | 返回已读到的字节数 |
+| 带超时等待控制台 | `cons_wait` | 返回当前可读的字节数 |
+| `sleep` | `timer_wait` | 提前结束 |
+| 等待子进程 | `proc_wait` | 返回 -1 |
+
+磁盘 I/O（`virtio`）和睡眠锁的等待保持不可中断：它们很快就会结束，中途放弃反而可能让缓冲区或磁盘请求处于不一致的状态。
+
+被 kill 的进程退出码为 -1（和因非法访问被终止的进程相同），`wait` 能拿到这个值。1 号进程（initcode，所有孤儿进程的收养者）不能被 kill。
+
+### 4.4 文件系统空闲计数（df）
+
+**原来的状况**：超级块里只有总块数和 inode 总数。要知道还剩多少空间，只能扫描位图：数据区有 1310720 个块，数据位图占 40 个块，每次 `df` 都扫描一遍太慢。
+
+**现在**：`fs/bitmap.c` 维护两个计数 `free_blocks`、`free_inodes`。
+- 挂载时（`fs_init` 的最后一步 `bitmap_count_init`）扫描一遍两个位图，统计其中的 0 位，作为初值。整字节为 0 时一次计 8 个。
+- 之后 `bitmap_alloc_block`、`bitmap_alloc_inode` 成功时计数减 1，`bitmap_free_block`、`bitmap_free_inode` 时加 1，用原子操作修改。
+- `statfs` 直接读计数，O(1)。
+
+lab7/lab8 的测试模式（`TEST=1~7`）不做这次扫描：扫描会把位图块读进缓冲区，改变缓冲区的使用情况，影响 lab7 LRU 测试的输出。这种模式下 `statfs` 返回 -1。
+
+### 4.5 命令一览
+
+| 命令 | 用法 | 说明 |
+| --- | --- | --- |
+| `uname` | `uname [-a \| -s \| -n \| -r \| -v \| -m]` | 默认显示系统名；`-a` 显示全部 |
+| `free` | `free` | 内核区、用户区和合计的总量、已用、空闲（KB），以及累计的 COW、懒分配缺页次数 |
+| `df` | `df` | 磁盘数据区容量（KB）、已用、可用、使用率，以及 inode 总数、已用、空闲 |
+| `ps` | `ps` | 每个进程的 PID、PPID、状态（`R` 运行、`r` 就绪、`S` 睡眠、`Z` 僵尸）、MLFQ 级别、CPU 时间（秒）、VSZ（KB）、名字 |
+| `kill` | `kill pid...` | 终止进程 |
+| `uptime` | `uptime` | 运行时间和当前进程数 |
+
+在 QEMU 中的实际输出：
+
+```
+/ $ uname -a
+Astra astra 1.0-contest built Dec 10 2026 13:44:32 riscv64 (2 CPUs)
+/ $ free
+(KB)         total      used      free
+kernel        4096       836      3260
+user        125216        52    125164
+Mem         129312       888    128424
+page faults: 24 copy-on-write, 0 lazy allocation
+/ $ df
+Filesystem     1K-blocks      Used Available Use%   Inodes  IUsed   IFree Mounted on
+virtio-disk       5242880       400   5242480   0%    65536     39   65497 /
+/ $ ps
+  PID  PPID S PRI   TIME      VSZ NAME
+    1     0 S   0    0.0        8 (init)
+    2     1 S   0    0.0       32 sh
+    9     2 R   0    0.0       12 ps
+/ $ uptime
+up 10.1 s, 3 processes (1 running or runnable)
+```
+
+`kill 1`、`kill 999`、`kill abc` 都输出错误提示；不带参数时输出用法。
+
+为了让表格对齐，用户库 `help.c` 新增了 `put_col`（左对齐输出字符串）和 `put_num`（右对齐输出整数）。`fprintf` 不支持指定宽度。
+
+### 4.6 测试：`test_9`
+
+运行：`make run PROG=test_9`，实际输出 16 项全部 `[ ok ]`：
+
+| 检查项 | 验证的内容 |
+| --- | --- |
+| `uname` 返回 `Astra`、`riscv64`、2 个 CPU | uname |
+| 总页数有效，空闲 ≤ 总量 | memstat 扩展 |
+| 写一个 32KB 的文件，空闲块少 8 个、空闲 inode 少 1 个；删除后恢复 | statfs 计数随分配/释放正确增减 |
+| 在进程表中找到自己，名字 `test_9`、状态 RUNNING；`slot` 越界返回 -1 | procinfo |
+| `sleep(5)` 前后 `uptime` 增加约 5 个滴答 | uptime |
+| kill 不存在的 pid、kill 1 号进程都失败 | kill 的参数检查 |
+| 子进程出现在进程表中，父进程 pid 正确 | procinfo 的 ppid |
+| kill 一个在用户态死循环的子进程，`wait` 得到它、退出码 -1 | 返回用户态前退出 |
+| 长时间 `sleep` 的子进程显示为 SLEEPING，kill 后立即退出 | 唤醒 + `timer_wait` 提前结束 |
+| kill 一个阻塞在管道读上的子进程 | 唤醒 + `pipe_read` 提前返回 |
+| 被 kill 的子进程 wait 之后不再出现在进程表中 | 资源正常回收 |
+
+### 4.7 限制
+
+- 只有“终止”一种效果，没有信号机制：没有 `SIGINT`、`SIGSTOP`，也不能注册信号处理函数，所以 shell 里按 Ctrl-C 还不能中断前台程序。
+- shell 不支持后台运行（`&`），想在 shell 里 kill 另一个程序，需要它是由别的程序 fork 出来的。
+- `ps` 显示的是 VSZ，不是实际占用的物理内存（RSS）。
+- 在磁盘 I/O 中的进程要等 I/O 完成才会退出。
+
+## 5 引用说明
 
 - 管道的环形缓冲区与睡眠/唤醒的整体思路与 MIT xv6 的 pipe 相似；本实现自行编写，在字节计数、与 `file_t` 的集成和关闭语义上有所不同。
 - COW 使用 PTE 保留位做标记是通用做法。

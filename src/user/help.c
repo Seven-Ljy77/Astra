@@ -67,6 +67,38 @@ int atoi(const char *s)
     return neg ? -n : n;
 }
 
+/* 表格输出: 左对齐的字符串 */
+void put_col(uint32 fd, const char *s, int width)
+{
+    char buf[128];
+    int n = 0;
+    for (; s[n] && n < (int)sizeof(buf) - 1; n++)
+        buf[n] = s[n];
+    while (n < width && n < (int)sizeof(buf) - 1)
+        buf[n++] = ' ';
+    sys_write(fd, n, buf);
+}
+
+/* 表格输出: 右对齐的整数 */
+void put_num(uint32 fd, int n, int width)
+{
+    char digits[12], buf[64];
+    int len = 0, neg = n < 0;
+    unsigned int u = neg ? -(unsigned int)n : (unsigned int)n;
+    do {
+        digits[len++] = '0' + u % 10;
+        u /= 10;
+    } while (u > 0);
+    if (neg)
+        digits[len++] = '-';
+    int k = 0;
+    for (int i = len; i < width && k < (int)sizeof(buf) - 12; i++)
+        buf[k++] = ' ';
+    while (len > 0)
+        buf[k++] = digits[--len];
+    sys_write(fd, k, buf);
+}
+
 uint64 rdtime()
 {
     uint64 t;

@@ -30,6 +30,8 @@ uint32 bitmap_alloc_inode();
 void bitmap_free_block(uint32 block_num);
 void bitmap_free_inode(uint32 inode_num);
 void bitmap_print(bool print_data_bitmap);
+void bitmap_count_init();
+bool bitmap_free_count(uint32 *blocks, uint32 *inodes);
 
 /* inode.c: 索引节点的管理 */
 

@@ -267,3 +267,33 @@ uint32 sys_cons_wait(uint32 ticks)
 {
 	return syscall(SYS_cons_wait, ticks);
 }
+
+/* 获取系统信息, 成功返回0 */
+uint32 sys_uname(utsname_t *u)
+{
+	return syscall(SYS_uname, u);
+}
+
+/* 读取进程表第slot个槽位的进程信息 (空闲槽位pid为0), slot越界返回-1 */
+uint32 sys_procinfo(uint32 slot, procinfo_t *info)
+{
+	return syscall(SYS_procinfo, slot, info);
+}
+
+/* 获取文件系统容量信息, 成功返回0 */
+uint32 sys_statfs(statfs_t *st)
+{
+	return syscall(SYS_statfs, st);
+}
+
+/* 终止进程pid, 成功返回0 */
+uint32 sys_kill(uint32 pid)
+{
+	return syscall(SYS_kill, pid);
+}
+
+/* 开机以来的时钟滴答数 (1滴答约0.1秒) */
+uint64 sys_uptime()
+{
+	return syscall(SYS_uptime);
+}

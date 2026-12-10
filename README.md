@@ -13,7 +13,7 @@ Astra 是一个面向 RISC-V（RV64GC，Sv39）的小型教学操作系统内核
 
 ```bash
 make run                  # 默认进入 /bin/sh, 可用 ls cat cp mv vim 等工具 (都在 /bin)
-make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_8)
+make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_9)
 make run SCHED=rr         # 使用基础版本的轮转调度器 (默认是 MLFQ)
 make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
 make clean                # 切换 TEST / PROG 之前必须先 clean

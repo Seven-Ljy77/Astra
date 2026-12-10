@@ -2,6 +2,7 @@
 
 // 内核空间和用户空间的可分配物理页分开描述
 static alloc_region_t kern_region, user_region;
+static uint32 total_kern_pages, total_user_pages; // 初始化时的页数 (free命令显示总量)
 
 /*
     用户物理页的引用计数 (写时复制fork会让多个页表共享同一个物理页)
@@ -41,6 +42,9 @@ void pmem_init(void)
     for (int i = 0; i < MAX_USER_PAGES; i++)
         page_ref[i] = 0;
     user_region.list_head.next = (page_node_t *)(user_region.begin);
+
+    total_kern_pages = kern_region.allocable;
+    total_user_pages = user_region.allocable;
 
     ptr = user_region.list_head.next;
     for (int i=1 ; i<(int)(user_region.allocable) ; i++) {
@@ -179,4 +183,11 @@ uint32 pmem_ref_get(uint64 pa)
     uint32 ref = page_ref[user_page_index(pa)];
     spinlock_release(&user_region.lk);
     return ref;
+}
+
+// 内核空间和用户空间的总页数
+void pmem_total(uint32 *kernel_pages, uint32 *user_pages)
+{
+    *kernel_pages = total_kern_pages;
+    *user_pages = total_user_pages;
 }

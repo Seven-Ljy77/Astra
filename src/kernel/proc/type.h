@@ -107,6 +107,17 @@ typedef struct schedstat {
     uint64 nsched;      // 被调度运行的次数
 } schedstat_t;
 
+// sys_procinfo返回的进程信息 (用户态help.h中有同样的定义)
+typedef struct procinfo {
+    int pid;                    // 0表示这个槽位空闲
+    int ppid;                   // 父进程pid
+    int state;                  // enum proc_state
+    int prio;                   // 当前调度级别
+    char name[16];              // 进程名 (exec的程序名)
+    uint64 cpu_ticks;           // 累计占用CPU的滴答数
+    uint64 vsz_pages;           // 用户地址空间大小 (页数, 包括还没有分配的懒分配页)
+} procinfo_t;
+
 // 单个进程最多打开N_OPEN_FILE_PER_PROC个文件
 #define N_OPEN_FILE_PER_PROC 10
 
@@ -123,6 +134,7 @@ typedef struct proc
     struct proc *parent;   // 父进程
     int exit_code;         // 进程退出状态(父进程关心)
     void *sleep_space;     // 进程睡眠位置(等待的资源)
+    int killed;            // 被kill了: 在返回用户态之前退出 (睡眠中的等待循环也会检查它)
 
     pgtbl_t pgtbl;       // 用户态页表
     uint64 heap_top;     // 用户堆顶(以字节为单位)

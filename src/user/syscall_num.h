@@ -40,3 +40,8 @@
 #define SYS_schedstat 40        // 读取进程的调度统计信息
 #define SYS_nice 41             // 设置基础优先级
 #define SYS_cons_wait 42        // 带超时地等待控制台输入
+#define SYS_uname 43            // 系统信息
+#define SYS_procinfo 44         // 按进程表槽位读取进程信息
+#define SYS_statfs 45           // 文件系统容量信息
+#define SYS_kill 46             // 终止进程
+#define SYS_uptime 47           // 开机以来的时钟滴答数

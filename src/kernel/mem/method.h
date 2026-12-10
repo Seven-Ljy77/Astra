@@ -10,6 +10,7 @@ void *pmem_alloc_reserve(bool in_kernel, uint32 reserve);
 void pmem_free(uint64 page, bool in_kernel);
 void pmem_ref_inc(uint64 pa);
 uint32 pmem_ref_get(uint64 pa);
+void pmem_total(uint32 *kernel_pages, uint32 *user_pages);
 void pmem_stat(uint32 *free_pages_in_kernel, uint32 *free_pages_in_user);
 
 /* kvm.c: 内核态虚拟内存管理 + 页表通用函数 */

@@ -53,7 +53,13 @@
 
 #define SYS_cons_wait 42        // 带超时地等待控制台输入
 
-#define SYS_MAX_NUM 42
+#define SYS_uname 43            // 系统信息
+#define SYS_procinfo 44         // 按进程表槽位读取进程信息
+#define SYS_statfs 45           // 文件系统容量信息
+#define SYS_kill 46             // 终止进程
+#define SYS_uptime 47           // 开机以来的时钟滴答数
+
+#define SYS_MAX_NUM 47
 
 /* sys_memstat返回的信息 (用户态help.h中有同样的定义) */
 typedef struct memstat {
@@ -61,7 +67,28 @@ typedef struct memstat {
     uint32 free_user_pages;     // 用户空间空闲页数
     uint64 cow_faults;          // 累计的写时复制缺页次数
     uint64 lazy_faults;         // 累计的懒分配缺页次数
+    uint32 total_kernel_pages;  // 内核空间总页数
+    uint32 total_user_pages;    // 用户空间总页数
 } memstat_t;
+
+/* sys_statfs返回的文件系统容量信息 (用户态help.h中有同样的定义) */
+typedef struct statfs {
+    uint32 block_size;          // 块大小 (字节)
+    uint32 total_blocks;        // 数据区总块数
+    uint32 free_blocks;         // 空闲数据块数
+    uint32 total_inodes;        // inode总数
+    uint32 free_inodes;         // 空闲inode数
+} statfs_t;
+
+/* sys_uname返回的系统信息 (用户态help.h中有同样的定义) */
+typedef struct utsname {
+    char sysname[16];           // 系统名称
+    char nodename[16];          // 主机名
+    char release[16];           // 版本号
+    char version[32];           // 构建信息
+    char machine[16];           // 硬件架构
+    uint32 ncpu;                // CPU核数
+} utsname_t;
 
 /* 可以传入的最大字符串长度 */
 #define STR_MAXLEN 127

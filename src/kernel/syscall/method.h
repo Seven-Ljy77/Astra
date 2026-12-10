@@ -55,3 +55,8 @@ uint64 sys_consmode();
 uint64 sys_schedstat();
 uint64 sys_nice();
 uint64 sys_cons_wait();
+uint64 sys_uname();
+uint64 sys_procinfo();
+uint64 sys_statfs();
+uint64 sys_kill();
+uint64 sys_uptime();

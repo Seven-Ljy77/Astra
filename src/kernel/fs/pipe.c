@@ -76,8 +76,13 @@ uint32 pipe_read(pipe_t *pp, uint32 len, uint64 dst, bool is_user_dst)
 	uint32 total = 0;
 
 	spinlock_acquire(&pp->lk);
-	while (pp->nread == pp->nwrite && pp->write_open)
+	while (pp->nread == pp->nwrite && pp->write_open) {
+		if (proc_killed(myproc())) { /* 被kill了: 不再等待 */
+			spinlock_release(&pp->lk);
+			return 0;
+		}
 		proc_sleep(&pp->nread, &pp->lk);
+	}
 
 	while (total < len && pp->nread != pp->nwrite) {
 		/* 先从环形缓冲区取一小段到tmp, 再拷贝给读者 */
@@ -107,7 +112,7 @@ uint32 pipe_write(pipe_t *pp, uint32 len, uint64 src, bool is_user_src)
 
 	spinlock_acquire(&pp->lk);
 	while (total < len) {
-		if (!pp->read_open)
+		if (!pp->read_open || proc_killed(myproc()))
 			break;
 		if (pp->nwrite - pp->nread == PIPE_SIZE) { /* 满了: 叫醒读者, 自己睡眠 */
 			proc_wakeup(&pp->nread);

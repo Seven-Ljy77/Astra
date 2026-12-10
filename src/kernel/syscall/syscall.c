@@ -46,6 +46,11 @@ static uint64 (*syscalls[])(void) = {
     [SYS_schedstat] sys_schedstat,
     [SYS_nice] sys_nice,
     [SYS_cons_wait] sys_cons_wait,
+    [SYS_uname] sys_uname,
+    [SYS_procinfo] sys_procinfo,
+    [SYS_statfs] sys_statfs,
+    [SYS_kill] sys_kill,
+    [SYS_uptime] sys_uptime,
 };
 
 // 基于系统调用表的请求跳转

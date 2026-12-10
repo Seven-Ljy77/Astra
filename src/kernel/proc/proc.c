@@ -160,6 +160,7 @@ proc_t *proc_alloc()
         p->parent = NULL;
         p->exit_code = 0;
         p->sleep_space = NULL;
+        p->killed = 0;
         p->qnext = NULL;
         p->prio = p->base_prio = 0;
         p->slice_left = 0;
@@ -420,7 +421,7 @@ int proc_wait(uint64 user_addr)
             }
             spinlock_release(&child->lk);
         }
-        if (!have_child) {
+        if (!have_child || parent->killed) { // 被kill了也不再等待
             spinlock_release(&parent->lk);
             return -1;
         }
@@ -586,4 +587,77 @@ int proc_schedstat(int pid, uint64 user_addr)
     if (target == NULL)
         return -1;
     return uvm_copyout(me->pgtbl, user_addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
+}
+
+/*
+    读取进程表第slot个槽位的进程信息, 写到用户地址user_addr (procinfo_t)
+    槽位空闲时pid为0; slot越界或者用户地址非法返回-1
+    ps命令从0开始逐个槽位读取, 直到返回-1
+*/
+int proc_info(int slot, uint64 user_addr)
+{
+    if (slot < 0 || slot >= N_PROC)
+        return -1;
+
+    procinfo_t info;
+    memset(&info, 0, sizeof(info));
+    proc_t *p = &proc_list[slot];
+
+    spinlock_acquire(&p->lk);
+    if (p->state != UNUSED) {
+        info.pid = p->pid;
+        info.ppid = p->parent != NULL ? p->parent->pid : 0;
+        info.state = p->state;
+        for (int i = 0; i < PROC_NAME_LEN - 1 && p->name[i]; i++)
+            info.name[i] = p->name[i];
+        int base_prio;
+        uint64 nsched;
+        sched_get_stat(p, &info.prio, &base_prio, &info.cpu_ticks, &nsched);
+
+        // 地址空间大小: 代码+数据+堆, 用户栈, mmap区域 (这些字段由进程自己修改, 这里只读取, 数值可能稍有滞后)
+        if (p->state != ZOMBIE) {
+            uint64 pages = (p->heap_top + PGSIZE - 1) / PGSIZE - USER_BASE / PGSIZE + p->ustack_npage;
+            int guard = 0;
+            for (mmap_region_t *r = p->mmap; r != NULL && guard < 256; r = r->next, guard++)
+                pages += r->npages;
+            info.vsz_pages = pages;
+        }
+    }
+    spinlock_release(&p->lk);
+
+    return uvm_copyout(myproc()->pgtbl, user_addr, (uint64)&info, sizeof(info)) < 0 ? -1 : 0;
+}
+
+/*
+    终止进程pid: 只设置killed标志, 真正的退出由进程自己在返回用户态之前完成 (trap_user_return)
+    如果它正在睡眠, 把它唤醒, 各个等待循环发现killed后会提前返回
+    不能kill第一个进程(proczero); 找不到或者已经是ZOMBIE返回-1
+*/
+int proc_kill(int pid)
+{
+    if (pid == proczero->pid)
+        return -1;
+    for (int i = 0; i < N_PROC; i++) {
+        proc_t *p = &proc_list[i];
+        spinlock_acquire(&p->lk);
+        if (p->pid == pid && p->state != UNUSED && p->state != ZOMBIE) {
+            p->killed = 1;
+            if (p->state == SLEEPING) {
+                p->state = RUNNABLE;
+                sched_make_runnable(p, SCHED_WAKEUP);
+            }
+            spinlock_release(&p->lk);
+            return 0;
+        }
+        spinlock_release(&p->lk);
+    }
+    return -1;
+}
+
+bool proc_killed(proc_t *p)
+{
+    spinlock_acquire(&p->lk);
+    bool k = p->killed;
+    spinlock_release(&p->lk);
+    return k;
 }

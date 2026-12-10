@@ -106,6 +106,10 @@ void trap_user_return()
     intr_off();
     proc_t *proc = myproc();
 
+    // 被kill的进程在回到用户态之前退出 (kill只设置标志, 见proc_kill)
+    if (proc_killed(proc))
+        proc_exit(-1);
+
     proc->tf->user_to_kern_satp = r_satp();
     proc->tf->user_to_kern_sp = proc->kstack + PGSIZE;
     proc->tf->user_to_kern_trapvector = (uint64)trap_user_handler;

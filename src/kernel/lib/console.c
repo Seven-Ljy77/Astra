@@ -74,8 +74,13 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst)
 		// 原始模式: 已经读到数据, 缓冲区暂时空了就直接返回, 不等待更多输入
 		if (cons.raw && read_len > 0 && cons.read_idx == cons.writ_idx)
 			break;
-		while (cons.read_idx == cons.writ_idx)
+		while (cons.read_idx == cons.writ_idx) {
+			if (p != NULL && proc_killed(p)) { // 被kill了: 返回已经读到的部分
+				spinlock_release(&cons.lk);
+				return read_len;
+			}
 			proc_sleep(&cons.read_idx, &cons.lk);
+		}
 		
 		c = cons.buf[cons.read_idx++ % CONSOLE_INPUT_BUF];
 
@@ -194,7 +199,7 @@ uint32 cons_wait(uint32 ticks)
 {
 	spinlock_acquire(&cons.lk);
 	uint64 deadline = timer_get_ticks() + ticks;
-	while (cons.read_idx == cons.writ_idx && timer_get_ticks() < deadline) {
+	while (cons.read_idx == cons.writ_idx && timer_get_ticks() < deadline && !proc_killed(myproc())) {
 		cons.timed_waiters++;
 		proc_sleep(&cons.read_idx, &cons.lk); // 输入到来(cons_edit)或时钟滴答(cons_timer_tick)都会唤醒
 		cons.timed_waiters--;

@@ -66,7 +66,36 @@ typedef struct memstat {
     uint32 free_user_pages;     // 用户空间空闲页数
     uint64 cow_faults;          // 累计的写时复制缺页次数
     uint64 lazy_faults;         // 累计的懒分配缺页次数
+    uint32 total_kernel_pages;  // 内核空间总页数
+    uint32 total_user_pages;    // 用户空间总页数
 } memstat_t;
+
+typedef struct utsname {
+    char sysname[16];           // 系统名称
+    char nodename[16];          // 主机名
+    char release[16];           // 版本号
+    char version[32];           // 构建信息
+    char machine[16];           // 硬件架构
+    uint32 ncpu;                // CPU核数
+} utsname_t;
+
+typedef struct procinfo {
+    int pid;                    // 0表示这个槽位空闲
+    int ppid;                   // 父进程pid
+    int state;                  // 1 RUNNABLE, 2 RUNNING, 3 SLEEPING, 4 ZOMBIE
+    int prio;                   // 当前调度级别
+    char name[16];              // 进程名
+    uint64 cpu_ticks;           // 累计占用CPU的滴答数
+    uint64 vsz_pages;           // 用户地址空间大小 (页数)
+} procinfo_t;
+
+typedef struct statfs {
+    uint32 block_size;          // 块大小 (字节)
+    uint32 total_blocks;        // 数据区总块数
+    uint32 free_blocks;         // 空闲数据块数
+    uint32 total_inodes;        // inode总数
+    uint32 free_inodes;         // 空闲inode数
+} statfs_t;
 
 typedef struct schedstat {
     int pid;
@@ -109,6 +138,11 @@ uint32 sys_consmode(uint32 raw);
 uint32 sys_schedstat(uint32 pid, schedstat_t *st);
 uint32 sys_nice(uint32 level);
 uint32 sys_cons_wait(uint32 ticks);
+uint32 sys_uname(utsname_t *u);
+uint32 sys_procinfo(uint32 slot, procinfo_t *info);
+uint32 sys_statfs(statfs_t *st);
+uint32 sys_kill(uint32 pid);
+uint64 sys_uptime();
 
 /* 第二类: 其他辅助函数 */
 
@@ -117,7 +151,9 @@ int strcmp(const char *p, const char *q);
 char *strcpy(char *dst, const char *src);
 char *strchr(const char *s, char c);
 int atoi(const char *s);
-uint64 rdtime();                 // 读取时钟计数器 (QEMU virt上频率是10MHz)
+uint64 rdtime();
+void put_col(uint32 fd, const char *s, int width);   // 输出字符串, 右侧补空格到width列 (左对齐)
+void put_num(uint32 fd, int n, int width);           // 输出整数, 左侧补空格到width列 (右对齐)                 // 读取时钟计数器 (QEMU virt上频率是10MHz)
 void memmove(void *dst, const void *src, uint32 n);
 int strncmp(const char *p, const char *q, uint32 n);
 int strlen(const char *str);

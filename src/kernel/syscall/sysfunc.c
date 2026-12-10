@@ -666,6 +666,7 @@ uint64 sys_memstat()
     arg_uint64(0, &addr);
 
     pmem_stat(&st.free_kernel_pages, &st.free_user_pages);
+    pmem_total(&st.total_kernel_pages, &st.total_user_pages);
     uvm_fault_stat(&st.cow_faults, &st.lazy_faults);
     return uvm_copyout(myproc()->pgtbl, addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
 }
@@ -805,4 +806,87 @@ uint64 sys_cons_wait()
     uint32 ticks;
     arg_uint32(0, &ticks);
     return cons_wait(ticks);
+}
+
+/* 把字符串复制到定长数组 (保证以'\0'结尾) */
+static void copy_name(char *dst, const char *src, int size)
+{
+    int i = 0;
+    for (; i < size - 1 && src[i]; i++)
+        dst[i] = src[i];
+    dst[i] = '\0';
+}
+
+/*
+    获取系统信息
+    utsname_t *addr
+    成功返回0, 地址非法返回-1
+*/
+uint64 sys_uname()
+{
+    uint64 addr;
+    utsname_t u;
+    arg_uint64(0, &addr);
+
+    memset(&u, 0, sizeof(u));
+    copy_name(u.sysname, "Astra", sizeof(u.sysname));
+    copy_name(u.nodename, "astra", sizeof(u.nodename));
+    copy_name(u.release, "1.0-contest", sizeof(u.release));
+    copy_name(u.version, "built " __DATE__ " " __TIME__, sizeof(u.version));
+    copy_name(u.machine, "riscv64", sizeof(u.machine));
+    u.ncpu = NCPU;
+    return uvm_copyout(myproc()->pgtbl, addr, (uint64)&u, sizeof(u)) < 0 ? -1 : 0;
+}
+
+/*
+    读取进程表中一个槽位的进程信息
+    uint32 slot (0 ~ N_PROC-1)
+    procinfo_t *addr (槽位空闲时pid为0)
+    成功返回0, slot越界或地址非法返回-1
+*/
+uint64 sys_procinfo()
+{
+    uint32 slot;
+    uint64 addr;
+    arg_uint32(0, &slot);
+    arg_uint64(1, &addr);
+    return proc_info((int)slot, addr);
+}
+
+/*
+    获取文件系统容量信息
+    statfs_t *addr
+    成功返回0, 地址非法或没有统计信息返回-1
+*/
+uint64 sys_statfs()
+{
+    extern super_block_t sb;
+    uint64 addr;
+    statfs_t st;
+    arg_uint64(0, &addr);
+
+    st.block_size = sb.block_size;
+    st.total_blocks = sb.data_blocks;
+    st.total_inodes = sb.total_inodes;
+    if (!bitmap_free_count(&st.free_blocks, &st.free_inodes))
+        return -1;
+    return uvm_copyout(myproc()->pgtbl, addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
+}
+
+/*
+    终止进程
+    uint32 pid
+    成功返回0, 进程不存在/已退出/是第一个进程返回-1
+*/
+uint64 sys_kill()
+{
+    uint32 pid;
+    arg_uint32(0, &pid);
+    return proc_kill((int)pid) < 0 ? -1 : 0;
+}
+
+/* 开机以来的时钟滴答数 (1滴答约0.1秒) */
+uint64 sys_uptime()
+{
+    return timer_get_ticks();
 }
