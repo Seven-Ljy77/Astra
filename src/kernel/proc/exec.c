@@ -3,6 +3,7 @@
  * 来源: ECNU-OSLAB-2026 lab9框架 (load_segment/prepare_heap/prepare_stack由教师给出, 本项目做了权限和合法性检查的补充, proc_exec由本项目实现)
  */
 #include "mod.h"
+#include "../rust/mod.h"
 
 /*
 	将ELF文件中的segment放入内存中制定位置
@@ -32,6 +33,67 @@ static void load_segment(inode_t *ip, pgtbl_t pgtbl,
 	}
 }
 
+/* 按照segment自己声明的权限映射页面 (可写的一定可读) */
+static int seg_perm(uint32 flags)
+{
+	int perm = 0;
+	if (flags & ELF_PROG_FLAG_READ)  perm |= PTE_R;
+	if (flags & ELF_PROG_FLAG_WRITE) perm |= PTE_R | PTE_W;
+	if (flags & ELF_PROG_FLAG_EXEC)  perm |= PTE_R | PTE_X;
+	if (perm == 0)
+		perm = PTE_R;
+	return perm;
+}
+
+#ifdef ASTRA_RUST
+
+/*
+	ELF的解析与校验交给Rust (src/kernel/rust/src/elf.rs), C只做文件读取和页表操作 (Astra拓展)
+	段允许占据的地址范围: 不低于USER_BASE, 不进入mmap区域;
+	另外uvm_heap_grow的长度参数是uint32, 所以段的末尾离USER_BASE不能超过4GB
+*/
+#define ELF_VA_MIN ((uint64)USER_BASE)
+#define ELF_VA_MAX MIN((uint64)MMAP_BEGIN, (uint64)USER_BASE + 0xFFFFF000ul)
+
+/* 读入文件开头(至多一页)交给Rust校验, 成功返回0并填写img, 失败打印原因并返回-1 */
+static int parse_elf(inode_t *ip, char *path, elf_image_t *img)
+{
+	uint8 *page = pmem_alloc_reserve(true, 0); /* 4KB的缓冲区放不进内核栈 */
+	if (page == NULL)
+		return -1;
+	uint32 file_size = ip->disk_info.size;
+	uint32 n = inode_read_data(ip, 0, MIN(file_size, (uint32)PGSIZE), page, false);
+	int ret = rs_elf_parse(page, n, file_size, ELF_VA_MIN, ELF_VA_MAX, img);
+	pmem_free((uint64)page, true);
+	if (ret < 0) {
+		printf("exec %s: rejected: %s\n", path, rs_elf_strerror(ret));
+		return -1;
+	}
+	return 0;
+}
+
+/*
+	按Rust给出的段表载入程序, 返回new_heap_top
+	段表已经过校验: 地址页对齐、递增且不重叠, 段内容完整地位于文件内, 所以load_segment不会读不够
+*/
+static uint64 prepare_heap_rs(pgtbl_t new_pgtbl, inode_t *ip, elf_image_t *img)
+{
+	uint64 heap_top = USER_BASE;
+	for (uint32 i = 0; i < img->nseg; i++) {
+		elf_seg_t *seg = &img->seg[i];
+		uint64 seg_end = seg->va + seg->mem_size;
+		/* seg_end - heap_top < 4GB由ELF_VA_MAX保证, 转换成uint32不会截断 */
+		uint64 top = uvm_heap_grow(new_pgtbl, heap_top, (uint32)(seg_end - heap_top), seg_perm(seg->flags));
+		if (top != seg_end)
+			return -1;
+		heap_top = top;
+		load_segment(ip, new_pgtbl, seg->off, seg->va, seg->file_size);
+	}
+	return heap_top;
+}
+
+#else /* !ASTRA_RUST: 原来的C实现, RUST=0时使用, 也作为对照 */
+
 /* 将程序的代码区和数据区读入用户堆中, 返回new_heap_top */
 static uint64 prepare_heap(pgtbl_t new_pgtbl, inode_t *ip, elf_header_t *eh)
 {
@@ -60,13 +122,7 @@ static uint64 prepare_heap(pgtbl_t new_pgtbl, inode_t *ip, elf_header_t *eh)
 		if (ph.mem_size == 0)
 			continue;
 
-		// 按照segment自己声明的权限映射页面 (可写的一定可读)
-		int perm = 0;
-		if (ph.flags & ELF_PROG_FLAG_READ)  perm |= PTE_R;
-		if (ph.flags & ELF_PROG_FLAG_WRITE) perm |= PTE_R | PTE_W;
-		if (ph.flags & ELF_PROG_FLAG_EXEC)  perm |= PTE_R | PTE_X;
-		if (perm == 0)
-			perm = PTE_R;
+		int perm = seg_perm(ph.flags);
 
 		// 用户堆生长
 		new_heap_top = uvm_heap_grow(new_pgtbl, old_heap_top,
@@ -81,6 +137,8 @@ static uint64 prepare_heap(pgtbl_t new_pgtbl, inode_t *ip, elf_header_t *eh)
 
 	return new_heap_top;
 }
+
+#endif /* ASTRA_RUST */
 
 /* 准备栈空间用于存储输入参数(4KB), 设置arg_count, 返回sp */
 static uint64 prepare_stack(pgtbl_t new_pgtbl, char **argv, int *arg_count)
@@ -134,9 +192,13 @@ static uint64 prepare_stack(pgtbl_t new_pgtbl, char **argv, int *arg_count)
 int proc_exec(char *path, char **argv)
 {
 	proc_t *p = myproc();
+#ifdef ASTRA_RUST
+	elf_image_t img;
+#else
 	elf_header_t eh;
+#endif
 	int argc = 0;
-	uint64 new_heap_top, sp;
+	uint64 new_heap_top, sp, entry;
 
 	/* step-1: 解析路径, 获取ELF文件的inode */
 	inode_t *ip = path_to_inode(path);
@@ -145,6 +207,14 @@ int proc_exec(char *path, char **argv)
 	inode_lock(ip);
 
 	/* step-2: 读取并检查ELF header */
+#ifdef ASTRA_RUST
+	if (ip->disk_info.type != INODE_TYPE_DATA || parse_elf(ip, path, &img) < 0) {
+		inode_unlock(ip);
+		inode_put(ip);
+		return -1;
+	}
+	entry = img.entry;
+#else
 	if (ip->disk_info.type != INODE_TYPE_DATA ||
 		inode_read_data(ip, 0, sizeof(eh), &eh, false) != sizeof(eh) ||
 		eh.magic != ELF_MAGIC || eh.ph_ent_size != sizeof(program_header_t)) {
@@ -152,12 +222,18 @@ int proc_exec(char *path, char **argv)
 		inode_put(ip);
 		return -1;
 	}
+	entry = eh.entry;
+#endif
 
 	/* step-0: 全新的页表; trapframe这一页仍然使用进程现有的 (用户程序之间不需要区分它) */
 	pgtbl_t new_pgtbl = proc_pgtbl_init((uint64)p->tf);
 
 	/* step-3: 将各个segment载入用户堆区域, step-4: 随后释放ELF的inode */
+#ifdef ASTRA_RUST
+	new_heap_top = prepare_heap_rs(new_pgtbl, ip, &img);
+#else
 	new_heap_top = prepare_heap(new_pgtbl, ip, &eh);
+#endif
 	inode_unlock(ip);
 	inode_put(ip);
 	if (new_heap_top == (uint64)-1) {
@@ -184,7 +260,7 @@ int proc_exec(char *path, char **argv)
 
 	/* step-7: 设置返回用户态的环境: 入口地址 / 栈指针 / main(argc, argv)的第二个参数 */
 	/* (第一个参数argc由系统调用的返回值放入a0) */
-	p->tf->user_to_kern_epc = eh.entry;
+	p->tf->user_to_kern_epc = entry;
 	p->tf->sp = sp;
 	p->tf->a1 = sp;
 

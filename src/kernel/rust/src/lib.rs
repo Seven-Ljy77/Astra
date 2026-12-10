@@ -7,14 +7,23 @@
 //!   - Rust 调用 C: 在 ffi.rs 里用 extern "C" 声明
 //!
 //! 约定: 只使用 core (没有堆, 不使用 alloc), panic 时交给 C 的 panic() 停机。
+//!
+//! 单元测试: 纯逻辑的模块 (如 elf) 可以在宿主机上测试, 此时启用 std, 不编译依赖 C 的部分:
+//!   cargo test --target x86_64-unknown-linux-gnu
 
-#![no_std]
+#![cfg_attr(not(test), no_std)]
 
+#[cfg(not(test))]
 #[macro_use]
 pub mod console;
+#[cfg(not(test))]
 mod ffi;
+#[cfg(not(test))]
 mod panic;
 
+pub mod elf;
+
+#[cfg(not(test))]
 /// 启动时由 C 的 main() 调用 (仅 boot hart, 早于其他 hart 启动)
 /// 打印一行信息, 证明 C -> Rust -> C 的调用链路是通的
 #[no_mangle]
