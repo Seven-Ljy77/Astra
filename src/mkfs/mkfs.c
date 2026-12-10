@@ -127,6 +127,37 @@ void inode_init(inode_disk_t *ip, short type, short major, short minor)
         ip->index[i] = 0;
 }
 
+/*
+    文件的第i个block存放在哪里: 前10个是直接映射, 之后用一级间接映射 (与内核inode.c的布局一致)
+    alloc为真时顺带申请 (索引块申请后清零); 二级间接映射对磁盘映像里的文件用不到, 不支持
+*/
+static unsigned int file_block(inode_disk_t *ip, unsigned int i, bool alloc)
+{
+    if (i < INODE_BLOCK_INDEX_1) {
+        if (alloc)
+            ip->index[i] = block_alloc();
+        return ip->index[i];
+    }
+    if (i >= INODE_BLOCK_INDEX_2) {
+        fprintf(stderr, "mkfs: file too large (at most %d blocks)\n", INODE_BLOCK_INDEX_2);
+        exit(1);
+    }
+    unsigned int off = i - INODE_BLOCK_INDEX_1;
+    unsigned int *slot = &ip->index[INODE_INDEX_1 + off / (BLOCK_SIZE / 4)];
+    unsigned int entries[BLOCK_SIZE / 4];
+    if (*slot == 0) {
+        *slot = block_alloc();
+        memset(entries, 0, sizeof(entries));
+        block_rw(*slot, entries, true);
+    }
+    block_rw(*slot, entries, false);
+    if (alloc) {
+        entries[off % (BLOCK_SIZE / 4)] = block_alloc();
+        block_rw(*slot, entries, true);
+    }
+    return entries[off % (BLOCK_SIZE / 4)];
+}
+
 /* 对inode管理的数据做追加写 */
 void inode_append(inode_disk_t *ip, void *data, unsigned int len)
 {
@@ -142,12 +173,8 @@ void inode_append(inode_disk_t *ip, void *data, unsigned int len)
 
     /* 如果有必要, 扩充block空间 */
     if (new_blocks > old_blocks) {
-        if (new_blocks > INODE_BLOCK_INDEX_1) { // 出于简化考虑, 暂不启用间接映射
-            printf("inode_append: data len out of space!\n");
-            return;
-        }
-        for(int i = old_blocks; i < new_blocks; i++)
-            ip->index[i] = block_alloc();
+        for(unsigned int i = old_blocks; i < new_blocks; i++)
+            file_block(ip, i, true);
     }
 
     /* 分段写入各个block */
@@ -156,13 +183,13 @@ void inode_append(inode_disk_t *ip, void *data, unsigned int len)
         if (tmp == ip->size / BLOCK_SIZE) { /* last old block */
             cut_len = MIN(BLOCK_SIZE - (ip->size % BLOCK_SIZE), len);
             offset = ip->size % BLOCK_SIZE;
-            block_rw(ip->index[tmp], data_buf, false);
+            block_rw(file_block(ip, tmp, false), data_buf, false);
             memcpy(data_buf + offset, data_new, cut_len);
         } else { /* new block */
             cut_len = MIN(BLOCK_SIZE, len);
             memcpy(data_buf, data_new, cut_len);
         }
-        block_rw(ip->index[tmp], data_buf, true);
+        block_rw(file_block(ip, tmp, false), data_buf, true);
 
         len -= cut_len;
         data_new += cut_len;
