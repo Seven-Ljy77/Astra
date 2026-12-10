@@ -317,7 +317,7 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 
 | 命令 | 用法 | 说明 |
 | --- | --- | --- |
-| `ls` | `ls [目录或文件]` | 列出名字、类型（file/dir/dev）、大小、inode 号；只写设备（如 `/dev/stdout`）以写方式打开取信息 |
+| `ls` | `ls [目录或文件]` | 列出名字、类型（file/dir/dev）、大小、inode 号，按最长的名字对齐各列、大小右对齐；只写设备（如 `/dev/stdout`）以写方式打开取信息 |
 | `cat` | `cat [文件...]` | 输出文件内容；无参数时读标准输入 |
 | `echo` | `echo 参数...` | 输出参数 |
 | `grep` | `grep 子串 [文件...]` | 输出包含子串的行；无文件时读标准输入 |
@@ -418,7 +418,7 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 ```
 
 实现：先解析参数，得到要创建的节点表（根目录、子目录、文件，记录父目录和来源文件）；依次分配 inode（根目录一定是第一个，编号 0）；为每个目录写 `.`、`..` 和孩子的目录项（子目录的 `..` 指向根目录，每个目录不超过一个块即 64 项，与内核的假设一致）；再写入文件内容。
-目录的链接数沿用内核 `mkdir` 的约定（父目录中的目录项 + 自己的 `.` = 2）。同一目录下重名会报错；文件总数上限提高到 127。
+目录的链接数沿用内核 `mkdir` 的约定（父目录中的目录项 + 自己的 `.` = 2）。同一目录下重名会报错；文件总数上限提高到 127（第 8 章为放入头文件、C 库与示例，进一步提高到 255）。
 不带参数时仍生成 lab7/lab8 测试用的布局（根目录下的 `ABCD.txt`、`abcd.txt`），`make run TEST=4` 的输出与修改前逐行相同。
 
 `Makefile` 中 `make run` 生成的布局：
@@ -430,6 +430,8 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 └── dev/    stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
+（这是本章完成时的布局；之后各章加入了新的工具和测试，第 8 章又加入 `/include` `/lib` `/demo` `/cctest`，最终的布局见 8.8。）
+
 `initcode` 启动的程序也随之改变：`PROG` 以 `test_` 开头时启动 `/test/$(PROG)`，否则启动 `/bin/$(PROG)`（`Makefile` 计算出 `INIT_DIR` 传给 `initcode.c`）。默认 `make run` 启动 `/bin/sh`。
 验证：`ls /` 只显示 `bin`、`test`、`dev`；`ls /bin` 列出当时的 12 个工具（之后又加入 `head`、`touch`）；`ls /test | wc` 输出 8 行；shell 中直接输入 `test_7 | grep passed` 输出 `all checks passed`；`/bin/echo full path` 正常执行；`vi`+Tab 补全为 `vim `；`make run PROG=test_1` ~ `test_8` 启动 `/test/test_N` 并全部通过。
 
@@ -437,7 +439,7 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 
 - 没有信号机制：Ctrl-C 只在 shell 编辑命令行时有效，不能中断正在运行的程序。（已在第 7 章实现：Ctrl-C 中断前台任务）
 - 命令历史只保存在内存里，shell 退出后丢失。
-- 不支持引号、变量、通配符、后台运行（`&`）、`;` 和 `&&`。
+- 不支持引号、变量、通配符、后台运行（`&`）、`;` 和 `&&`。（后台运行 `&` 已在第 4 章实现）
 
 ---
 
@@ -1491,12 +1493,13 @@ asmcheck: identical (1908 bytes of .text, 477 source lines)
 ├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
 ├── lib/     crt0.s libc.c
 ├── demo/    hello.c sort.c files.c pipe.c signal.c calc.c life.c wordfreq.c bench.c  以及它们的参照版本 *.ref
-└── cctest/  编译器测试用例 (c_*.c、err_*.c、multi_*.c、asm_*.s、check.h)
+├── cctest/  编译器测试用例 (c_*.c、err_*.c、multi_*.c、asm_*.s、check.h)
+└── dev/     stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
 - `mkfs` 原来只使用 10 个直接映射块，单个文件不能超过 40KB；而 `gcc` 本身（约 100KB）和 `libc.c` 都超过这个限制。在 Astra 上第一次运行 gcc 时，内核拒绝执行它：`exec /bin/gcc: rejected: segment data outside the file`（文件被截断了，拓展六的 ELF 校验拦下了它）。
   现在 `mkfs` 按照与内核 `inode.c` 相同的布局支持一级间接映射，单个文件最大 8MB。
-- `mkfs` 原来会去掉文件的扩展名，现在只去掉 `.elf`，所以 `.c`、`.h`、`.s` 文件保留原名。
+- `mkfs` 原来会去掉文件的扩展名，现在只去掉 `.elf`，所以 `.c`、`.h`、`.s` 文件保留原名；节点数上限从 128 提高到 256。
 
 ### 8.9 测试
 
