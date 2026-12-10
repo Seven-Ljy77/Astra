@@ -87,6 +87,15 @@ DISK_DEMO    = $(wildcard $(SYSROOT)/demo/*)
 DISK_CCTEST  = $(wildcard $(SYSROOT)/cctest/*)
 # 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
 HOST_GCC = $(TARGET)/host/gcc
+# 对比测试 (test_14): /demo下的每个程序再用宿主机上真正的riscv64 gcc编译一份 (同样的libc.c、crt0.s和头文件),
+# 放在磁盘的/demo/<名字>.ref; test_14在Astra里用/bin/gcc编译同一份源码, 比较两者的运行结果
+DEMO_C   = $(wildcard $(SYSROOT)/demo/*.c)
+DEMO_REF = $(patsubst $(SYSROOT)/demo/%.c, $(TARGET)/ref/%.ref, $(DEMO_C))
+DISK_DEMO += $(DEMO_REF)
+REF_INC  = $(TARGET)/ref/include
+REF_CFLAGS = -O1 -std=gnu11 -w -mcmodel=medany -march=rv64gc -mabi=lp64d -mno-relax
+REF_CFLAGS += -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-stack-protector
+REF_CFLAGS += -fno-pie -no-pie -nostdlib -nostdinc -I$(REF_INC) -I$(SYSROOT)/include
 
 # QEMU模拟器配置
 QEMU     = qemu-system-riscv64  # 指定QEMU程序
@@ -175,7 +184,7 @@ run: build $(MKFS)
 	$(QEMU) $(QEMUOPTS)
 
 # 调试目标：启动带GDB调试的QEMU
-debug: $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF) .gdbinit
+debug: $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF) $(DEMO_REF) .gdbinit
 	$(MKFS) $(DISKIMG) $(MKFS_FILES)
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
 else
@@ -185,7 +194,7 @@ run debug:
 endif
 
 # 构建目标：创建输出目录并编译内核
-build: $(TARGET) $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF)
+build: $(TARGET) $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF) $(DEMO_REF)
 ifeq ($(PLATFORM),vf2)
 build: $(NakedKernel)
 endif
@@ -246,6 +255,12 @@ gcc-host: $(HOST_GCC)
 $(HOST_GCC): $(GCC_C) $(wildcard $(GCCPath)/*.h)
 	@mkdir -p $(dir $@)
 	gcc -std=gnu11 -Wall -Werror -g -O1 -DGCC_HOST -o $@ $(GCC_C)
+
+# /demo程序的参照版本: <sys/stat.h>这样的头文件在sysroot里存放为sys_stat.h, 这里生成转发用的头文件
+$(TARGET)/ref/%.ref: $(SYSROOT)/demo/%.c $(SYSROOT)/lib/libc.c $(SYSROOT)/lib/crt0.s $(DISK_INCLUDE) $(USER_TEST_LD)
+	@mkdir -p $(REF_INC)/sys
+	@for h in stat wait; do echo "#include <sys_$$h.h>" > $(REF_INC)/sys/$$h.h; done
+	$(CC) $(REF_CFLAGS) -T $(USER_TEST_LD) -e _start -s $(SYSROOT)/lib/crt0.s $< $(SYSROOT)/lib/libc.c -o $@
 
 # 汇编器交叉验证: 与GNU as逐字节比较 (需要宿主机的python3和riscv64 binutils)
 .PHONY: gcc-asmcheck

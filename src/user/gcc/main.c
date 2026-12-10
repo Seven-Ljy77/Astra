@@ -163,8 +163,8 @@ static void print_tokens(Token *tok)
 
 static int tu_count;
 
-/* 编译一个C文件, 返回汇编文本 */
-static char *compile_c(const char *path)
+/* 编译一个C文件, 返回生成的汇编块 (-E时返回NULL) */
+static Chunk *compile_c(const char *path)
 {
 	uint64_t t0 = os_ticks();
 	setup_include_paths();
@@ -186,14 +186,66 @@ static char *compile_c(const char *path)
 			file = files[i];
 	Obj *prog = parse(tok, tu_count++);
 	uint64_t t2 = os_ticks();
-	Buf asm_buf = {0};
-	codegen(prog, &asm_buf, file);
-	buf_putc(&asm_buf, '\0');
+	Chunk *chunks = codegen(prog, file);
 	uint64_t t3 = os_ticks();
 	if (opt_verbose)
-		eprintf("gcc: %s: preprocess %d ms, parse %d ms, codegen %d ms (%d bytes of assembly)\n",
-			path, (int)(t1 - t0), (int)(t2 - t1), (int)(t3 - t2), (int)asm_buf.len - 1);
-	return asm_buf.data;
+		eprintf("gcc: %s: preprocess %d ms, parse %d ms, codegen %d ms\n",
+			path, (int)(t1 - t0), (int)(t2 - t1), (int)(t3 - t2));
+	return chunks;
+}
+
+/* 文本里出现的所有标识符 (汇编文件里引用的符号都算作"用到了") */
+static void scan_identifiers(char *s, Vec *out)
+{
+	while (*s) {
+		if (*s == '#') {   /* 注释 */
+			while (*s && *s != '\n')
+				s++;
+			continue;
+		}
+		if (*s == '_' || *s == '.' || (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z')) {
+			char *start = s;
+			while (*s == '_' || *s == '.' || *s == '$' || (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
+			       (*s >= '0' && *s <= '9'))
+				s++;
+			vec_push(out, xstrndup(start, s - start));
+			continue;
+		}
+		s++;
+	}
+}
+
+/*
+	去掉用不到的函数和变量: 从main和汇编文件引用的符号出发, 沿着"块引用了哪些符号"做可达性分析,
+	没有被访问到的块不交给汇编器
+*/
+static void mark_reachable(Chunk **tus, int ntu, AsmInput *asm_inputs, int nasm)
+{
+	HashMap defs = {0};
+	int total = 0, kept = 0;
+	for (int i = 0; i < ntu; i++)
+		for (Chunk *c = tus[i]; c; c = c->next)
+			if (c->label) {
+				hashmap_put(&defs, c->label, c);
+				total++;
+			}
+	Vec work = {0};
+	vec_push(&work, "main");
+	vec_push(&work, "_start");
+	for (int i = 0; i < nasm; i++)
+		scan_identifiers(asm_inputs[i].text, &work);
+	while (work.len > 0) {
+		char *name = work.data[--work.len];
+		Chunk *c = hashmap_get(&defs, name);
+		if (!c || c->keep)
+			continue;
+		c->keep = true;
+		kept++;
+		for (int i = 0; i < c->refs.len; i++)
+			vec_push(&work, c->refs.data[i]);
+	}
+	if (opt_verbose)
+		eprintf("gcc: kept %d of %d functions and variables (the rest are unused)\n", kept, total);
 }
 
 /* foo/bar.c -> bar.s */
@@ -216,6 +268,9 @@ int main(int argc, char **argv)
 		char *crt0 = format("%s/lib/crt0.s", sysroot);
 		asm_inputs[nasm++] = (AsmInput){crt0, read_or_die(crt0)};
 	}
+	Chunk **tus = xalloc(sizeof(Chunk *) * (inputs.len + 1));
+	char **tu_names = xalloc(sizeof(char *) * (inputs.len + 1));
+	int ntu = 0;
 	for (int i = 0; i < inputs.len; i++) {
 		char *path = inputs.data[i];
 		if (ends_with(path, ".s") || ends_with(path, ".S")) {
@@ -223,16 +278,18 @@ int main(int argc, char **argv)
 				continue;
 			asm_inputs[nasm++] = (AsmInput){path, read_or_die(path)};
 		} else if (ends_with(path, ".c")) {
-			char *text = compile_c(path);
+			Chunk *chunks = compile_c(path);
 			if (opt_E)
 				continue;
 			if (opt_S) {
 				char *out = output ? output : asm_name(path);
+				char *text = chunks_text(chunks, true);
 				if (!os_write_file(out, text, slen(text)))
 					fatal("cannot write %s", out);
 				continue;
 			}
-			asm_inputs[nasm++] = (AsmInput){path, text};
+			tu_names[ntu] = path;
+			tus[ntu++] = chunks;
 		} else {
 			fatal("%s: unknown file type (expected .c or .s)", path);
 		}
@@ -241,8 +298,12 @@ int main(int argc, char **argv)
 		os_exit(0);
 	if (!opt_nostdlib) {
 		char *libc = format("%s/lib/libc.c", sysroot);
-		asm_inputs[nasm++] = (AsmInput){libc, compile_c(libc)};
+		tu_names[ntu] = libc;
+		tus[ntu++] = compile_c(libc);
 	}
+	mark_reachable(tus, ntu, asm_inputs, nasm);
+	for (int i = 0; i < ntu; i++)
+		asm_inputs[nasm++] = (AsmInput){tu_names[i], chunks_text(tus[i], false)};
 
 	uint64_t t0 = os_ticks();
 	AsmImage img;

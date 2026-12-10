@@ -366,7 +366,22 @@ int64_t const_expr(Token **rest, Token *tok);
 
 /* ================= codegen.c ================= */
 
-void codegen(Obj *prog, Buf *out, File *file);
+/*
+	每个函数、每个全局变量生成为一个独立的"块", 并记下它引用了哪些符号;
+	驱动程序据此从main出发做可达性分析, 只把用到的块交给汇编器 (相当于链接器的 --gc-sections),
+	否则每个程序都要带上整个libc
+*/
+typedef struct Chunk {
+	char *label;          // 定义的符号; NULL表示文件头 (总是保留)
+	Buf text;
+	Vec refs;             // 引用的符号
+	bool keep;
+	struct Chunk *next;
+} Chunk;
+
+Chunk *codegen(Obj *prog, File *file);
+/* 把块拼成汇编文本: all为真时输出全部块, 否则只输出keep的块 */
+char *chunks_text(Chunk *c, bool all);
 
 /* ================= asm.c / elf.c ================= */
 

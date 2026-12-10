@@ -68,7 +68,7 @@ off_t lseek(int fd, off_t offset, int whence)
 {
 	struct astra_stat st;
 	long base = 0;
-	if (__syscall(SYS_fstat, fd, &st) < 0 || (int)__syscall(SYS_fstat, fd, &st) < 0)
+	if ((int)__syscall(SYS_fstat, fd, &st) < 0)
 		return sys_ret(-1, EBADF);
 	if (whence == SEEK_CUR)
 		base = st.offset;
