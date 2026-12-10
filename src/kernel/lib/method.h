@@ -34,8 +34,8 @@ proc_t *myproc(void);
 
 /* utils.c: 一些常用的工具函数 */
 
-void memset(void *begin, uint8 data, uint32 n);
-void memmove(void *dst, const void *src, uint32 n);
+void *memset(void *begin, int c, unsigned long n);
+void *memmove(void *dst, const void *src, unsigned long n);
 void *memcpy(void *dst, const void *src, unsigned long n);
 int strncmp(const char *p, const char *q, uint32 n);
 int strlen(const char *str);

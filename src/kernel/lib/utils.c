@@ -1,9 +1,11 @@
 #include "mod.h"
 
-// 从begin开始对连续n个字节赋值data
+// 从begin开始对连续n个字节赋值c
 // 物理页分配(清零4KB)是热点路径, 所以对齐部分按8字节一次写入
-void memset(void *begin, uint8 data, uint32 n)
+// 签名与标准C一致: Rust编译出的代码(以及gcc的隐式调用)会按标准ABI调用memset/memmove
+void *memset(void *begin, int c, unsigned long n)
 {
+    uint8 data = (uint8)c;
     uint8 *list = (uint8 *)begin;
 
     // 先处理到8字节对齐之前的部分
@@ -28,11 +30,12 @@ void memset(void *begin, uint8 data, uint32 n)
         *list++ = data;
         n--;
     }
+    return begin;
 }
 
 // 从src向dst拷贝n个字节的数据
 // 允许两段内存重叠: dst落在src后面时必须从后往前拷, 否则会覆盖还没拷贝的数据
-void memmove(void *dst, const void *src, uint32 n)
+void *memmove(void *dst, const void *src, unsigned long n)
 {
     char *d = dst;
     const char *s = src;
@@ -64,6 +67,7 @@ void memmove(void *dst, const void *src, uint32 n)
         while (n--)
             *--d = *--s;
     }
+    return dst;
 }
 
 // 编译器在处理结构体赋值时会隐式调用memcpy, 因此内核必须自己提供它
