@@ -142,6 +142,7 @@ static void gen_addr(Node *node)
 		return;
 	case ND_ASSIGN:
 	case ND_COND:
+	case ND_FUNCALL:
 		if (node->ty->kind == TY_STRUCT || node->ty->kind == TY_UNION) {
 			gen_expr(node);
 			return;
@@ -173,29 +174,34 @@ static void load(Type *ty)
 	}
 }
 
-/* 把a0写到栈顶保存的地址里 (弹出到t1) */
+/* 把a0指向的size个字节复制到t1指向的地方 (结构体赋值、按值传递和返回) */
+static void copy_bytes(int size)
+{
+	if (size <= 32) {
+		for (int i = 0; i < size; i++) {
+			emit("lb t0, %d(a0)", i);
+			emit("sb t0, %d(t1)", i);
+		}
+		return;
+	}
+	emit("mv t2, a0");
+	emit("mv t3, t1");
+	emit("li t4, %d", size);
+	emit_label("1");
+	emit("lb t0, 0(t2)");
+	emit("sb t0, 0(t3)");
+	emit("addi t2, t2, 1");
+	emit("addi t3, t3, 1");
+	emit("addi t4, t4, -1");
+	emit("bnez t4, 1b");
+}
+
+/* 把a0写到栈顶保存的地址里 (弹出到t1); 结构体的a0是源地址 */
 static void store(Type *ty)
 {
 	pop("t1");
 	if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
-		/* 结构体赋值: 逐字节复制 (a0是源地址) */
-		if (ty->size <= 32) {
-			for (int i = 0; i < ty->size; i++) {
-				emit("lb t0, %d(a0)", i);
-				emit("sb t0, %d(t1)", i);
-			}
-		} else {
-			emit("mv t2, a0");
-			emit("mv t3, t1");
-			emit("li t4, %d", ty->size);
-			emit_label("1");
-			emit("lb t0, 0(t2)");
-			emit("sb t0, 0(t3)");
-			emit("addi t2, t2, 1");
-			emit("addi t3, t3, 1");
-			emit("addi t4, t4, -1");
-			emit("bnez t4, 1b");
-		}
+		copy_bytes(ty->size);
 		return;
 	}
 	switch (ty->size) {
@@ -365,11 +371,27 @@ static void gen_memzero(Obj *var)
 	emit("bnez t1, 1b");
 }
 
+static bool returns_struct(Type *fn_ty)
+{
+	return fn_ty->return_ty->kind == TY_STRUCT || fn_ty->return_ty->kind == TY_UNION;
+}
+
+/* 寄存器/栈上的参数个数: 返回结构体的函数多一个隐藏的第0个参数 */
+static int nparams(Obj *fn)
+{
+	int n = returns_struct(fn->ty) ? 1 : 0;
+	for (Type *t = fn->ty->params; t; t = t->next)
+		n++;
+	return n;
+}
+
 static void gen_funcall(Node *node)
 {
-	int nargs = (int)node->val;
+	/* node->var 是接收结构体返回值的临时变量, 它的地址作为隐藏的第0个参数 */
+	int hidden = node->var ? 1 : 0;
+	int nargs = (int)node->val + hidden;
 	Node **args = xalloc(sizeof(Node *) * (nargs + 1));
-	int i = 0;
+	int i = hidden;
 	for (Node *a = node->args; a; a = a->next)
 		args[i++] = a;
 	int nstack = nargs > 8 ? nargs - 8 : 0;
@@ -382,7 +404,10 @@ static void gen_funcall(Node *node)
 	}
 	/* 从后往前求值并压栈, 第一个参数在栈顶 */
 	for (int k = nargs - 1; k >= 0; k--) {
-		gen_expr(args[k]);
+		if (k == 0 && hidden)
+			addr_fp("a0", node->var->offset);
+		else
+			gen_expr(args[k]);
 		push();
 	}
 	bool direct = node->lhs->kind == ND_VAR && node->lhs->var->ty->kind == TY_FUNC;
@@ -402,6 +427,9 @@ static void gen_funcall(Node *node)
 		emit("addi sp, sp, %d", 8 * (nstack + pad));
 		depth -= nstack + pad;
 	}
+	/* 结构体返回值的"值"就是接收它的临时变量的地址 */
+	if (hidden)
+		addr_fp("a0", node->var->offset);
 }
 
 static void gen_expr(Node *node)
@@ -507,13 +535,9 @@ static void gen_expr(Node *node)
 	case ND_FUNCALL:
 		gen_funcall(node);
 		return;
-	case ND_VA_START: {
-		int n = 0;
-		for (Type *t = current_fn->ty->params; t; t = t->next)
-			n++;
-		addr_fp("a0", -64 + 8 * n);
+	case ND_VA_START:
+		addr_fp("a0", -64 + 8 * nparams(current_fn));
 		return;
-	}
 	default:
 		break;
 	}
@@ -740,6 +764,12 @@ static void gen_stmt(Node *node)
 	case ND_RETURN:
 		if (node->lhs)
 			gen_expr(node->lhs);
+		/* 返回结构体: 复制到调用者给的地址 (隐藏的第0个参数), 并把这个地址作为返回值 */
+		if (node->lhs && returns_struct(current_fn->ty)) {
+			emit("ld t1, %d(s0)", current_fn->params->offset);
+			copy_bytes(current_fn->ty->return_ty->size);
+			emit("mv a0, t1");
+		}
 		emit("j .L.return.%s", current_fn->label);
 		return;
 	case ND_EXPR_STMT:
@@ -751,14 +781,6 @@ static void gen_stmt(Node *node)
 	error_tok(node->tok, "internal error: invalid statement");
 }
 
-static int nparams(Obj *fn)
-{
-	int n = 0;
-	for (Type *t = fn->ty->params; t; t = t->next)
-		n++;
-	return n;
-}
-
 /* 给局部变量分配栈上的位置 (相对s0的负偏移); 第8个以后的参数在调用者的栈上 (正偏移) */
 static void assign_lvar_offsets(Obj *prog)
 {
@@ -768,12 +790,18 @@ static void assign_lvar_offsets(Obj *prog)
 		int n = nparams(fn);
 		int base = 16 + (fn->ty->is_variadic ? 64 : 0);
 		int bottom = base;
+		/* fn->params按声明顺序排列 (函数体里的局部变量在fn->locals里排在形参前面, 所以不能按locals的位置判断) */
+		Obj *first_stack_param = NULL;
 		int i = 0;
-		for (Obj *var = fn->locals; var; var = var->next, i++) {
-			if (i < n && i >= 8) {
+		for (Obj *var = fn->params; var && i < n; var = var->next, i++) {
+			if (i == 8)
+				first_stack_param = var;
+			if (i >= 8)
 				var->offset = 8 * (i - 8);
-				continue;
-			}
+		}
+		for (Obj *var = fn->locals; var; var = var->next) {
+			if (first_stack_param && var == first_stack_param)
+				break;   /* 从这里开始是第8个及以后的形参, 已经分配在调用者的栈上 */
 			int size = var->ty->size > 0 ? var->ty->size : 0;
 			bottom += size;
 			bottom = align_to(bottom, var->align > 0 ? var->align : 1);

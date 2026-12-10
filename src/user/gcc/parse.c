@@ -545,8 +545,6 @@ static Type *func_params(Token **rest, Token *tok, Type *ty)
 			ty2 = pointer_to(ty2);
 			ty2->name = name;
 		}
-		if (ty2->kind == TY_STRUCT || ty2->kind == TY_UNION)
-			error_tok(name ? name : tok, "passing a struct or union by value is not supported (use a pointer)");
 		if (ty2->kind == TY_VOID)
 			error_tok(tok, "a parameter cannot have type void");
 		cur = cur->next = copy_type(ty2);
@@ -1938,7 +1936,7 @@ static Node *cast(Token **rest, Token *tok)
 		Type *ty = typename(&tok, tok->next);
 		tok = skip(tok, ")");
 		if (equal(tok, "{"))
-			error_tok(start, "compound literals are not supported");
+			return unary(rest, start);   /* 复合字面量 (type){...}, 由postfix处理 */
 		Node *node = new_cast(cast(rest, tok), ty);
 		node->tok = start;
 		if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION))
@@ -1964,7 +1962,11 @@ static Node *unary(Token **rest, Token *tok)
 	if (equal(tok, "&")) {
 		Node *lhs = cast(rest, tok->next);
 		add_type(lhs);
-		if (lhs->kind != ND_VAR && lhs->kind != ND_DEREF && lhs->kind != ND_MEMBER)
+		/* 复合字面量是 (初始化, 匿名变量) 这样的逗号表达式, 也可以取地址 */
+		Node *target = lhs;
+		while (target->kind == ND_COMMA)
+			target = target->rhs;
+		if (target->kind != ND_VAR && target->kind != ND_DEREF && target->kind != ND_MEMBER)
 			error_tok(tok, "cannot take the address of an rvalue");
 		return new_unary(ND_ADDR, lhs, tok);
 	}
@@ -2150,9 +2152,32 @@ static Node *struct_ref(Node *node, Token *tok)
 }
 
 /* i++ 改写成 (typeof i)((i += 1) - 1) */
+/*
+	复合字面量 (struct point){1, 2}: 在函数里是一个匿名局部变量 (每次执行到这里重新初始化),
+	在函数外是一个匿名全局变量
+*/
+static Node *compound_literal(Token **rest, Token *tok)
+{
+	Token *start = tok;
+	Type *ty = typename(&tok, tok->next);
+	tok = skip(tok, ")");
+	if (!current_fn) {
+		Obj *var = new_anon_gvar(ty);
+		gvar_initializer(rest, tok, var);
+		return new_var_node(var, start);
+	}
+	Obj *var = new_lvar("", ty);
+	Node *init = lvar_initializer(rest, tok, var);
+	return new_binary(ND_COMMA, init, new_var_node(var, start), start);
+}
+
 static Node *postfix(Token **rest, Token *tok)
 {
-	Node *node = primary(&tok, tok);
+	Node *node;
+	if (equal(tok, "(") && is_typename(tok->next))
+		node = compound_literal(&tok, tok);
+	else
+		node = primary(&tok, tok);
 	for (;;) {
 		if (equal(tok, "(")) {
 			node = funcall(&tok, tok->next, node);
@@ -2213,8 +2238,24 @@ static Node *funcall(Token **rest, Token *tok, Node *fn)
 		add_type(arg);
 		if (!param_ty && !ty->is_variadic && ty->has_params)
 			error_tok(arg->tok, "too many arguments to function");
-		if (arg->ty->kind == TY_STRUCT || arg->ty->kind == TY_UNION)
-			error_tok(arg->tok, "passing a struct or union by value is not supported (use a pointer)");
+		if (arg->ty->kind == TY_STRUCT || arg->ty->kind == TY_UNION) {
+			/*
+				结构体按值传递: 先复制到调用者的临时变量里, 实际传递的是这个副本的地址
+				(被调用的函数在开头再把它复制到自己的局部变量, 见function())
+			*/
+			if (!param_ty)
+				error_tok(arg->tok, "passing a struct or union to a variadic function is not supported");
+			if (!is_compatible(arg->ty, param_ty))
+				error_tok(arg->tok, "incompatible type for argument (expected '%s')", type_name(param_ty));
+			Obj *tmp = new_lvar("", arg->ty);
+			arg = new_binary(ND_COMMA, new_binary(ND_ASSIGN, new_var_node(tmp, arg->tok), arg, arg->tok),
+					 new_unary(ND_ADDR, new_var_node(tmp, arg->tok), arg->tok), arg->tok);
+			add_type(arg);
+			param_ty = param_ty->next;
+			cur = cur->next = arg;
+			nargs++;
+			continue;
+		}
 		if (param_ty) {
 			arg = new_cast(arg, param_ty);
 			param_ty = param_ty->next;
@@ -2226,10 +2267,14 @@ static Node *funcall(Token **rest, Token *tok, Node *fn)
 	}
 	if (param_ty)
 		error_tok(tok, "too few arguments to function");
-	if (ty->return_ty->kind == TY_STRUCT || ty->return_ty->kind == TY_UNION)
-		error_tok(fn->tok, "returning a struct or union by value is not supported");
 	*rest = skip(tok, ")");
 	Node *node = new_unary(ND_FUNCALL, fn, tok);
+	/* 返回结构体的函数: 调用者准备一块接收返回值的临时变量, 把地址作为隐藏的第0个参数传过去 */
+	if (ty->return_ty->kind == TY_STRUCT || ty->return_ty->kind == TY_UNION) {
+		if (!current_fn)
+			error_tok(fn->tok, "function call outside of a function");
+		node->var = new_lvar("", ty->return_ty);
+	}
 	node->func_ty = ty;
 	node->ty = ty->return_ty;
 	node->args = head.next;
@@ -2325,14 +2370,23 @@ static Token *parse_typedef(Token *tok, Type *basety)
 	return tok;
 }
 
+/* 结构体参数实际传来的是指针: 形参用一个隐藏名字的指针变量接收 */
 static void create_param_lvars(Type *param)
 {
 	if (param) {
 		create_param_lvars(param->next);
 		if (!param->name)
 			error_tok(param->name_pos, "parameter name omitted");
-		new_lvar(get_ident(param->name), param);
+		if (param->kind == TY_STRUCT || param->kind == TY_UNION)
+			new_lvar("", pointer_to(param));
+		else
+			new_lvar(get_ident(param->name), param);
 	}
+}
+
+static bool is_struct(Type *ty)
+{
+	return ty->kind == TY_STRUCT || ty->kind == TY_UNION;
 }
 
 /* 函数结束时: 把goto和标号对应起来 */
@@ -2372,8 +2426,6 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr)
 	if (!ty->name)
 		error_tok(ty->name_pos, "function name omitted");
 	char *name_str = get_ident(ty->name);
-	if (ty->return_ty->kind == TY_STRUCT || ty->return_ty->kind == TY_UNION)
-		error_tok(ty->name, "returning a struct or union by value is not supported");
 
 	Obj *fn = find_global(name_str);
 	if (fn) {
@@ -2404,7 +2456,26 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr)
 	enter_scope();
 	/* create_param_lvars先递归到最后一个形参, 所以locals链表恰好按声明顺序排列, 前n个就是形参 */
 	create_param_lvars(ty->params);
+	/* 返回结构体时, 隐藏的第0个参数是存放返回值的地址 */
+	if (is_struct(ty->return_ty))
+		new_lvar("", pointer_to(ty->return_ty));
 	fn->params = locals;
+
+	/* 结构体参数: 在函数开头把调用者传来的副本复制到同名的局部变量 */
+	Node copy_head = {0};
+	Node *copy = &copy_head;
+	Obj *pv = fn->params;
+	if (is_struct(ty->return_ty))
+		pv = pv->next;
+	for (Type *pt = ty->params; pt; pt = pt->next, pv = pv->next) {
+		if (!is_struct(pt))
+			continue;
+		Obj *local = new_lvar(get_ident(pt->name), pt);
+		Node *assign = new_binary(ND_ASSIGN, new_var_node(local, pt->name),
+					  new_unary(ND_DEREF, new_var_node(pv, pt->name), pt->name), pt->name);
+		add_type(assign);
+		copy = copy->next = new_unary(ND_EXPR_STMT, assign, pt->name);
+	}
 
 	tok = skip(tok, "{");
 	/* __func__: 当前函数名 */
@@ -2412,6 +2483,10 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr)
 	push_scope("__func__")->var = func_name;
 	push_scope("__FUNCTION__")->var = func_name;
 	fn->body = compound_stmt(&tok, tok);
+	if (copy_head.next) {
+		copy->next = fn->body->body;
+		fn->body->body = copy_head.next;
+	}
 	fn->locals = locals;
 	leave_scope();
 	resolve_goto_labels();

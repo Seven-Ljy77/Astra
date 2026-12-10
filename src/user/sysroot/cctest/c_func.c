@@ -23,6 +23,16 @@ static long many(int a, long b, char c, short d, int e, int f, int g, int h, int
 	return a + b * 10 + c * 100 + d * 1000 + e + f + g + h + i * 2 + j * 3 + k * 5 + l * 7;
 }
 
+/* 超过8个参数并且有局部变量: 第9个以后的参数在调用者的栈上 */
+static long many_locals(int a, int b, int c, int d, int e, int f, int g, int h, int i, int j)
+{
+	int local1 = a * 1000;
+	long local2[3] = {i, j, h};
+	char buf[40];
+	buf[0] = (char)g;
+	return local1 + local2[0] * 100 + local2[1] * 10 + local2[2] + b + c + d + e + f + buf[0];
+}
+
 static int add(int a, int b) { return a + b; }
 static int mul(int a, int b) { return a * b; }
 
@@ -95,6 +105,7 @@ int main(void)
 	CHECK(fib(20), 6765);
 	CHECK(ack(2, 3), 9);
 	CHECK(many(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), 1 + 20 + 300 + 4000 + 5 + 6 + 7 + 8 + 18 + 30 + 55 + 84);
+	CHECK(many_locals(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), 1000 + 900 + 100 + 8 + 2 + 3 + 4 + 5 + 6 + 7);
 	CHECK(apply(add, 3, 4), 7);
 	CHECK(apply(mul, 3, 4), 12);
 	CHECK(table[1](5, 6), 30);

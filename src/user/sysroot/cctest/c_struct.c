@@ -35,6 +35,7 @@ struct with_array {
 };
 
 struct point origin = {0, 0};
+struct point *gcl = &(struct point){3, 4};   /* 函数外的复合字面量是匿名全局变量 */
 struct point corner = {3, 4};
 struct with_array wa = {2, "ab", {{1, 2}, {3, 4}}};
 
@@ -66,6 +67,52 @@ struct flex {
 	int n;
 	int data[];
 };
+
+/* 结构体按值传递和返回 */
+struct big {
+	long a, b, c, d, e;
+	char tag[3];
+};
+
+static struct point make_point(int x, int y)
+{
+	struct point p = {x, y};
+	return p;
+}
+
+static struct point add_points(struct point p, struct point q)
+{
+	p.x += q.x;     /* 修改的是副本, 调用者的变量不变 */
+	p.y += q.y;
+	return p;
+}
+
+static long sum_big(struct big b, int scale)
+{
+	b.a *= scale;
+	return b.a + b.b + b.c + b.d + b.e + b.tag[1];
+}
+
+static struct big make_big(long base)
+{
+	struct big b;
+	b.a = base;
+	b.b = base * 2;
+	b.c = base * 3;
+	b.d = base * 4;
+	b.e = base * 5;
+	b.tag[0] = 'x';
+	b.tag[1] = 'y';
+	b.tag[2] = 0;
+	return b;
+}
+
+static union word make_word(unsigned v)
+{
+	union word w;
+	w.u = v;
+	return w;
+}
 
 int main(void)
 {
@@ -155,6 +202,32 @@ int main(void)
 		f->data[i] = i + 10;
 	CHECK(f->data[2], 12);
 	CHECK(sizeof(struct flex), 4);
+
+	struct point m = make_point(3, 4);
+	CHECK(m.x * 10 + m.y, 34);
+	struct point n2 = add_points(m, make_point(10, 20));
+	CHECK(n2.x, 13);
+	CHECK(n2.y, 24);
+	CHECK(m.x, 3);
+	CHECK(make_point(7, 8).y, 8);
+	CHECK(add_points(make_point(1, 1), add_points(m, m)).x, 7);
+	struct big bg = make_big(1);
+	CHECK(bg.e, 5);
+	CHECK(sum_big(bg, 10), 10 + 2 + 3 + 4 + 5 + 'y');
+	CHECK(bg.a, 1);
+	CHECK(sum_big(make_big(2), 1), 30 + 'y');
+	CHECK(make_word(0x01020304).b[0], 4);
+	struct point (*pf)(int, int) = make_point;
+	CHECK(pf(5, 6).x, 5);
+
+	/* 复合字面量 */
+	CHECK(add_points((struct point){1, 2}, (struct point){.y = 5}).y, 7);
+	struct point *cp = &(struct point){8, 9};
+	CHECK(cp->x + cp->y, 17);
+	int *ia = (int[]){10, 20, 30};
+	CHECK(ia[2], 30);
+	CHECK(sizeof((int[]){1, 2, 3}), 12);
+	CHECK(gcl->y, 4);
 
 	typedef int myint;
 	myint mi = 3;
