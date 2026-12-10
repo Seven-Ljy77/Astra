@@ -4,6 +4,7 @@
  */
 #include "mod.h"
 #include "../proc/mod.h"
+#include "../trap/mod.h"
 
 #define BACKSPACE 0x100
 #define Ctrl(x) ((x)-'@')
@@ -18,6 +19,7 @@ void cons_init()
 	cons.edit_idx = 0;
 	cons.raw = false;
 	cons.raw_owner = 0;
+	cons.timed_waiters = 0;
 }
 
 static void cons_putc(int c)
@@ -179,4 +181,37 @@ void cons_proc_exit(int pid)
 	spinlock_release(&cons.lk);
 	if (owner)
 		cons_set_raw(false, pid);
+}
+
+/*
+    带超时地等待控制台输入 (类似Linux的poll/select, 但只针对控制台)
+    等到输入缓冲区里有可读的字节, 或者经过了ticks个时钟滴答(1滴答约0.1秒)为止
+    返回此时可读的字节数, 超时返回0; ticks为0时只查询不等待
+    用途: 区分单独按下的Esc和方向键(ESC [ A)等以ESC开头的转义序列
+          读到ESC后等一小会儿, 后续字节紧跟着到来就是转义序列, 否则是单独的Esc
+*/
+uint32 cons_wait(uint32 ticks)
+{
+	spinlock_acquire(&cons.lk);
+	uint64 deadline = timer_get_ticks() + ticks;
+	while (cons.read_idx == cons.writ_idx && timer_get_ticks() < deadline) {
+		cons.timed_waiters++;
+		proc_sleep(&cons.read_idx, &cons.lk); // 输入到来(cons_edit)或时钟滴答(cons_timer_tick)都会唤醒
+		cons.timed_waiters--;
+	}
+	uint32 n = cons.writ_idx - cons.read_idx;
+	spinlock_release(&cons.lk);
+	return n;
+}
+
+/*
+    时钟滴答时由timer_update调用: 叫醒带超时等待的进程, 让它们检查是否已经超时
+    持有cons.lk唤醒, 与cons_wait中"检查超时 -> 睡眠"互斥, 不会丢失唤醒
+*/
+void cons_timer_tick(void)
+{
+	spinlock_acquire(&cons.lk);
+	if (cons.timed_waiters > 0)
+		proc_wakeup(&cons.read_idx);
+	spinlock_release(&cons.lk);
 }

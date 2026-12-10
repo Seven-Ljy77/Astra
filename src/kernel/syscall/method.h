@@ -54,3 +54,4 @@ uint64 sys_getcwd();
 uint64 sys_consmode();
 uint64 sys_schedstat();
 uint64 sys_nice();
+uint64 sys_cons_wait();

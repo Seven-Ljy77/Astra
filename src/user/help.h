@@ -108,6 +108,7 @@ int    sys_getcwd(char *buf, uint32 len);
 uint32 sys_consmode(uint32 raw);
 uint32 sys_schedstat(uint32 pid, schedstat_t *st);
 uint32 sys_nice(uint32 level);
+uint32 sys_cons_wait(uint32 ticks);
 
 /* 第二类: 其他辅助函数 */
 

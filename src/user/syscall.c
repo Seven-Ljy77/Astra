@@ -258,3 +258,12 @@ uint32 sys_nice(uint32 level)
 {
 	return syscall(SYS_nice, level);
 }
+
+/*
+	带超时地等待控制台输入: 最多等ticks个时钟滴答(1滴答约0.1秒), 0表示只查询
+	返回可读的字节数, 超时返回0
+*/
+uint32 sys_cons_wait(uint32 ticks)
+{
+	return syscall(SYS_cons_wait, ticks);
+}

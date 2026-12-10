@@ -251,6 +251,9 @@ static int read_line(void)
 		} else if (c == '\t') {
 			complete();
 		} else if (c == 27) { // 转义序列: ESC [ ...
+			// 序列的后续字节会紧跟着到来; 等1个滴答还没有, 说明是单独按下的Esc, 忽略它
+			if (sys_cons_wait(1) == 0)
+				continue;
 			if (getch() != '[')
 				continue;
 			int d = getch();

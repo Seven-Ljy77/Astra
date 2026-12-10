@@ -51,7 +51,9 @@
 #define SYS_schedstat 40        // 读取进程的调度统计信息
 #define SYS_nice 41             // 设置基础优先级
 
-#define SYS_MAX_NUM 41
+#define SYS_cons_wait 42        // 带超时地等待控制台输入
+
+#define SYS_MAX_NUM 42
 
 /* sys_memstat返回的信息 (用户态help.h中有同样的定义) */
 typedef struct memstat {

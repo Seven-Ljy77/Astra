@@ -15,6 +15,8 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst);
 void cons_edit(int c);
 void cons_set_raw(bool raw, int pid);
 void cons_proc_exit(int pid);
+uint32 cons_wait(uint32 ticks);
+void cons_timer_tick(void);
 
 /* uart.c: UART驱动函数 */
 

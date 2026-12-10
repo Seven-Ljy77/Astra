@@ -6,14 +6,14 @@
  *   普通模式  h j k l / 方向键 移动, 0 $ 行首行尾, gg G 文件首尾, x 删除字符,
  *             dd 删除(剪切)一行, yy 复制一行, p P 在下方/上方粘贴,
  *             i a I A o O 进入插入模式, : 进入命令行
- *   插入模式  输入文字, 回车换行, 退格删除(行首退格合并到上一行), Esc 回到普通模式
+ *   插入模式  输入文字, 回车换行, 退格删除(行首退格合并到上一行), 方向键/Home/End/Delete, Esc 回到普通模式
  *   命令行    :w [文件]  :q  :q!  :wq  :x  :数字(跳到该行),  Esc 取消
  *
  * 实现要点:
  *   - 控制台切到原始模式(sys_consmode), 按键逐字节读取, 屏幕用ANSI转义序列绘制 (假设终端是80x24)
  *   - 每次按键后整屏重绘: 先在内存里拼好一整屏, 再一次write输出
- *   - Esc和方向键共用前缀: 方向键是 "ESC [ A" 等, 插入模式下收到ESC就回到普通模式,
- *     普通模式再把 "[A" 当作方向键处理, 所以不需要超时判断
+ *   - Esc和方向键共用前缀: 方向键是 "ESC [ A" 等。读到ESC后用sys_cons_wait等待最多1个时钟滴答,
+ *     后续字节紧跟着到来就解析成方向键等键码(getkey), 否则是单独的Esc。因此插入模式里方向键只移动光标
  *   - 文本存放在固定大小的二维数组里 (bss段), 得益于懒分配, 只有真正用到的行才占用物理页
  *   - 使用终端的备用屏幕(ESC[?1049h), 退出后恢复shell原来的屏幕内容
  */
@@ -409,36 +409,78 @@ static void run_cmd(void)
 
 /* ---------------- 按键处理 ---------------- */
 
+/* 方向键等转义序列解析后的键码 (不和任何单字节冲突) */
+enum {
+	KEY_ESC = 27,
+	KEY_UP = 1000, KEY_DOWN, KEY_RIGHT, KEY_LEFT, KEY_HOME, KEY_END, KEY_DEL,
+};
+
+#define ESC_WAIT_TICKS 1   // 读到ESC后等待后续字节的时间 (1个滴答, 最多约0.1秒)
+
+static int unget = -1;     // 读多了的一个字节, 下次getkey时先返回它
+
 static int getch(void)
 {
+	if (unget >= 0) {
+		int c = unget;
+		unget = -1;
+		return c;
+	}
 	char c;
 	if (sys_read(STDIN, 1, &c) != 1)
 		quit(); // 输入结束
 	return (uint8)c;
 }
 
-/* 普通模式下的 "[X" 和 "[n~" (方向键等转义序列去掉ESC后的部分) */
-static void escape_seq(void)
+/*
+    读一个按键: 普通字符直接返回; ESC开头的转义序列解析成KEY_xxx
+    终端发送转义序列时几个字节是连续到来的, 所以读到ESC后只要短暂等待(sys_cons_wait):
+    等到了'['就继续解析; 超时说明用户单独按了Esc
+*/
+static int getkey(void)
 {
 	int c = getch();
-	switch (c) {
-	case 'A': cy--; break;
-	case 'B': cy++; break;
-	case 'C': cx++; break;
-	case 'D': cx--; break;
-	case 'H': cx = 0; break;
-	case 'F': cx = linelen[cy]; break;
-	default:
-		if (c >= '0' && c <= '9' && getch() == '~') {
-			if (c == '3') {
-				delete_char(cx);
-			} else if (c == '1' || c == '7') {
-				cx = 0;
-			} else if (c == '4' || c == '8') {
-				cx = linelen[cy];
-			}
-		}
+	if (c != 27)
+		return c;
+	if (unget < 0 && sys_cons_wait(ESC_WAIT_TICKS) == 0)
+		return KEY_ESC;
+	int c1 = getch();
+	if (c1 != '[') {          // 不是CSI序列(例如Alt+键): 当作Esc, 这个字节留给下一次
+		unget = c1;
+		return KEY_ESC;
 	}
+	int c2 = getch();
+	switch (c2) {
+	case 'A': return KEY_UP;
+	case 'B': return KEY_DOWN;
+	case 'C': return KEY_RIGHT;
+	case 'D': return KEY_LEFT;
+	case 'H': return KEY_HOME;
+	case 'F': return KEY_END;
+	default:
+		if (c2 >= '0' && c2 <= '9' && getch() == '~') {
+			if (c2 == '3') return KEY_DEL;
+			if (c2 == '1' || c2 == '7') return KEY_HOME;
+			if (c2 == '4' || c2 == '8') return KEY_END;
+		}
+		return -1; // 不认识的序列: 忽略
+	}
+}
+
+/* 各模式共用的光标移动键, 处理了返回1 */
+static int move_key(int c)
+{
+	switch (c) {
+	case KEY_UP:    cy--; break;
+	case KEY_DOWN:  cy++; break;
+	case KEY_LEFT:  cx--; break;
+	case KEY_RIGHT: cx++; break;
+	case KEY_HOME:  cx = 0; break;
+	case KEY_END:   cx = linelen[cy]; break;
+	case KEY_DEL:   delete_char(cx); break;
+	default: return 0;
+	}
+	return 1;
 }
 
 static void normal_key(int c)
@@ -499,16 +541,17 @@ static void normal_key(int c)
 		}
 		break;
 	case ':': mode = CMDLINE; cmdlen = 0; break;
-	case '[': escape_seq(); break; // ESC已经在之前被吃掉 (见文件开头的说明)
-	default: break;                // 包括单独的ESC
+	default: move_key(c); break;   // 方向键等; 单独的Esc在普通模式下什么也不做
 	}
 }
 
 static void insert_key(int c)
 {
-	if (c == 27) {        // Esc: 回到普通模式, 光标左移一格 (和vim一致)
+	if (c == KEY_ESC) {   // Esc: 回到普通模式, 光标左移一格 (和vim一致)
 		mode = NORMAL;
 		cx--;
+	} else if (move_key(c)) {
+		// 方向键/Home/End/Delete: 留在插入模式
 	} else if (c == '\n') {
 		split_line();
 	} else if (c == 127 || c == 8) {
@@ -523,7 +566,7 @@ static void insert_key(int c)
 
 static void cmdline_key(int c)
 {
-	if (c == 27) {
+	if (c == KEY_ESC) {
 		mode = NORMAL;
 	} else if (c == '\n') {
 		run_cmd();
@@ -552,7 +595,9 @@ void main(int argc, char *argv[])
 	outs("\033[?1049h\033[2J"); // 切换到备用屏幕
 	for (;;) {
 		draw();
-		int c = getch();
+		int c = getkey();
+		if (c < 0)
+			continue;
 		if (mode != CMDLINE)
 			msg[0] = '\0';
 		if (mode == NORMAL)

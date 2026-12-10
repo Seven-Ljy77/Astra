@@ -794,3 +794,15 @@ uint64 sys_nice()
     sched_set_base_prio(myproc(), (int)level);
     return 0;
 }
+
+/*
+    带超时地等待控制台输入
+    uint32 ticks (最多等待的时钟滴答数, 0表示只查询)
+    返回可读的字节数, 超时返回0
+*/
+uint64 sys_cons_wait()
+{
+    uint32 ticks;
+    arg_uint32(0, &ticks);
+    return cons_wait(ticks);
+}

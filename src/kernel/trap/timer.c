@@ -33,6 +33,9 @@ void timer_update(void)
     system_timer.ticks ++;
     proc_wakeup(&system_timer);
     spinlock_release(&system_timer.lk);
+
+    // 在放开时钟锁之后再处理控制台: cons_wait持有cons.lk时会读时钟(加锁顺序 cons.lk -> 时钟锁)
+    cons_timer_tick();
 }
 
 // 获取当前的滴答数
