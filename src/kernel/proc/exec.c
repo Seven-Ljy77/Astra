@@ -9,11 +9,17 @@
 	将ELF文件中的segment放入内存中制定位置
 	inode逻辑区域: [seg_start, seg_start + len)
 	进程地址空间: [va_start, va_start + len), 对应的物理页是存在的
+	成功返回0; 段内容超出文件范围或读不够时返回-1 (Astra修复: 原来直接panic,
+	一个被截断的可执行文件就能让内核停机; 现在只让这次exec失败)
 */
-static void load_segment(inode_t *ip, pgtbl_t pgtbl, 
+static int load_segment(inode_t *ip, pgtbl_t pgtbl,
 	uint64 seg_start, uint64 va_start, uint32 len)
 {
 	assert(va_start % PGSIZE == 0, "load_segment: va aligned!");
+
+	/* 段内容必须完整地在文件里: 在64位上比较, 保证下面转换成uint32的文件偏移不会截断 */
+	if (seg_start > ip->disk_info.size || len > ip->disk_info.size - seg_start)
+		return -1;
 
 	pte_t *pte;
 	uint64 pa;
@@ -29,8 +35,9 @@ static void load_segment(inode_t *ip, pgtbl_t pgtbl,
 		/* 读入segment的一部分 */
 		cut_len = MIN(len - read_len, PGSIZE);
 		if (inode_read_data(ip, (uint32)seg_start + read_len, cut_len, (void*)pa, false) != cut_len)
-			panic("load_segment: read fail!");
+			return -1; /* 例如读到了文件里的空洞 */
 	}
+	return 0;
 }
 
 /* 按照segment自己声明的权限映射页面 (可写的一定可读) */
@@ -74,7 +81,8 @@ static int parse_elf(inode_t *ip, char *path, elf_image_t *img)
 
 /*
 	按Rust给出的段表载入程序, 返回new_heap_top
-	段表已经过校验: 地址页对齐、递增且不重叠, 段内容完整地位于文件内, 所以load_segment不会读不够
+	段表已经过校验: 地址页对齐、递增且不重叠, 段内容完整地位于文件内;
+	load_segment的返回值仍然检查, 作为纵深防御 (即使校验有遗漏, 也只是exec失败)
 */
 static uint64 prepare_heap_rs(pgtbl_t new_pgtbl, inode_t *ip, elf_image_t *img)
 {
@@ -87,23 +95,33 @@ static uint64 prepare_heap_rs(pgtbl_t new_pgtbl, inode_t *ip, elf_image_t *img)
 		if (top != seg_end)
 			return -1;
 		heap_top = top;
-		load_segment(ip, new_pgtbl, seg->off, seg->va, seg->file_size);
+		if (load_segment(ip, new_pgtbl, seg->off, seg->va, seg->file_size) < 0)
+			return -1;
 	}
 	return heap_top;
 }
 
-#else /* !ASTRA_RUST: 原来的C实现, RUST=0时使用, 也作为对照 */
+#else /* !ASTRA_RUST: C实现, RUST=0时使用, 也作为对照 */
 
-/* 将程序的代码区和数据区读入用户堆中, 返回new_heap_top */
+/*
+	将程序的代码区和数据区读入用户堆中, 返回new_heap_top
+	Astra修复 (只修安全问题, 格式层面的完整校验由Rust版负责):
+	  - 程序头表必须完整地在文件内, 偏移用64位计算, 不再截断成uint32
+	  - 段内容必须在文件内 (load_segment检查), 读不够时exec失败而不是内核panic
+*/
 static uint64 prepare_heap(pgtbl_t new_pgtbl, inode_t *ip, elf_header_t *eh)
 {
 	program_header_t ph;
 	uint64 new_heap_top = USER_BASE, old_heap_top = USER_BASE;
-	
-	for (uint32 off = eh->ph_off; off < eh->ph_off + eh->ph_ent_num * sizeof(ph); off += sizeof(ph))
+	uint64 ph_end = eh->ph_off + (uint64)eh->ph_ent_num * sizeof(ph);
+
+	if (ph_end < eh->ph_off || ph_end > ip->disk_info.size)
+		return -1;
+
+	for (uint64 off = eh->ph_off; off < ph_end; off += sizeof(ph))
 	{
 		// 读入一个program header
-		if (inode_read_data(ip, off, sizeof(ph), &ph, false) != sizeof(ph))
+		if (inode_read_data(ip, (uint32)off, sizeof(ph), &ph, false) != sizeof(ph)) /* off < ph_end <= 文件大小, 不会截断 */
 			return -1;
 		
 		// 判断是否有必要载入
@@ -132,7 +150,8 @@ static uint64 prepare_heap(pgtbl_t new_pgtbl, inode_t *ip, elf_header_t *eh)
 		old_heap_top = new_heap_top;
 
 		// segment读入
-		load_segment(ip, new_pgtbl, ph.off, ph.va, ph.file_size);
+		if (ph.file_size > 0xFFFFFFFFul || load_segment(ip, new_pgtbl, ph.off, ph.va, (uint32)ph.file_size) < 0)
+			return -1;
 	}
 
 	return new_heap_top;
