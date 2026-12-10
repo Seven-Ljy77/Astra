@@ -4,6 +4,7 @@
 #include "trap/mod.h"
 #include "proc/mod.h"
 #include "fs/mod.h"
+#include "rust/mod.h"
 //_entry_secondary是HSM启动其他hart的入口
 extern void _entry_secondary(void);
 
@@ -17,6 +18,9 @@ void main(void)
     {
         print_init();
         printf("cpu %d is booting with OpenSBI!\n", (int)hartid);
+#ifdef ASTRA_RUST
+        rust_init(); // Rust模块(src/kernel/rust)的入口, 打印一行确认C与Rust已链接在一起
+#endif
         pmem_init();
         kvm_init();
         mmap_init();

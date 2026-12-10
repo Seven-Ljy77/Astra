@@ -1,0 +1,4 @@
+# 使用 stable 工具链; 在装有 rustup 的机器上会自动补装 RISC-V 裸机目标
+[toolchain]
+channel = "stable"
+targets = ["riscv64gc-unknown-none-elf"]

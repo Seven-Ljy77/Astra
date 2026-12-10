@@ -1,0 +1,11 @@
+# 目标: RISC-V 64 裸机, ABI 为 lp64d, 与 C 部分的 -march=rv64gc -mabi=lp64d 一致
+[build]
+target = "riscv64gc-unknown-none-elf"
+
+[target.riscv64gc-unknown-none-elf]
+rustflags = [
+    # 对应 gcc 的 -mcmodel=medany: 内核位于 0x80200000, 需要 PC 相对寻址
+    "-C", "code-model=medium",
+    # 对应 gcc 的 -fno-omit-frame-pointer, 方便 gdb 回溯
+    "-C", "force-frame-pointers=yes",
+]

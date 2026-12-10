@@ -1,0 +1,23 @@
+# Astra 内核的 Rust 部分 (Astra 拓展)
+# 编译成 no_std 静态库 libastra_rs.a, 由 Makefile 与 C 的 .o 一起链接进 kernel.elf。
+# 不依赖任何第三方 crate, 只使用 core。
+
+[package]
+name = "astra_rs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+
+# 内核里没有栈展开机制, panic 直接转交给 C 的 panic()
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+debug = true          # 保留调试信息, gdb-multiarch 可以对 Rust 函数下断点
+codegen-units = 1

@@ -111,6 +111,23 @@ ifneq ($(filter 4 5 6 7,$(TEST)),)
 CFLAGS += -DFS_SELFTEST
 endif
 
+# Rust模块 (Astra拓展, 源码在src/kernel/rust)
+# cargo把它编译成no_std静态库libastra_rs.a, 与C的目标文件一起链接进kernel.elf
+#   make run           默认RUST=1, 需要Rust工具链和riscv64gc-unknown-none-elf目标
+#   make run RUST=0    不编译Rust, 内核完全由C构成 (没有Rust工具链的环境可以用它)
+RUST ?= 1
+# rustup默认把cargo装在~/.cargo/bin, 非交互shell的PATH里可能没有它
+CARGO ?= $(shell command -v cargo 2>/dev/null || echo $(HOME)/.cargo/bin/cargo)
+RustPath = $(KernelPath)/rust
+RUST_TARGET = riscv64gc-unknown-none-elf
+RustLib = $(TARGET)/rust/$(RUST_TARGET)/release/libastra_rs.a
+ifeq ($(RUST),1)
+CFLAGS += -DASTRA_RUST
+KernelLIB = $(RustLib)
+else
+KernelLIB =
+endif
+
 # 调试相关配置
 GDBPORT = $(shell expr `id -u` % 5000 + 25000)  # 动态计算GDB端口号
 # 根据QEMU版本选择合适的GDB调试参数
@@ -209,9 +226,19 @@ $(KERNEL_LD): kernel.ld | $(TARGET)
 $(NakedKernel): $(ELFKernel)
 	$(OBJCOPY) -O binary $< $@
 
-# 链接生成内核ELF文件
-$(ELFKernel): $(KernelOBJ) $(KERNEL_LD)
-	$(LD) $(LDFLAGS) -T $(KERNEL_LD) $(KernelOBJ) -o $@
+# 编译Rust静态库: 每次都交给cargo, 由它自己判断是否需要重新编译 (源码没变时几乎不耗时)
+# 目标目录放在target/下, make clean会一并清理; .cargo/config.toml指定了目标平台和编译参数
+.PHONY: rustlib
+rustlib: | $(TARGET)
+	cd $(RustPath) && $(CARGO) build --release --target $(RUST_TARGET) --target-dir $(abspath $(TARGET)/rust)
+
+$(RustLib): rustlib
+
+# 链接生成内核ELF文件 (RUST=1时把libastra_rs.a放在C目标文件之后, ld只取用到的部分)
+# --gc-sections: Rust的core库按函数分节, 丢掉没有被引用的节(例如浮点数格式化), 内核体积大幅减小
+KERNEL_LDFLAGS = $(LDFLAGS) --gc-sections
+$(ELFKernel): $(KernelOBJ) $(KernelLIB) $(KERNEL_LD)
+	$(LD) $(KERNEL_LDFLAGS) -T $(KERNEL_LD) $(KernelOBJ) $(KernelLIB) -o $@
 
 # 构建mkfs (它运行在宿主机Linux上, 不是我们的内核, 因此使用宿主机的gcc)
 $(MKFS): $(MKFSPath)/mkfs.c $(MKFSPath)/mkfs.h | $(TARGET)
