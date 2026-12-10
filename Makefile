@@ -72,6 +72,22 @@ USER_TEST_ELF = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.elf, $(USER_TEST_C)
 DISK_TEST_ELF = $(filter $(TARGET)/user/test_%.elf, $(USER_TEST_ELF))
 DISK_BIN_ELF  = $(filter-out $(DISK_TEST_ELF), $(USER_TEST_ELF))
 
+# Astra的C编译器gcc (Astra拓展): 源码是src/user/gcc下的多个文件, 链接成一个/bin/gcc
+GCCPath  = $(UserPath)/gcc
+GCC_C    = $(wildcard $(GCCPath)/*.c)
+GCC_OBJ  = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(GCC_C))
+GCC_ELF  = $(TARGET)/user/gcc.elf
+DISK_BIN_ELF += $(GCC_ELF)
+# gcc在Astra里用到的文本文件: 头文件放/include, crt0.s和libc.c放/lib;
+# /demo是示例程序源码, /cctest是编译器测试用例 (test_12、test_13使用)
+SYSROOT     = $(UserPath)/sysroot
+DISK_INCLUDE = $(wildcard $(SYSROOT)/include/*.h)
+DISK_LIB     = $(wildcard $(SYSROOT)/lib/*)
+DISK_DEMO    = $(wildcard $(SYSROOT)/demo/*)
+DISK_CCTEST  = $(wildcard $(SYSROOT)/cctest/*)
+# 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
+HOST_GCC = $(TARGET)/host/gcc
+
 # QEMU模拟器配置
 QEMU     = qemu-system-riscv64  # 指定QEMU程序
 QEMUOPTS = -machine virt -bios default -kernel $(ELFKernel)  # 使用OpenSBI启动S-mode内核
@@ -102,6 +118,8 @@ CFLAGS += -DLAB_SELFTEST
 MKFS_FILES =
 else
 MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
+MKFS_FILES += -d include $(DISK_INCLUDE) -d lib $(DISK_LIB)
+MKFS_FILES += $(if $(DISK_DEMO),-d demo $(DISK_DEMO)) $(if $(DISK_CCTEST),-d cctest $(DISK_CCTEST))
 endif
 ifneq ($(filter 2 3,$(TEST)),)
 CFLAGS += -DFS_TEST_BUFFER
@@ -138,7 +156,7 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 # 引入编译器生成的依赖文件(.d)
 # CFLAGS中的-MD会为每个.o生成同名的.d文件, 里面记录了该目标文件依赖的所有头文件
 # 不引入它们的话, 修改头文件(例如timer/type.h中的INTERVAL)不会触发重新编译
--include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d)
+-include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d) $(GCC_OBJ:.o=.d)
 
 .PHONY: cr
 cr:
@@ -157,7 +175,7 @@ run: build $(MKFS)
 	$(QEMU) $(QEMUOPTS)
 
 # 调试目标：启动带GDB调试的QEMU
-debug: $(ELFKernel) $(MKFS) $(USER_TEST_ELF) .gdbinit
+debug: $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF) .gdbinit
 	$(MKFS) $(DISKIMG) $(MKFS_FILES)
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
 else
@@ -167,7 +185,7 @@ run debug:
 endif
 
 # 构建目标：创建输出目录并编译内核
-build: $(TARGET) $(ELFKernel) $(MKFS) $(USER_TEST_ELF)
+build: $(TARGET) $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF)
 ifeq ($(PLATFORM),vf2)
 build: $(NakedKernel)
 endif
@@ -186,6 +204,7 @@ $(TARGET):
 	@mkdir -p $(TARGET)/kernel/fs
 	@mkdir -p $(TARGET)/kernel/syscall
 	@mkdir -p $(TARGET)/user
+	@mkdir -p $(TARGET)/user/gcc
 	@mkdir -p $(TARGET)/mkfs
 
 # 编译规则：将汇编文件(.S)编译为目标文件(.o)
@@ -215,6 +234,23 @@ $(InitcodeHeader): $(NakedUser)
 # 链接测试程序ELF (main位于USER_BASE, 由user_test.ld保证)
 $(TARGET)/user/%.elf: $(TARGET)/user/%.o $(USER_LIB_OBJ) $(USER_TEST_LD)
 	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $< $(USER_LIB_OBJ) -o $@
+
+# 链接gcc: 多个目标文件 + 用户库 (同样使用user_test.ld)
+$(GCC_ELF): $(GCC_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
+	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $(GCC_OBJ) $(USER_LIB_OBJ) -o $@
+
+# 宿主机版本的gcc: make gcc-host 之后可以在Linux上运行
+#   target/qemu/host/gcc --sysroot=src/user/sysroot hello.c -o hello
+.PHONY: gcc-host
+gcc-host: $(HOST_GCC)
+$(HOST_GCC): $(GCC_C) $(wildcard $(GCCPath)/*.h)
+	@mkdir -p $(dir $@)
+	gcc -std=gnu11 -Wall -Werror -g -O1 -DGCC_HOST -o $@ $(GCC_C)
+
+# 汇编器交叉验证: 与GNU as逐字节比较 (需要宿主机的python3和riscv64 binutils)
+.PHONY: gcc-asmcheck
+gcc-asmcheck: $(HOST_GCC)
+	sh $(GCCPath)/asmcheck.sh $(HOST_GCC) $(TARGET)/host/asmcheck
 
 # proc.c会#include initcode.h, 因此它必须等待initcode生成完毕
 $(TARGET)/kernel/proc/proc.o: $(InitcodeHeader)

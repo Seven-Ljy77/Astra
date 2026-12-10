@@ -172,7 +172,8 @@ void inode_append(inode_disk_t *ip, void *data, unsigned int len)
 }
 
 /*
-    /aaaa/bbb/ccc.elf -> ccc (取最后一级路径, 并去掉第一个'.'之后的扩展名)
+    /aaaa/bbb/ccc.elf -> ccc (取最后一级路径; 去掉".elf"扩展名, 其他扩展名保留)
+    例如 stdio.h、libc.c、crt0.s 这些放进磁盘的文本文件保持原名 (Astra拓展: gcc用到)
     name的缓冲区至少MAXLEN_FILENAME字节
 */
 static void get_name_from_path(char *path, char *name)
@@ -182,8 +183,9 @@ static void get_name_from_path(char *path, char *name)
     if (p != NULL)
         basename = p + 1;
 
-    char *dot = strchr(basename, '.');
-    int len = dot != NULL ? (int)(dot - basename) : (int)strlen(basename);
+    int len = (int)strlen(basename);
+    if (len > 4 && strcmp(basename + len - 4, ".elf") == 0)
+        len -= 4;
     if (len >= MAXLEN_FILENAME)
         len = MAXLEN_FILENAME - 1;
     memcpy(name, basename, len);
@@ -193,7 +195,7 @@ static void get_name_from_path(char *path, char *name)
 /*
     磁盘上要创建的一个节点 (根目录、子目录或者文件)
 */
-#define MAX_NODES 128
+#define MAX_NODES 256
 typedef struct node {
     inode_disk_t inode;
     unsigned int inode_num;
