@@ -62,6 +62,9 @@ static Buf *out_text, *out_data;
 static Buf out_rodata;
 static char *cur_file;
 static int cur_line;
+/* 由C编译而来的汇编里有 .file 1 "x.c" 和 .loc 1 行号: 报错时给出C源文件的行号 */
+static char *src_file;
+static int src_line;
 static int nerrors;
 
 /* 表达式的值: 第一遍中依赖地址的值还不知道 */
@@ -75,7 +78,10 @@ static void asm_error(const char *fmt, ...)
 	va_list ap;
 	va_start(ap, fmt);
 	Buf b = {0};
-	buf_printf(&b, "%s:%d: error: ", cur_file, cur_line);
+	if (src_file && src_line)
+		buf_printf(&b, "%s:%d: error: ", src_file, src_line);
+	else
+		buf_printf(&b, "%s:%d: error: ", cur_file, cur_line);
 	buf_vprintf(&b, fmt, ap);
 	buf_putc(&b, '\n');
 	os_write(2, b.data, b.len);
@@ -1173,10 +1179,25 @@ static void assemble_directive(char *name, char *args)
 		return;
 	}
 	if (seq(name, ".globl") || seq(name, ".global") || seq(name, ".local") || seq(name, ".type") ||
-	    seq(name, ".size") || seq(name, ".file") || seq(name, ".ident") || seq(name, ".option") ||
-	    seq(name, ".attribute") || seq(name, ".weak") || seq(name, ".hidden") || seq(name, ".loc") ||
+	    seq(name, ".size") || seq(name, ".ident") || seq(name, ".option") ||
+	    seq(name, ".attribute") || seq(name, ".weak") || seq(name, ".hidden") ||
 	    seq(name, ".cfi_startproc") || seq(name, ".cfi_endproc"))
 		return;   /* 没有链接器, 所有符号本来就是全局可见的 */
+	if (seq(name, ".file")) {
+		/* .file 1 "name": 记下C源文件名 (只有一个参数的旧形式忽略) */
+		char *q = schr(args, '"');
+		if (q && q != args && srchr(q, '"') > q)
+			src_file = xstrndup(q + 1, srchr(q, '"') - q - 1);
+		return;
+	}
+	if (seq(name, ".loc")) {
+		/* .loc 文件号 行号 [列号] */
+		char *p = trim(args);
+		while (*p && *p != ' ' && *p != '\t')
+			p++;
+		src_line = (int)const_value(p, "line number");
+		return;
+	}
 
 	if (seq(name, ".align") || seq(name, ".p2align")) {
 		int64_t n = const_value(args, "alignment");
@@ -1350,6 +1371,8 @@ static void run_pass(AsmInput *inputs, int n)
 	}
 	for (int f = 0; f < n; f++) {
 		cur_file = inputs[f].name;
+		src_file = NULL;
+		src_line = 0;
 		cur_sec = SEC_TEXT;   /* 每个文件开始时都在.text */
 		char *text = xstrdup(inputs[f].text);
 		int line_no = 1;

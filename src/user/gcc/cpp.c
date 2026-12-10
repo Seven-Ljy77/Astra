@@ -610,6 +610,7 @@ static bool expand_macro(Token **rest, Token *tok)
 	if (m->handler) {
 		*rest = m->handler(tok);
 		(*rest)->next = tok->next;
+		(*rest)->origin = tok;   /* 与普通的宏展开一样, 记住它来自哪里 */
 		return true;
 	}
 

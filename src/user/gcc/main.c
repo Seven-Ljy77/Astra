@@ -137,18 +137,25 @@ static void setup_include_paths(void)
 	cpp_add_include_path(format("%s/include", sysroot));
 }
 
-/* -E: 把token重新拼成源码 */
+/* -E: 把token重新拼成源码; 宏展开得到的token按宏调用所在的源码行归行 */
 static void print_tokens(Token *tok)
 {
 	Buf b = {0};
-	int line = 1;
+	File *last_file = NULL;
+	int last_line = 0;
 	for (; tok->kind != TK_EOF; tok = tok->next) {
-		if (line > 1 && tok->at_bol)
-			buf_putc(&b, '\n');
-		if (tok->has_space && !tok->at_bol)
+		Token *root = tok;
+		while (root->origin)
+			root = root->origin;
+		if (root->file != last_file || root->line_no != last_line) {
+			if (last_file)
+				buf_putc(&b, '\n');
+			last_file = root->file;
+			last_line = root->line_no;
+		} else if (tok->has_space) {
 			buf_putc(&b, ' ');
+		}
 		buf_write(&b, tok->loc, tok->len);
-		line++;
 	}
 	buf_putc(&b, '\n');
 	os_write(1, b.data, b.len);

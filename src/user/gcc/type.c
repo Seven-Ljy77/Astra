@@ -109,7 +109,8 @@ Type *func_type(Type *return_ty)
 
 Type *array_of(Type *base, int len)
 {
-	Type *ty = new_type(TY_ARRAY, base->size * (len < 0 ? 0 : len), base->align);
+	/* 长度未知的数组 (int a[]) 是不完整类型, 大小记为-1, 等初始化器确定长度后再换成完整类型 */
+	Type *ty = new_type(TY_ARRAY, len < 0 ? -1 : base->size * len, base->align);
 	ty->base = base;
 	ty->array_len = len;
 	return ty;

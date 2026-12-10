@@ -122,6 +122,14 @@ static bool is_function(Token *tok);
 static Token *function(Token *tok, Type *basety, VarAttr *attr);
 static Token *global_variable(Token *tok, Type *basety, VarAttr *attr);
 
+/* 声明列表里两个声明符之间: 少了分号是最常见的错误, 报告时把分号也列出来 */
+static Token *skip_decl_sep(Token *tok)
+{
+	if (!equal(tok, ","))
+		error_tok(tok, "expected ',' or ';' before '%.*s'", tok->len, tok->loc);
+	return tok->next;
+}
+
 static void enter_scope(void)
 {
 	Scope *sc = xalloc(sizeof(Scope));
@@ -688,7 +696,7 @@ static Type *enum_specifier(Token **rest, Token *tok)
 	int val = 0;
 	while (!consume_end(rest, tok)) {
 		if (i++ > 0)
-			tok = skip(tok, ",");
+			tok = skip_decl_sep(tok);
 		char *name = get_ident(tok);
 		tok = tok->next;
 		if (equal(tok, "="))
@@ -710,7 +718,7 @@ static Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
 	int i = 0;
 	while (!equal(tok, ";")) {
 		if (i++ > 0)
-			tok = skip(tok, ",");
+			tok = skip_decl_sep(tok);
 		Type *ty = declarator(&tok, tok, basety);
 		if (ty->kind == TY_VOID)
 			error_tok(tok, "variable declared void");
@@ -765,8 +773,13 @@ static Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
 static Token *skip_excess_element(Token *tok)
 {
 	if (equal(tok, "{")) {
-		tok = skip_excess_element(tok->next);
-		return skip(tok, "}");
+		tok = tok->next;
+		while (!consume_end(&tok, tok)) {
+			tok = skip_excess_element(tok);
+			if (!is_end(tok))
+				tok = skip(tok, ",");
+		}
+		return tok;
 	}
 	assign(&tok, tok);
 	return tok;
@@ -1010,7 +1023,8 @@ static void initializer2(Token **rest, Token *tok, Initializer *init)
 	if (equal(tok, "{")) {
 		/* 标量也可以用大括号: int x = {3}; */
 		initializer2(&tok, tok->next, init);
-		*rest = skip(tok, "}");
+		while (!consume_end(rest, tok))   /* 多余的值 (GCC只给出警告): 跳过 */
+			tok = skip_excess_element(skip(tok, ","));
 		return;
 	}
 	init->expr = assign(rest, tok);
@@ -1460,6 +1474,15 @@ static int64_t eval2(Node *node, char ***label)
 	case ND_ADD:
 		return eval2(node->lhs, label) + eval(node->rhs);
 	case ND_SUB:
+		/* 同一个对象内两个地址之差 (&a[5] - &a[0]) 是常量 */
+		if (node->rhs->ty->base) {
+			char **l1 = NULL, **l2 = NULL;
+			int64_t a = eval2(node->lhs, &l1);
+			int64_t b = eval2(node->rhs, &l2);
+			if (!l1 || !l2 || !seq(*l1, *l2))
+				error_tok(node->tok, "not a compile-time constant");
+			return a - b;
+		}
 		return eval2(node->lhs, label) - eval(node->rhs);
 	case ND_MUL:
 		return eval(node->lhs) * eval(node->rhs);
@@ -1992,7 +2015,7 @@ static void struct_members(Token **rest, Token *tok, Type *ty)
 		}
 		while (!consume(&tok, tok, ";")) {
 			if (!first)
-				tok = skip(tok, ",");
+				tok = skip_decl_sep(tok);
 			first = false;
 			Member *mem = xalloc(sizeof(Member));
 			mem->ty = declarator(&tok, tok, basety);
@@ -2292,7 +2315,7 @@ static Token *parse_typedef(Token *tok, Type *basety)
 	bool first = true;
 	while (!consume(&tok, tok, ";")) {
 		if (!first)
-			tok = skip(tok, ",");
+			tok = skip_decl_sep(tok);
 		first = false;
 		Type *ty = declarator(&tok, tok, basety);
 		if (!ty->name)
@@ -2401,7 +2424,7 @@ static Token *global_variable(Token *tok, Type *basety, VarAttr *attr)
 	bool first = true;
 	while (!consume(&tok, tok, ";")) {
 		if (!first)
-			tok = skip(tok, ",");
+			tok = skip_decl_sep(tok);
 		first = false;
 		Type *ty = declarator(&tok, tok, basety);
 		if (!ty->name)

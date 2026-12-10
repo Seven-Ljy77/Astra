@@ -90,8 +90,11 @@ bool equal(Token *tok, const char *op)
 
 Token *skip(Token *tok, const char *op)
 {
-	if (!equal(tok, op))
-		error_tok(tok, "expected '%s'", op);
+	if (!equal(tok, op)) {
+		if (tok->kind == TK_EOF)
+			error_tok(tok, "expected '%s' at end of input", op);
+		error_tok(tok, "expected '%s' before '%.*s'", op, tok->len, tok->loc);
+	}
 	return tok->next;
 }
 
@@ -197,21 +200,32 @@ static int read_escaped_char(char **new_pos, char *p)
 	}
 }
 
-static char *string_literal_end(char *p)
+/* 返回结尾引号的位置; 同一行里找不到就返回NULL */
+static char *literal_end(char *p, char quote)
 {
-	char *start = p;
-	for (; *p != '"'; p++) {
+	for (; *p != quote; p++) {
 		if (*p == '\n' || *p == '\0')
-			error_at(cur_file, start, "unclosed string literal");
-		if (*p == '\\')
+			return NULL;
+		if (*p == '\\' && p[1] != '\n' && p[1] != '\0')
 			p++;
 	}
 	return p;
 }
 
+/*
+	没有结尾引号的 ' 或 " 先当作一个单独的"游离"符号, 不立即报错:
+	它可能在 #if 0 里 (例如注释性的文字 don't), 只有留到预处理之后才是错误 (见convert_pp_tokens)
+*/
+static Token *stray_quote(char *start)
+{
+	return new_token(TK_PUNCT, start, start + 1);
+}
+
 static Token *read_string_literal(char *start)
 {
-	char *end = string_literal_end(start + 1);
+	char *end = literal_end(start + 1, '"');
+	if (!end)
+		return stray_quote(start);
 	char *buf = xalloc(end - start);
 	int len = 0;
 	for (char *p = start + 1; p < end;) {
@@ -229,8 +243,9 @@ static Token *read_string_literal(char *start)
 static Token *read_char_literal(char *start)
 {
 	char *p = start + 1;
-	if (*p == '\0' || *p == '\n')
-		error_at(cur_file, start, "unclosed char literal");
+	char *end = literal_end(p, '\'');
+	if (!end || end == p)
+		return stray_quote(start);
 	int c;
 	if (*p == '\\')
 		c = read_escaped_char(&p, p + 1);
@@ -341,6 +356,8 @@ void convert_pp_tokens(Token *tok)
 	for (Token *t = tok; t->kind != TK_EOF; t = t->next) {
 		if (t->kind == TK_IDENT && is_keyword(t))
 			t->kind = TK_KEYWORD;
+		else if (t->kind == TK_PUNCT && (t->loc[0] == '"' || t->loc[0] == '\''))
+			error_tok(t, "missing terminating %c character", t->loc[0]);
 		else if (t->kind == TK_PP_NUM) {
 			if (!convert_pp_int(t)) {
 				for (char *p = t->loc; p < t->loc + t->len; p++)
