@@ -7,6 +7,8 @@
  *   - 行编辑: 方向键、历史(上下键)、Tab补全 (控制台原始模式, 由shell自己处理, 见下面的行编辑器)
  *   - 后台任务: 命令行以 & 结尾时不等待它结束; 每次显示提示符前报告已经结束的后台任务
  *   - 内置命令 cd、pwd、exit、jobs; 提示符显示当前工作目录; clear是独立的用户程序
+ *   - Ctrl-C中断前台任务: 每个命令行(包括管道的各阶段)放进一个新的进程组, 前台任务运行期间
+ *     把控制台的前台进程组设为它, Ctrl-C的SIGINT只发给这个组; shell自己忽略SIGINT, 后台任务不在前台组里
  *   - 从标准输入逐行读取命令 (Ctrl-D退出), 所以也可以用 sh < script 批量执行
  */
 #include "help.h"
@@ -45,6 +47,7 @@ typedef struct job {
 static job_t jobs[MAX_JOBS];
 static char line_text[JOB_TEXT];  // parse会切开line, 所以先保存一份原文
 static void reap_jobs(void);
+static int shell_pgid;            // shell自己的进程组 (前台任务结束后把前台交还给它)
 
 static int is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
@@ -506,6 +509,7 @@ static void run_line(int ncmd)
 	int pids[MAX_STAGE];
 	uint32 prev_read = (uint32)-1; // 上一阶段管道的读端
 	int started = 0;
+	int pgid = 0;                  // 这一行命令的进程组号 = 第一个阶段的pid
 	for (int i = 0; i < ncmd; i++) {
 		uint32 fds[2] = {(uint32)-1, (uint32)-1};
 		if (i + 1 < ncmd && sys_pipe(fds) == (uint32)-1) {
@@ -522,6 +526,13 @@ static void run_line(int ncmd)
 			break;
 		}
 		if (pid == 0) {
+			/*
+				加入这一行命令的进程组 (第一个阶段新建组); 父进程也会对它调用一次setpgid,
+				谁先运行都一样, 保证exec之前已经在组里
+				shell忽略SIGINT, 而忽略会被fork和exec继承, 所以子进程要恢复默认动作, 否则Ctrl-C中断不了它
+			*/
+			sys_setpgid(0, pgid);
+			signal(SIGINT, SIG_DFL);
 			/* 后台任务不能和shell抢键盘输入: 第一个阶段的标准输入改为/dev/null */
 			if (background && i == 0 && cmds[0].in_file == NULL) {
 				uint32 fd = sys_open("/dev/null", OPEN_READ);
@@ -542,6 +553,9 @@ static void run_line(int ncmd)
 			run_child(&cmds[i]);
 		}
 		pids[started++] = (int)pid;
+		if (pgid == 0)
+			pgid = (int)pid;
+		sys_setpgid((int)pid, pgid);
 		/* 父进程: 关掉不再需要的管道端, 否则读者永远等不到EOF */
 		if (prev_read != (uint32)-1)
 			sys_close(prev_read);
@@ -566,10 +580,40 @@ static void run_line(int ncmd)
 		return;
 	}
 
-	/* 前台: 逐个等待本行启动的进程; 只等指定的pid, 不会误收后台任务 */
-	uint32 status;
+	/*
+		前台: 把控制台的前台进程组交给这一行命令, Ctrl-C只会打断它们;
+		逐个等待本行启动的进程 (只等指定的pid, 不会误收后台任务), 结束后把前台交还给shell
+	*/
+	sys_tcsetpgrp(pgid);
+	uint32 status = 0;
 	for (int i = 0; i < started; i++)
 		sys_waitpid(pids[i], &status, 0);
+	sys_tcsetpgrp(shell_pgid);
+	/* 和bash一样: 被Ctrl-C打断时内核已经回显了^C, 不再多说; 被kill的报告一下 */
+	if ((int)status == 128 + SIGKILL)
+		fprintf(STDOUT, "Killed\n");
+	else if ((int)status == 128 + SIGTERM)
+		fprintf(STDOUT, "Terminated\n");
+}
+
+/* 后台任务结束时的状态文字 */
+static void print_job_end(int id, int status, char *text)
+{
+	char *what = NULL;
+	if (status == 0)
+		what = "Done      ";
+	else if (status == 128 + SIGINT)
+		what = "Interrupt ";
+	else if (status == 128 + SIGKILL)
+		what = "Killed    ";
+	else if (status == 128 + SIGTERM)
+		what = "Terminated";
+	else if (status == -1)
+		what = "Fault     "; /* 非法访问等异常, 被内核终止 */
+	if (what != NULL)
+		fprintf(STDOUT, "[%d]  %s %s\n", id, what, text);
+	else
+		fprintf(STDOUT, "[%d]  Exit %d    %s\n", id, status, text);
 }
 
 /* 不阻塞地回收已经结束的后台进程; 整个任务结束时报告一次 */
@@ -591,12 +635,7 @@ static void reap_jobs(void)
 					job->status = (int)status;
 			}
 			if (job->left == 0) {
-				if (job->status == 0)
-					fprintf(STDOUT, "[%d]  Done      %s\n", j + 1, job->text);
-				else if (job->status == -1)
-					fprintf(STDOUT, "[%d]  Killed    %s\n", j + 1, job->text);
-				else
-					fprintf(STDOUT, "[%d]  Exit %d    %s\n", j + 1, job->status, job->text);
+				print_job_end(j + 1, job->status, job->text);
 				job->used = 0;
 			}
 		}
@@ -605,6 +644,12 @@ static void reap_jobs(void)
 
 void main(int argc, char *argv[])
 {
+	/* shell自成一个进程组并占据控制台前台; 自己忽略Ctrl-C (读命令行时Ctrl-C由行编辑器处理) */
+	signal(SIGINT, SIG_IGN);
+	sys_setpgid(0, 0);
+	shell_pgid = (int)sys_getpid();
+	sys_tcsetpgrp(shell_pgid);
+
 	while (1) {
 		reap_jobs();
 		/* 提示符: 当前工作目录 + " $ " (每次重新查询, cd之后立即生效) */

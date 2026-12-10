@@ -87,7 +87,20 @@ typedef struct procinfo {
     char name[16];              // 进程名
     uint64 cpu_ticks;           // 累计占用CPU的滴答数
     uint64 vsz_pages;           // 用户地址空间大小 (页数)
+    int pgid;                   // 进程组号
+    int _pad;
 } procinfo_t;
+
+/* 信号 (编号与Linux一致); 被信号终止的进程退出码为 128 + 信号号 */
+#define SIGINT  2               // 键盘中断 (Ctrl-C)
+#define SIGKILL 9               // 强制终止, 不能捕获或忽略
+#define SIGUSR1 10
+#define SIGUSR2 12
+#define SIGTERM 15
+typedef void (*sighandler_t)(int);
+#define SIG_DFL ((sighandler_t)0)   // 默认动作 (终止)
+#define SIG_IGN ((sighandler_t)1)   // 忽略
+#define SIG_ERR ((sighandler_t)-1)  // signal()失败的返回值
 
 typedef struct statfs {
     uint32 block_size;          // 块大小 (字节)
@@ -141,10 +154,13 @@ uint32 sys_cons_wait(uint32 ticks);
 uint32 sys_uname(utsname_t *u);
 uint32 sys_procinfo(uint32 slot, procinfo_t *info);
 uint32 sys_statfs(statfs_t *st);
-uint32 sys_kill(uint32 pid);
+int    sys_kill(int pid, int sig);
 uint64 sys_uptime();
 #define WAIT_NOHANG 1
 int sys_waitpid(int pid, uint32 *exit_state, uint32 options);
+sighandler_t signal(int sig, sighandler_t handler);
+int    sys_setpgid(int pid, int pgid);
+int    sys_tcsetpgrp(int pgid);
 
 /* 第二类: 其他辅助函数 */
 

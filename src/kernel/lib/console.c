@@ -20,6 +20,7 @@ void cons_init()
 	cons.raw = false;
 	cons.raw_owner = 0;
 	cons.timed_waiters = 0;
+	cons.fg_pgid = 0;
 }
 
 static void cons_putc(int c)
@@ -75,7 +76,7 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst)
 		if (cons.raw && read_len > 0 && cons.read_idx == cons.writ_idx)
 			break;
 		while (cons.read_idx == cons.writ_idx) {
-			if (p != NULL && proc_killed(p)) { // 被kill了: 返回已经读到的部分
+			if (p != NULL && proc_signal_pending(p)) { // 有信号要处理 (例如Ctrl-C): 返回已经读到的部分
 				spinlock_release(&cons.lk);
 				return read_len;
 			}
@@ -108,9 +109,15 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst)
 	return read_len;
 }
 
-/* 数据输入: UART -> cons.buf */
+/*
+    数据输入: UART -> cons.buf
+    行模式下的Ctrl-C (Astra拓展): 不放进缓冲区, 丢弃正在编辑的这一行, 回显^C,
+    并向前台进程组发送SIGINT。原始模式下Ctrl-C和其他字节一样交给程序 (shell读命令行、vim自己处理)
+*/
 void cons_edit(int c)
 {
+	int sigint_pgid = 0;
+
 	spinlock_acquire(&cons.lk);
 
 	if (cons.raw) {
@@ -126,6 +133,14 @@ void cons_edit(int c)
 
 	switch (c)
 	{
+	case Ctrl('C'): // 中断前台进程组
+		cons.edit_idx = cons.writ_idx; // 还没有提交的半行作废
+		cons_putc('^');
+		cons_putc('C');
+		cons_putc('\n');
+		sigint_pgid = cons.fg_pgid;
+		break;
+
 	case Ctrl('U'): // 删除当前行
 		while (cons.edit_idx != cons.writ_idx &&
 			cons.buf[(cons.edit_idx - 1) % CONSOLE_INPUT_BUF] != '\n')
@@ -163,6 +178,18 @@ void cons_edit(int c)
 	}
 
 	spinlock_release(&cons.lk);
+
+	/* 释放cons.lk之后再发信号: 发送要拿进程锁, 而进程退出时会在持有自己的锁之外调用cons_proc_exit, 避免锁序问题 */
+	if (sigint_pgid > 0)
+		proc_signal(-sigint_pgid, SIGINT);
+}
+
+/* 设置前台进程组 (sys_tcsetpgrp); pgid为0表示没有前台进程组, Ctrl-C不发给任何进程 */
+void cons_set_fg(int pgid)
+{
+	spinlock_acquire(&cons.lk);
+	cons.fg_pgid = pgid;
+	spinlock_release(&cons.lk);
 }
 
 /*
@@ -199,7 +226,7 @@ uint32 cons_wait(uint32 ticks)
 {
 	spinlock_acquire(&cons.lk);
 	uint64 deadline = timer_get_ticks() + ticks;
-	while (cons.read_idx == cons.writ_idx && timer_get_ticks() < deadline && !proc_killed(myproc())) {
+	while (cons.read_idx == cons.writ_idx && timer_get_ticks() < deadline && !proc_signal_pending(myproc())) {
 		cons.timed_waiters++;
 		proc_sleep(&cons.read_idx, &cons.lk); // 输入到来(cons_edit)或时钟滴答(cons_timer_tick)都会唤醒
 		cons.timed_waiters--;

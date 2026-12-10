@@ -286,10 +286,10 @@ uint32 sys_statfs(statfs_t *st)
 	return syscall(SYS_statfs, st);
 }
 
-/* 终止进程pid, 成功返回0 */
-uint32 sys_kill(uint32 pid)
+/* 向进程pid (pid<0时是进程组-pid) 发送信号sig, 成功返回0 */
+int sys_kill(int pid, int sig)
 {
-	return syscall(SYS_kill, pid);
+	return (int)syscall(SYS_kill, pid, sig);
 }
 
 /* 开机以来的时钟滴答数 (1滴答约0.1秒) */
@@ -305,4 +305,40 @@ uint64 sys_uptime()
 int sys_waitpid(int pid, uint32 *exit_state, uint32 options)
 {
 	return (int)syscall(SYS_waitpid, pid, exit_state, options);
+}
+
+/*
+	信号处理函数返回后跳到这里 (内核把处理函数的ra设成它的地址)
+	此时sp正好指向内核压在用户栈上的sigframe, 内核从sp取回被打断时的现场
+	不能写成C函数: 函数序言会移动sp; 所以用两条汇编指令直接发起sigreturn, 它不会返回
+*/
+#define __STR(x) #x
+#define STR(x) __STR(x)
+__asm__(
+	".text\n"
+	".globl __sigreturn\n"
+	"__sigreturn:\n"
+	"	li a7, " STR(SYS_sigreturn) "\n"
+	"	ecall\n");
+void __sigreturn(void);
+
+/*
+	设置信号sig的处理方式: SIG_DFL / SIG_IGN / 处理函数 (参数是信号号)
+	返回原来的处理方式, 失败(SIGKILL或非法信号)返回SIG_ERR
+*/
+sighandler_t signal(int sig, sighandler_t handler)
+{
+	return (sighandler_t)syscall(SYS_signal, sig, handler, __sigreturn);
+}
+
+/* 设置进程组: pid为0表示自己, pgid为0表示以pid为组号; 成功返回0 */
+int sys_setpgid(int pid, int pgid)
+{
+	return (int)syscall(SYS_setpgid, pid, pgid);
+}
+
+/* 设置控制台的前台进程组 (Ctrl-C发给它); 成功返回0 */
+int sys_tcsetpgrp(int pgid)
+{
+	return (int)syscall(SYS_tcsetpgrp, pgid);
 }

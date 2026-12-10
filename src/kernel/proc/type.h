@@ -116,7 +116,38 @@ typedef struct procinfo {
     char name[16];              // 进程名 (exec的程序名)
     uint64 cpu_ticks;           // 累计占用CPU的滴答数
     uint64 vsz_pages;           // 用户地址空间大小 (页数, 包括还没有分配的懒分配页)
+    int pgid;                   // 进程组号
+    int _pad;
 } procinfo_t;
+
+/*
+    信号 (Astra拓展, 见proc/signal.c)
+    编号与Linux一致; 这里实现的信号默认动作都是终止进程, 退出码为 128 + 信号号
+*/
+#define NSIG    32
+#define SIGINT  2   // 键盘中断 (Ctrl-C)
+#define SIGKILL 9   // 强制终止: 不能捕获、忽略或屏蔽
+#define SIGUSR1 10  // 用户自定义
+#define SIGUSR2 12  // 用户自定义
+#define SIGTERM 15  // 请求终止
+
+#define SIG_DFL 0   // 默认动作
+#define SIG_IGN 1   // 忽略
+
+#define SIG_BIT(sig) (1u << (sig))
+
+/*
+    投递信号时压入用户栈的现场 (sigframe)
+    保存的是trapframe中用户可见的部分: ra ~ t6 共31个寄存器和pc, 以及进入处理函数之前的屏蔽位图
+    sigreturn时原样恢复; trapframe中给内核用的字段(页表、内核栈等)不保存, 用户无法借此篡改
+*/
+#define SIGFRAME_NREG 31
+typedef struct sigframe {
+    uint64 regs[SIGFRAME_NREG]; // trapframe中从ra到t6的寄存器
+    uint64 epc;                 // 被打断的用户pc
+    uint32 blocked;             // 原来的屏蔽位图
+    uint32 sig;                 // 信号号 (调试用)
+} sigframe_t;
 
 // 单个进程最多打开N_OPEN_FILE_PER_PROC个文件
 #define N_OPEN_FILE_PER_PROC 10
@@ -134,7 +165,13 @@ typedef struct proc
     struct proc *parent;   // 父进程
     int exit_code;         // 进程退出状态(父进程关心)
     void *sleep_space;     // 进程睡眠位置(等待的资源)
-    int killed;            // 被kill了: 在返回用户态之前退出 (睡眠中的等待循环也会检查它)
+
+    // 信号 (Astra拓展, 见proc/signal.c), 由lk保护
+    uint32 sig_pending;          // 待处理的信号 (位图, 第sig位)
+    uint32 sig_blocked;          // 屏蔽的信号: 执行某信号的处理函数期间屏蔽它自己, 防止嵌套
+    uint64 sig_handler[NSIG];    // SIG_DFL / SIG_IGN / 用户处理函数地址
+    uint64 sig_restorer;         // 处理函数返回后跳到的用户态桩代码(__sigreturn)的地址
+    int pgid;                    // 进程组号 (fork继承; Ctrl-C发给控制台前台进程组的全部进程)
 
     pgtbl_t pgtbl;       // 用户态页表
     uint64 heap_top;     // 用户堆顶(以字节为单位)

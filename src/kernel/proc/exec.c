@@ -294,6 +294,8 @@ int proc_exec(char *path, char **argv)
 		p->name[i] = name[i];
 	p->name[i] = '\0';
 
+	signal_exec(p); /* 原来的信号处理函数不在新程序里了, 恢复为默认动作 */
+
 	p->pgtbl = new_pgtbl;
 	p->heap_top = new_heap_top;
 	p->heap_base = new_heap_top;

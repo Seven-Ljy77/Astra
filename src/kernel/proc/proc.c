@@ -66,6 +66,8 @@ void proc_make_first()
     proczero->tf->sp = VA_MAX - 2 * PGSIZE;
     proczero->tf->user_to_kern_epc = 0x1000;
 
+    proczero->pgid = proczero->pid; // 自成一组, 之后的进程fork时继承
+
     proczero->state = RUNNABLE;
     sched_make_runnable(proczero, SCHED_NEW);
     spinlock_release(&proczero->lk);
@@ -160,7 +162,12 @@ proc_t *proc_alloc()
         p->parent = NULL;
         p->exit_code = 0;
         p->sleep_space = NULL;
-        p->killed = 0;
+        p->sig_pending = 0;
+        p->sig_blocked = 0;
+        for (int s = 0; s < NSIG; s++)
+            p->sig_handler[s] = SIG_DFL;
+        p->sig_restorer = 0;
+        p->pgid = 0;
         p->qnext = NULL;
         p->prio = p->base_prio = 0;
         p->slice_left = 0;
@@ -267,6 +274,8 @@ int proc_fork()
     // 此时parent->tf->epc已经指向ecall的下一条指令(见trap_user_handler), 直接复制即可
     memmove(child->tf, parent->tf, sizeof(*child->tf));
     child->tf->a0 = 0;
+
+    signal_fork(parent, child); // 继承信号处理方式和进程组
 
     child->parent = parent;
     int pid = child->pid;
@@ -433,7 +442,7 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang)
             }
             spinlock_release(&child->lk);
         }
-        if (!have_child || parent->killed) { // 被kill了也不再等待
+        if (!have_child || (parent->sig_pending & ~parent->sig_blocked)) { // 有信号要处理: 不再等待
             spinlock_release(&parent->lk);
             return -1;
         }
@@ -624,6 +633,7 @@ int proc_info(int slot, uint64 user_addr)
         info.pid = p->pid;
         info.ppid = p->parent != NULL ? p->parent->pid : 0;
         info.state = p->state;
+        info.pgid = p->pgid;
         for (int i = 0; i < PROC_NAME_LEN - 1 && p->name[i]; i++)
             info.name[i] = p->name[i];
         int base_prio;
@@ -644,36 +654,3 @@ int proc_info(int slot, uint64 user_addr)
     return uvm_copyout(myproc()->pgtbl, user_addr, (uint64)&info, sizeof(info)) < 0 ? -1 : 0;
 }
 
-/*
-    终止进程pid: 只设置killed标志, 真正的退出由进程自己在返回用户态之前完成 (trap_user_return)
-    如果它正在睡眠, 把它唤醒, 各个等待循环发现killed后会提前返回
-    不能kill第一个进程(proczero); 找不到或者已经是ZOMBIE返回-1
-*/
-int proc_kill(int pid)
-{
-    if (pid == proczero->pid)
-        return -1;
-    for (int i = 0; i < N_PROC; i++) {
-        proc_t *p = &proc_list[i];
-        spinlock_acquire(&p->lk);
-        if (p->pid == pid && p->state != UNUSED && p->state != ZOMBIE) {
-            p->killed = 1;
-            if (p->state == SLEEPING) {
-                p->state = RUNNABLE;
-                sched_make_runnable(p, SCHED_WAKEUP);
-            }
-            spinlock_release(&p->lk);
-            return 0;
-        }
-        spinlock_release(&p->lk);
-    }
-    return -1;
-}
-
-bool proc_killed(proc_t *p)
-{
-    spinlock_acquire(&p->lk);
-    bool k = p->killed;
-    spinlock_release(&p->lk);
-    return k;
-}

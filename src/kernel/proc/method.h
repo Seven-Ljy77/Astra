@@ -27,11 +27,20 @@ bool sched_tick(proc_t *p);                         // 时钟滴答记账, 返�
 bool sched_should_preempt(proc_t *p);               // 有更高级别的进程在等待吗
 void sched_set_base_prio(proc_t *p, int level);     // nice
 void sched_get_stat(proc_t *p, int *prio, int *base_prio, uint64 *cpu_ticks, uint64 *nsched);
-int proc_schedstat(int pid, uint64 user_addr);
+int proc_schedstat(int pid, uint64 user_addr);     // 读取指定进程(0是自己)的调度统计信息
 int proc_info(int slot, uint64 user_addr);          // 读取进程表第slot个槽位的进程信息
-int proc_kill(int pid);
-int proc_waitpid(int pid, uint64 user_addr, bool nohang); // 等待指定子进程, 可以不阻塞                             // 标记进程为killed并唤醒它
-bool proc_killed(proc_t *p);                        // 进程是否已经被kill      // 读取指定进程(0是自己)的调度统计信息
+int proc_waitpid(int pid, uint64 user_addr, bool nohang); // 等待指定子进程, 可以不阻塞
+
+// signal.c: 信号与进程组 (Astra拓展)
+
+int proc_signal(int pid, int sig);                  // 发送信号: pid>0单个进程, pid<0进程组-pid
+bool proc_signal_pending(proc_t *p);                // 有需要立即处理的信号吗 (可中断的等待循环检查它)
+void signal_deliver(void);                          // 返回用户态之前投递一个信号 (trap_user_return调用)
+int64 signal_set_handler(int sig, uint64 handler, uint64 restorer); // 设置处理方式, 返回原来的
+uint64 signal_return(void);                         // sigreturn: 从用户栈恢复现场
+void signal_fork(proc_t *parent, proc_t *child);    // fork时继承 (持有child->lk)
+void signal_exec(proc_t *p);                        // exec成功后重置用户处理函数
+int proc_setpgid(int pid, int pgid);                // 设置进程组
 
 // exec.c: 重置进程以执行ELF文件
 

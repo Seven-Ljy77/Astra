@@ -17,6 +17,7 @@ void cons_set_raw(bool raw, int pid);
 void cons_proc_exit(int pid);
 uint32 cons_wait(uint32 ticks);
 void cons_timer_tick(void);
+void cons_set_fg(int pgid);
 
 /* uart.c: UART驱动函数 */
 

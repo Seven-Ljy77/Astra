@@ -43,6 +43,10 @@
 #define SYS_uname 43            // 系统信息
 #define SYS_procinfo 44         // 按进程表槽位读取进程信息
 #define SYS_statfs 45           // 文件系统容量信息
-#define SYS_kill 46             // 终止进程
+#define SYS_kill 46             // 发送信号 (原来只能终止进程)
 #define SYS_uptime 47           // 开机以来的时钟滴答数
 #define SYS_waitpid 48          // 等待指定子进程, 可以不阻塞
+#define SYS_signal 49           // 设置信号的处理方式
+#define SYS_sigreturn 50        // 信号处理函数返回 (只由用户库的__sigreturn调用)
+#define SYS_setpgid 51          // 设置进程组
+#define SYS_tcsetpgrp 52        // 设置控制台的前台进程组

@@ -874,15 +874,16 @@ uint64 sys_statfs()
 }
 
 /*
-    终止进程
-    uint32 pid
-    成功返回0, 进程不存在/已退出/是第一个进程返回-1
+    发送信号 (Astra拓展: 原来只能终止进程, 现在是信号机制的入口, 见proc/signal.c)
+    int pid (>0单个进程, <0进程组-pid), int sig (0只检查目标是否存在)
+    成功返回0, 目标不存在/已退出/是第一个进程/信号非法返回-1
 */
 uint64 sys_kill()
 {
-    uint32 pid;
+    uint32 pid, sig;
     arg_uint32(0, &pid);
-    return proc_kill((int)pid) < 0 ? -1 : 0;
+    arg_uint32(1, &sig);
+    return proc_signal((int)pid, (int)sig) < 0 ? -1 : 0;
 }
 
 /* 开机以来的时钟滴答数 (1滴答约0.1秒) */
@@ -906,4 +907,49 @@ uint64 sys_waitpid()
     arg_uint64(1, &addr);
     arg_uint32(2, &options);
     return proc_waitpid((int)pid, addr, (options & WAIT_NOHANG) != 0);
+}
+
+/*
+    设置信号的处理方式 (Astra拓展, 见proc/signal.c)
+    int sig, uint64 handler (SIG_DFL=0 / SIG_IGN=1 / 函数地址), uint64 restorer (用户库__sigreturn的地址)
+    返回原来的处理方式; SIGKILL或非法信号返回-1
+*/
+uint64 sys_signal()
+{
+    uint32 sig;
+    uint64 handler, restorer;
+    arg_uint32(0, &sig);
+    arg_uint64(1, &handler);
+    arg_uint64(2, &restorer);
+    return (uint64)signal_set_handler((int)sig, handler, restorer);
+}
+
+/* 信号处理函数返回: 从用户栈上的sigframe恢复现场, 返回值就是恢复出来的a0 */
+uint64 sys_sigreturn()
+{
+    return signal_return();
+}
+
+/*
+    设置进程组
+    int pid (0表示自己), int pgid (0表示以pid为组号)
+    只能设置自己或自己的子进程; 成功返回0, 失败返回-1
+*/
+uint64 sys_setpgid()
+{
+    uint32 pid, pgid;
+    arg_uint32(0, &pid);
+    arg_uint32(1, &pgid);
+    return proc_setpgid((int)pid, (int)pgid) < 0 ? -1 : 0;
+}
+
+/* 设置控制台的前台进程组 (行模式下的Ctrl-C发给它); int pgid, 0表示没有前台进程组 */
+uint64 sys_tcsetpgrp()
+{
+    uint32 pgid;
+    arg_uint32(0, &pgid);
+    if ((int)pgid < 0)
+        return -1;
+    cons_set_fg((int)pgid);
+    return 0;
 }

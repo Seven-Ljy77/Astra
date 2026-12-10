@@ -103,12 +103,12 @@ void trap_user_return()
     // 把 CPU 从“使用内核页表和内核栈执行内核代码”，转换为“使用用户页表和用户栈执行用户代码”
     // 准备第一次进入用户态或者是返回用户态，设定下一次陷入时怎么办
 
+    // 投递信号 (见proc/signal.c): 默认动作在这里终止进程, 有处理函数时改写trapframe让进程从处理函数开始执行
+    // 要在关中断之前做: 往用户栈写sigframe可能触发懒分配/写时复制/栈增长
+    signal_deliver();
+
     intr_off();
     proc_t *proc = myproc();
-
-    // 被kill的进程在回到用户态之前退出 (kill只设置标志, 见proc_kill)
-    if (proc_killed(proc))
-        proc_exit(-1);
 
     proc->tf->user_to_kern_satp = r_satp();
     proc->tf->user_to_kern_sp = proc->kstack + PGSIZE;

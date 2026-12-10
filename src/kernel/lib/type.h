@@ -68,4 +68,5 @@ typedef struct console
     bool raw;                    // 原始模式: 内核不做行编辑和回显, 收到的字节立即交给读者
     int raw_owner;               // 设置原始模式的进程pid, 它退出时自动恢复行模式
     int timed_waiters;           // 正在cons_wait中带超时等待的进程数 (时钟滴答时需要叫醒它们检查超时)
+    int fg_pgid;                 // 前台进程组: 行模式下的Ctrl-C把SIGINT发给它 (0表示没有, shell用tcsetpgrp设置)
 } console_t;

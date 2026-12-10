@@ -23,12 +23,12 @@ static int find_proc(int pid, procinfo_t *out)
 	return 0;
 }
 
-/* kill一个子进程并检查它确实以-1退出 */
+/* kill一个子进程并检查它确实被SIGKILL终止 (退出码128+9, 信号机制引入之前是-1) */
 static void kill_and_check(int pid, char *what)
 {
 	uint32 status = 0;
-	int ok = sys_kill(pid) == 0;
-	ok = ok && (int)sys_wait(&status) == pid && (int)status == -1;
+	int ok = sys_kill(pid, SIGKILL) == 0;
+	ok = ok && (int)sys_wait(&status) == pid && (int)status == 128 + SIGKILL;
 	check(ok, what);
 }
 
@@ -74,8 +74,8 @@ void main(int argc, char *argv[])
 	check(t1 - t0 >= 5 && t1 - t0 <= 7, "uptime advances by about 5 ticks across sleep(5)");
 
 	/* kill */
-	check(sys_kill(99999) == (uint32)-1, "kill of a non-existent pid fails");
-	check(sys_kill(1) == (uint32)-1, "the first process (pid 1) cannot be killed");
+	check(sys_kill(99999, SIGKILL) == -1, "kill of a non-existent pid fails");
+	check(sys_kill(1, SIGKILL) == -1, "the first process (pid 1) cannot be killed");
 
 	int pid = sys_fork();
 	if (pid == 0)

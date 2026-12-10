@@ -61,3 +61,7 @@ uint64 sys_statfs();
 uint64 sys_kill();
 uint64 sys_uptime();
 uint64 sys_waitpid();
+uint64 sys_signal();
+uint64 sys_sigreturn();
+uint64 sys_setpgid();
+uint64 sys_tcsetpgrp();
