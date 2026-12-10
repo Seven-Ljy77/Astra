@@ -15,9 +15,9 @@
   - 测试：`test_5` 覆盖错误路径与内存边界（共 37 项检查）。
   - 清理遗留的调试输出与过时注释。
 
-  - 拓展一：写时复制 fork 与懒分配；拓展二：管道、重定向与用户态 shell（含行编辑）；拓展三：多级反馈队列调度器；拓展四：系统信息与进程管理命令（uname、free、df、ps、kill、uptime、sleep）及 shell 后台任务（&、jobs）。设计与测试见 [extensions.md](extensions.md)。
+  - 拓展一：写时复制 fork 与懒分配；拓展二：管道、重定向与用户态 shell（含行编辑）；拓展三：多级反馈队列调度器；拓展四：系统信息与进程管理命令（uname、free、df、ps、kill、uptime、sleep）及 shell 后台任务（&、jobs）；拓展五：Rust 模块接入（Rust `no_std` 静态库与 C 链接进同一个内核，双向调用、输出与 panic 桥接，`RUST=0` 可退回纯 C）。设计与测试见 [extensions.md](extensions.md)。
 
-  其余拓展方向（文件系统日志、内存分配器、Rust 模块）待讨论后在此补充。
+  后续的 Rust 模块在此补充。
 
 ## 2 引用来源与授权
 
@@ -25,6 +25,7 @@
 | --- | --- | --- |
 | ECNU-OSLAB-2026 课程框架（教师提供的实验仓库） | 目录结构、数据结构定义、`virtio.c`、`sdio.c`（VisionFive2 SD 卡驱动，参考 Ailen 的实现）、`mkfs`、`console.c`、`device.c` 中的读写函数、`exec.c` 中的 `load_segment / prepare_heap / prepare_stack`、用户态 `help.c / syscall.c / test_1~4.c` 与链接脚本 | 课程资料，按教师要求使用 |
 | MIT xv6 | 整体架构思想（trampoline/trapframe、睡眠锁、buffer cache、inode 层次等） | MIT License |
+| Rust 工具链与 `core` 库 | 编译 `src/kernel/rust`；内核中链接了 `core` 的格式化等代码 | MIT / Apache-2.0 双许可 |
 
 源码中借鉴或直接来自上述来源的文件在文件头或函数处注明来源。
 
@@ -33,5 +34,6 @@
 - 工具：Claude Code（Anthropic 的命令行/桌面编码助手）。
 - 使用场景：阅读教师实验说明并整合 lab7~lab9 的代码；实现 buffer、bitmap、inode、dentry、文件层、设备文件、exec、系统调用等模块；
   编写测试程序与文档初稿；代码审查与清理。
+- 拓展阶段：与作者讨论拓展方向与设计方案；实现 Rust 模块的构建接入（crate 配置、FFI 约定、`kprintln!`、panic 桥接、Makefile 改造），并用 QEMU 启动与完整回归验证。
 - 成果：lab7~lab9 的大部分实现、`test_5`、本文档初稿。所有代码均在 QEMU 中实际运行验证，作者负责审查与取舍。
 - 交互记录由作者另行导出保存。

@@ -1,6 +1,6 @@
 # Astra
 
-Astra 是一个面向 RISC-V（RV64GC，Sv39）的小型教学操作系统内核，使用 C 与 RISC-V 汇编编写，设计参考 MIT xv6，
+Astra 是一个面向 RISC-V（RV64GC，Sv39）的小型教学操作系统内核，使用 C、RISC-V 汇编与 Rust 编写，设计参考 MIT xv6，
 起源于华东师范大学操作系统课程（ECNU-OSLAB-2026）的 9 次实验。本分支 `contest` 用于参加
 「2026 全国大学生计算机系统能力大赛·操作系统设计赛（华东区域赛）·OS 原理赛道·内核实现方向」。
 
@@ -9,12 +9,15 @@ Astra 是一个面向 RISC-V（RV64GC，Sv39）的小型教学操作系统内核
 
 ## 构建与运行
 
-依赖：`riscv64-linux-gnu-gcc` 工具链、`qemu-system-riscv64`、`xxd`、宿主机 `gcc`（用于生成磁盘映像的 mkfs）。
+依赖：`riscv64-linux-gnu-gcc` 工具链、`qemu-system-riscv64`、`xxd`、宿主机 `gcc`（用于生成磁盘映像的 mkfs）、
+Rust 工具链（rustup 安装，需要 `riscv64gc-unknown-none-elf` 目标：`rustup target add riscv64gc-unknown-none-elf`）。
+没有 Rust 工具链时可以用 `make run RUST=0` 构建纯 C 的内核。
 
 ```bash
 make run                  # 默认进入 /bin/sh, 可用 ls cat cp mv vim 等工具 (都在 /bin)
 make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_9)
 make run SCHED=rr         # 使用基础版本的轮转调度器 (默认是 MLFQ)
+make run RUST=0           # 不编译 Rust 模块 (src/kernel/rust)
 make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
@@ -25,7 +28,8 @@ make clean                # 切换 TEST / PROG 之前必须先 clean
 ## 目录结构
 
 ```
-src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}   内核
+src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}   内核 (C 与汇编)
+src/kernel/rust                                            内核的 Rust 部分 (no_std 静态库, 与 C 链接进同一个内核)
 src/user                                                   用户态: initcode、系统调用封装、测试程序
 src/mkfs                                                   磁盘映像生成工具 (运行在宿主机上)
 kernel.ld / user.ld / user_test.ld                          链接脚本
@@ -35,7 +39,7 @@ docs/                                                      设计文档
 ## 文档
 
 - [docs/labs.md](docs/labs.md)：lab1~lab9 各阶段的功能、实现要点与验证结果
-- [docs/extensions.md](docs/extensions.md)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）与拓展三（MLFQ 调度器）的设计、测试与数据
+- [docs/extensions.md](docs/extensions.md)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）与拓展五（Rust 模块）的设计、测试与数据
 - [docs/design.md](docs/design.md)：基础版本与增量贡献、引用来源与授权、AI 工具使用说明
 
 ## 许可
