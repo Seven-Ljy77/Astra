@@ -313,6 +313,8 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 | `echo` | `echo 参数...` | 输出参数 |
 | `grep` | `grep 子串 [文件...]` | 输出包含子串的行；无文件时读标准输入 |
 | `wc` | `wc [文件...]` | 行数、单词数、字节数；无文件时读标准输入 |
+| `head` | `head [-n N] [文件...]`、`head -N` | 输出前 N 行（默认 10 行）；无文件时读标准输入，可用在管道里；多个文件时每个前面输出 `==> 文件名 <==`；读够 N 行就停止 |
+| `touch` | `touch 文件...` | 文件不存在时创建空文件；已存在则不改动（inode 没有时间戳，无需更新） |
 | `mkdir` | `mkdir 目录...` | 创建目录 |
 | `rm` | `rm 路径...` | 删除文件或空目录 |
 | `cp` | `cp 源 目标`、`cp 源... 目录` | 复制普通文件；目标存在则覆盖（先删除再创建，文件系统没有截断功能）；目标是目录时保留文件名；不支持复制目录 |
@@ -393,6 +395,7 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 - **行编辑**：向 QEMU 输入脚本化按键，实际观察到 `ech`+Tab 补全为 `echo `；↑ 调出上一条命令并执行；`echo abXd` 后按两次 ← 插入 `c` 得到 `abcXd`；`/dev/`+Tab 列出 `stdin stdout stderr zero null gpt0`。
 - **插入模式方向键**：脚本化按键 `i abc ← ← X → def 回车 line2 ↑ up`，然后 Esc、`G o last` Esc、`:wq`，文件内容为 `aXbdeupf` / `line2c` / `last`，与逐步推算的光标位置一致，说明方向键没有退出插入模式；shell 中 `echo ab` 后单独按 Esc 被忽略，再按 ← 插入 `Z`，执行输出 `aZb`。
 - **工具与编辑器**：`vim`（当时名为 `vi`）新建文件并插入两行后 `:wq`，`cat` 内容正确；`gg dd p` 交换两行；修改后 `:q` 被拒绝、`:q!` 后文件不变；方向键移动后插入并保存，内容正确；`cp a.txt b.txt`、`cp a.txt b.txt d`、`mv b.txt c.txt`、`mv c.txt d` 之后 `ls d` 列出三个文件，`cat d/c.txt | wc` 输出 `2 4 27`；`mv d d2`、`cp d x` 给出错误提示；`ls dev` 列出全部 6 个设备。
+- **`touch` 与 `head`**：`touch new.txt` 创建大小为 0 的文件；对已有的 `k.txt` 执行 `touch` 后内容仍为 `keep`；`touch /nodir/x` 报错。`ls /bin | head -n 3`、`ls /bin | head -2` 分别输出前 3、2 行；`head list` 输出 10 行；`head -n 1 list k.txt` 输出两个带 `==> 文件名 <==` 标题的段落；`head -n 0` 无输出；`head /bin` 与 `head -n x` 给出错误提示。
 
 ### 2.9 磁盘布局：`/bin` 与 `/test`
 
@@ -412,13 +415,13 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 
 ```
 /
-├── bin/    cat clear cp echo grep ls mkdir mv rm sh vim wc
+├── bin/    cat clear cp echo grep head ls mkdir mv rm sh touch vim wc
 ├── test/   test_1 ~ test_8
 └── dev/    stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
 `initcode` 启动的程序也随之改变：`PROG` 以 `test_` 开头时启动 `/test/$(PROG)`，否则启动 `/bin/$(PROG)`（`Makefile` 计算出 `INIT_DIR` 传给 `initcode.c`）。默认 `make run` 启动 `/bin/sh`。
-验证：`ls /` 只显示 `bin`、`test`、`dev`；`ls /bin` 列出 12 个工具；`ls /test | wc` 输出 8 行；shell 中直接输入 `test_7 | grep passed` 输出 `all checks passed`；`/bin/echo full path` 正常执行；`vi`+Tab 补全为 `vim `；`make run PROG=test_1` ~ `test_8` 启动 `/test/test_N` 并全部通过。
+验证：`ls /` 只显示 `bin`、`test`、`dev`；`ls /bin` 列出当时的 12 个工具（之后又加入 `head`、`touch`）；`ls /test | wc` 输出 8 行；shell 中直接输入 `test_7 | grep passed` 输出 `all checks passed`；`/bin/echo full path` 正常执行；`vi`+Tab 补全为 `vim `；`make run PROG=test_1` ~ `test_8` 启动 `/test/test_N` 并全部通过。
 
 ### 2.10 限制
 
