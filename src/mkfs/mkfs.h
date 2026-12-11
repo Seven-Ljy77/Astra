@@ -1,4 +1,4 @@
-/* disk layout: [ super block | inode bitmap | inode | data bitmap | data ] */
+/* disk layout: [ super block | inode bitmap | inode | data bitmap | data | log ] */
 
 typedef enum {
     false = 0,
@@ -32,6 +32,8 @@ typedef struct super_block {
 	unsigned int data_bitmap_blocks;         // data_bitmap区域的块数量
 	unsigned int data_firstblock;            // data区域的起始块号
     unsigned int data_blocks;                // data区域的块数量
+    unsigned int log_firstblock;             // 日志区域的起始块号 (Astra拓展九; 0表示没有日志)
+    unsigned int log_blocks;                 // 日志区域的块数量 (日志头 + 数据块)
 } super_block_t;
 
 
@@ -95,6 +97,7 @@ typedef struct dentry {
 #define N_DATA_BLOCK     (5 * 512 * 512)      // 数据区域设为 5GB
 #define N_INODE          (1 << 16)            // 文件数量上限设为 65536个
 #define ROOT_INODE_NUM   0                    // 根目录的inode序号
+#define FS_SB_BLOCK      0                    // 超级块的序号
 
 // 辅助计算
 #define BIT_PER_BYTE      (8)
@@ -105,3 +108,45 @@ typedef struct dentry {
 
 // 输入参数限制 (与内核exec的限制保持一致, 同时限制了可以写入根目录的文件数量)
 #define ELF_MAXARGS          32
+
+/*------------------------关于日志(log, Astra拓展九)---------------------*/
+/* 与内核 src/kernel/fs/type.h 中的定义保持一致 */
+
+#define LOG_BLOCKS 128                        // 日志区域的块数: 1个日志头 + 127个数据块
+#define LOG_MAGIC  0x21474F4C                 // "LOG!"
+
+/* 日志头 (日志区域的第一个块) */
+typedef struct log_header {
+    unsigned int magic;                       // LOG_MAGIC
+    unsigned int n;                           // 已提交事务中的块数, 0表示日志为空
+    unsigned long long seq;                   // 事务序号
+    unsigned int checksum;                    // 校验和: 覆盖seq、n、块号和n个块的内容
+    unsigned int pad;
+    unsigned int block[LOG_BLOCKS - 1];       // 每个块写回的原位置
+} log_header_t;
+
+/* 校验和: 以32位字为单位的FNV-1a; 先覆盖日志头里的元数据, 再依次加入每个块的内容 */
+static inline unsigned int log_fnv(unsigned int h, unsigned int w)
+{
+    return (h ^ w) * 16777619u;
+}
+
+static inline unsigned int log_checksum_begin(const log_header_t *lh)
+{
+    unsigned int h = 2166136261u;
+    h = log_fnv(h, (unsigned int)lh->seq);
+    h = log_fnv(h, (unsigned int)(lh->seq >> 32));
+    h = log_fnv(h, lh->n);
+    for (unsigned int i = 0; i < lh->n && i < LOG_BLOCKS - 1; i++)
+        h = log_fnv(h, lh->block[i]);
+    return h;
+}
+
+static inline unsigned int log_checksum_add(unsigned int h, const void *block)
+{
+    const unsigned int *w = (const unsigned int *)block;
+    for (unsigned int i = 0; i < BLOCK_SIZE / 4; i++)
+        h = log_fnv(h, w[i]);
+    return h;
+}
+

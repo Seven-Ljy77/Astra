@@ -311,8 +311,12 @@ int main(int argc, char* argv[])
 	sb.data_firstblock = sb.data_bitmap_firstblock + sb.data_bitmap_blocks;
 	sb.data_blocks = N_DATA_BLOCK;
     sb.total_inodes = N_INODE;
+	/* 日志区放在数据区之后 (Astra拓展九): 前面各区域的位置与没有日志时完全相同;
+	   ftruncate得到的全0日志头表示"日志为空" */
+	sb.log_firstblock = sb.data_firstblock + sb.data_blocks;
+	sb.log_blocks = LOG_BLOCKS;
 	sb.total_blocks = 1 + sb.inode_bitmap_blocks + sb.inode_blocks
-			+ sb.data_bitmap_blocks + sb.data_blocks;
+			+ sb.data_bitmap_blocks + sb.data_blocks + sb.log_blocks;
 
     /* step-2: 创建磁盘文件 */
     disk_fd = open(argv[1], O_RDWR | O_CREAT | O_TRUNC, 0666);
@@ -416,6 +420,8 @@ int main(int argc, char* argv[])
     sb.data_firstblock = xint(sb.data_firstblock);
     sb.total_inodes = xint(sb.total_inodes);
     sb.total_blocks = xint(sb.total_blocks);
+    sb.log_firstblock = xint(sb.log_firstblock);
+    sb.log_blocks = xint(sb.log_blocks);
     memcpy(data_buf, &sb, sizeof(sb));
     block_rw(0, data_buf, true);
 

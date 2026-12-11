@@ -38,6 +38,8 @@ MKFSPath = src/mkfs
 # 磁盘映像 (由mkfs生成, QEMU启动时作为virtio磁盘挂载)
 DISKIMG = $(TARGET)/mkfs/disk.img
 MKFS = $(TARGET)/mkfs/mkfs
+# 磁盘一致性检查工具 (宿主机上运行, Astra拓展九)
+FSCK = $(TARGET)/mkfs/fsck
 # 内核链接脚本
 KERNEL_LD  = $(TARGET)/kernel/kernel.ld
 # 用户程序链接脚本 (用户程序从USER_BASE = 0x1000开始执行)
@@ -133,6 +135,17 @@ endif
 ifneq ($(filter 2 3,$(TEST)),)
 CFLAGS += -DFS_TEST_BUFFER
 endif
+# 文件系统日志 (Astra拓展九, 见src/kernel/fs/log.c)
+#   make run FSLOG=0   不使用日志, 每次修改直接写盘 (与基础版本相同, 用于对比)
+#   make run CRASH=1   内核支持断电实验 (sys_crash), 配合scripts/crashtest.sh
+# lab7/lab8的测试(TEST!=0)检查的是基础版本的行为, 始终不使用日志
+FSLOG ?= 1
+ifeq ($(FSLOG)$(TEST),10)
+CFLAGS += -DFS_LOG
+endif
+ifeq ($(CRASH),1)
+CFLAGS += -DFS_CRASH
+endif
 # Lab8的文件系统自测在内核态运行(TEST=4~7), 见src/kernel/fs/selftest.c
 ifneq ($(filter 4 5 6 7,$(TEST)),)
 CFLAGS += -DFS_SELFTEST
@@ -177,10 +190,15 @@ cr:
 	sed "s/:1234/:$(GDBPORT)/" < $^ > $@
 
 # 运行目标：先构建再启动QEMU
-.PHONY: build run debug clean
+.PHONY: build run run-keep debug clean fsck
 ifeq ($(PLATFORM),qemu)
 run: build $(MKFS)
 	$(MKFS) $(DISKIMG) $(MKFS_FILES)
+	$(QEMU) $(QEMUOPTS)
+
+# 用上一次的磁盘映像启动 (不重新生成): 检查重启后文件是否还在、日志是否被重放
+run-keep: build
+	@test -f $(DISKIMG) || { echo "no $(DISKIMG): run 'make run' first"; exit 1; }
 	$(QEMU) $(QEMUOPTS)
 
 # 调试目标：启动带GDB调试的QEMU
@@ -188,13 +206,13 @@ debug: $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF) $(DEMO_REF) .gdbinit
 	$(MKFS) $(DISKIMG) $(MKFS_FILES)
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
 else
-run debug:
+run run-keep debug:
 	@echo "PLATFORM=vf2: use U-Boot booti"
 	@exit 1
 endif
 
 # 构建目标：创建输出目录并编译内核
-build: $(TARGET) $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF) $(DEMO_REF)
+build: $(TARGET) $(ELFKernel) $(MKFS) $(FSCK) $(USER_TEST_ELF) $(GCC_ELF) $(DEMO_REF)
 ifeq ($(PLATFORM),vf2)
 build: $(NakedKernel)
 endif
@@ -294,6 +312,13 @@ $(ELFKernel): $(KernelOBJ) $(KernelLIB) $(KERNEL_LD)
 # 构建mkfs (它运行在宿主机Linux上, 不是我们的内核, 因此使用宿主机的gcc)
 $(MKFS): $(MKFSPath)/mkfs.c $(MKFSPath)/mkfs.h | $(TARGET)
 	gcc -std=gnu11 -Wall -Werror -I. -o $@ $<
+
+# 检查磁盘映像: make fsck (默认检查上一次运行的磁盘)
+$(FSCK): $(MKFSPath)/fsck.c $(MKFSPath)/mkfs.h | $(TARGET)
+	gcc -std=gnu11 -Wall -Werror -I. -o $@ $<
+
+fsck: $(FSCK)
+	$(FSCK) $(DISKIMG)
 
 # 清理目标：删除输出目录
 clean:
