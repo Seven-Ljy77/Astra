@@ -8,12 +8,13 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 
 | 命令 | 内容 | 判断标准 | 本机耗时（参考） |
 | --- | --- | --- | --- |
-| `make test` | 依次构建并运行 `/test/test_1` ~ `test_16`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 136 秒 |
+| `make test` | 依次构建并运行 `/test/test_1` ~ `test_17`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 136 秒 |
 | `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 143 秒 |
 | `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 143 秒 |
 | `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 92 秒 |
 | `make crashtest` | 断电实验（拓展九），每隔 5 次写盘取一个断电点 | 每个断电点重启后都处于完整状态，两次 `fsck` 都是 `CLEAN` | 49 秒 |
 | `make crashtest ALL=1` | 断电实验，全部断电点 | 同上 | 未单独计时 |
+| `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 21 秒 |
 
 - 只跑其中几个：`make test TESTS="9 15"`、`LABS="2 5" scripts/labtest.sh`。
 - 每个测试的完整串口输出保存在 `test-logs/` 下（已加入 `.gitignore`），失败时先看对应的 `.log`；结尾的 `summary.txt` 是汇总。
@@ -28,6 +29,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 | `scripts/regress.sh` | 回归测试。`test_1` 等到出现 `INPUT:` 再输入一行，`test_4` 等到 `Q1:` ~ `Q4:` 再依次回答，其余测试不需要输入；看到 `test sucess` / `test fail` / `panic`，或者超时（默认 600 秒）就结束 |
 | `scripts/labtest.sh` | lab7/lab8 测试的输出比对，`--update` 重新生成标准输出 |
 | `scripts/crashtest.sh` | 断电实验，见[第 9 章 9.8 节](extensions/09-fs-log.md) |
+| `scripts/jobctl.sh` | 作业控制的按键测试，见[第 11 章 11.7 节](extensions/11-job-control.md) |
 | `scripts/expected/lab_1.txt` ~ `lab_7.txt` | lab7/lab8 测试的标准输出 |
 
 等待都以"输出中出现了什么"为准，而不是固定睡几秒：GitHub 的机器比本机慢，固定的等待时间在那里很容易不够。
@@ -51,7 +53,7 @@ lab7/lab8 的测试（`TEST=1~7`）是课程框架提供的，它们不打印"�
 `.github/workflows/test.yml`：每次推送 `contest` 分支、提交 PR 或手动触发时，在 GitHub 的 Ubuntu 22.04 机器上运行。
 
 - 安装 `gcc-riscv64-linux-gnu`、`qemu-system-misc`（Ubuntu 22.04 中是 QEMU 6.2，本机开发用的是 5.1）、`opensbi`，以及 Rust stable 与 `riscv64gc-unknown-none-elf` 目标；
-- 分成 5 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`；
+- 分成 6 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`；
 - 每个任务的 `test-logs/` 作为 artifact 上传，失败时可以在 Actions 页面下载查看串口输出。
 
 CI 只放在 GitHub 上。比赛平台的 GitLab 用于提交与评测，仓库里没有 `.gitlab-ci.yml`，推送到那里不会触发任何流水线。

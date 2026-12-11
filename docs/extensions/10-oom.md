@@ -1,4 +1,4 @@
-> [← 上一章](09-fs-log.md) · [文档索引](../README.md) · [下一章 →](11-references.md)
+> [← 上一章](09-fs-log.md) · [文档索引](../README.md) · [下一章 →](11-job-control.md)
 
 # 10 内存耗尽时内核不 panic
 
@@ -139,4 +139,4 @@ all checks passed
 
 ---
 
-> [← 上一章](09-fs-log.md) · [文档索引](../README.md) · [下一章 →](11-references.md)
+> [← 上一章](09-fs-log.md) · [文档索引](../README.md) · [下一章 →](11-job-control.md)

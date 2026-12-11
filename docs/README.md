@@ -9,7 +9,7 @@
 | 内核由哪些模块组成、它们怎么配合 | [architecture.md](architecture.md)：分层结构、启动流程、地址空间、系统调用路径、文件系统格式、测试一览 |
 | 课程实验（基础版本）各阶段做了什么 | [labs.md](labs.md)：lab1 ~ lab9 的功能、源码与验证结果 |
 | 在基础版本之上做了哪些拓展 | 下面的[拓展改造](#拓展改造)表，每一章一个文件 |
-| 怎么运行测试、CI 做了什么 | [testing.md](testing.md)：`make test / labtest / crashtest`、预期失败、GitHub Actions |
+| 怎么运行测试、CI 做了什么 | [testing.md](testing.md)：`make test / labtest / crashtest / jobtest`、预期失败、GitHub Actions |
 | 比赛要求披露的内容 | [design.md](design.md)：基础版本、增量贡献、回归测试、引用来源、AI 工具使用说明 |
 
 ## 文件一览
@@ -32,7 +32,8 @@ docs/
     ├── 08-gcc.md
     ├── 09-fs-log.md
     ├── 10-oom.md
-    └── 11-references.md
+    ├── 11-job-control.md
+    └── 12-references.md
 ```
 
 ## 拓展改造
@@ -52,7 +53,8 @@ docs/
 | [8 C 编译器 gcc](extensions/08-gcc.md) | 在 Astra 里编译 C 程序：预处理、语法分析、栈式代码生成、两遍汇编器、ELF 输出，去掉未用到的代码；磁盘上的头文件与 libc；`mkfs` 支持一级间接映射 | `src/user/gcc/` `src/user/sysroot/` `src/mkfs/mkfs.c` | — | `test_12`（汇编器）、`test_13`（450 项语言检查与错误用例）、`test_14`（与 GCC 编译结果对比）、`make gcc-asmcheck` | — |
 | [9 文件系统日志](extensions/09-fs-log.md) | 事务与日志、带校验和的提交记录、位图块单独预留、延迟提交（写回）与 `update` 进程；断电实验与宿主机 `fsck`；lab7 测试调用只在 `TEST≠0` 时提供 | `fs/log.c` `fs/buffer.c` `fs/fs.c` `src/mkfs/fsck.c` `scripts/crashtest.sh` | 53 `sync` 54 `fsstat` 55 `crash`，23~34 改为只在 `TEST≠0` 时提供 | `test_15`、断电实验、`fsbench` | `FSLOG=0`、`CRASH=1` |
 | [10 内存耗尽时不 panic](extensions/10-oom.md) | 页表页申请失败时错误逐层传回：fork/exec/brk 返回 -1，缺页时只终止该进程；内核页耗尽时磁盘缓冲区交还页面；修复栈增长失败后的重复映射 | `mem/kvm.c` `mem/pmem.c` `mem/uvm.c` `proc/proc.c` `fs/buffer.c` | — | `test_16` | — |
-| [11 引用说明](extensions/11-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
+| [11 作业控制](extensions/11-job-control.md) | 停止状态与 `SIGSTOP/SIGTSTP/SIGTTIN/SIGCONT`；`waitpid` 报告停止；被停止打断的系统调用在继续后重新执行；Ctrl-Z；后台读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`；shell 的 `fg` `bg` `jobs` | `proc/signal.c` `proc/proc.c` `syscall/syscall.c` `lib/console.c` `user/sh.c` | 扩展 48 `waitpid`（`WAIT_UNTRACED`） | `test_17`、`make jobtest`（按键） | — |
+| [12 引用说明](extensions/12-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
 
 对照开关是编译选项，切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。
 

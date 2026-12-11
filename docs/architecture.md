@@ -141,7 +141,7 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 
 ## 5 进程与调度
 
-- 进程表是静态数组 `proc_list[N_PROC]`（`N_PROC = 32`），状态为 `UNUSED → RUNNABLE ⇄ RUNNING → SLEEPING / ZOMBIE`。
+- 进程表是静态数组 `proc_list[N_PROC]`（`N_PROC = 32`），状态为 `UNUSED → RUNNABLE ⇄ RUNNING → SLEEPING / ZOMBIE`，以及作业控制的 `STOPPED`（[拓展十一](extensions/11-job-control.md)）。
 - 每个核运行一个 `proc_scheduler()` 循环：从 MLFQ 中取出进程，用 `swtch` 切换到它的内核上下文；进程通过 `proc_sched()` 切回调度器。
 - 调度策略（`proc/sched.c`，[拓展三](extensions/03-mlfq.md)）：4 级队列，用完时间片降级，睡眠后保持级别并放到队头，周期性提升；唤醒高优先级进程时用 IPI 通知正在运行低优先级进程的核；没有进程可运行时执行 `wfi`。编译时加 `SCHED=rr` 可换回基础版本的轮转调度。
 - 时钟中断每 `INTERVAL = 1e6` 个周期一次（约 0.1 秒，一个"滴答"），只有 0 号核累加全局滴答数。
@@ -200,4 +200,6 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 | `test_12` ~ `test_14` | 汇编器、C 语言 450 项检查、与 GCC 编译结果对比 | [拓展八](extensions/08-gcc.md) |
 | `test_15` | 文件系统日志：合并写入、大写入拆分、并发写入、删除 | [拓展九](extensions/09-fs-log.md) |
 | `test_16` | 内核页、用户页耗尽时 fork 失败、进程被终止而内核继续运行；磁盘缓冲区交还页面 | [拓展十](extensions/10-oom.md) |
+| `test_17` | 作业控制：停止与继续、`waitpid` 报告停止、系统调用重新执行、孤儿进程、`SIGTTIN` | [拓展十一](extensions/11-job-control.md) |
 | `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |
+| `scripts/jobctl.sh` | 作业控制的按键测试：Ctrl-Z、`jobs`、`ps`、`bg`、`fg` | [拓展十一](extensions/11-job-control.md) |

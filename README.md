@@ -15,14 +15,14 @@ Rust 工具链（rustup 安装，需要 `riscv64gc-unknown-none-elf` 目标：`r
 
 ```bash
 make run                  # 默认进入 /bin/sh, 可用 ls cat cp mv vim 等工具 (都在 /bin)
-make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_16)
+make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_17)
 make run SCHED=rr         # 使用基础版本的轮转调度器 (默认是 MLFQ)
 make run RUST=0           # 不编译 Rust 模块 (src/kernel/rust)
 make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
 make run FSLOG=0          # 文件系统不使用日志, 每次修改直接写盘 (与基础版本相同)
 make run-keep             # 用上一次的磁盘映像启动 (make run 每次都会重新生成磁盘)
 make fsck                 # 在宿主机上检查磁盘映像的一致性
-make test                 # 回归: 依次运行 test_1 ~ test_16 (另有 make labtest、make crashtest, 见 docs/testing.md)
+make test                 # 回归: 依次运行 test_1 ~ test_17 (另有 make labtest、make crashtest、make jobtest, 见 docs/testing.md)
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
 
@@ -59,7 +59,7 @@ docs/                                                      设计文档
 - [docs/README.md](docs/README.md)：文档索引与阅读顺序
 - [docs/architecture.md](docs/architecture.md)：架构总览（模块分层、启动流程、地址空间、系统调用路径、文件系统格式、测试一览）
 - [docs/labs.md](docs/labs.md)：lab1~lab9 各阶段的功能、实现要点与验证结果
-- [docs/extensions/](docs/README.md#拓展改造)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）、拓展七（信号机制与 Ctrl-C）、拓展八（C 编译器 gcc）、拓展九（文件系统日志）与拓展十（内存耗尽时不 panic）的设计、测试与数据，每章一个文件
+- [docs/extensions/](docs/README.md#拓展改造)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）、拓展七（信号机制与 Ctrl-C）、拓展八（C 编译器 gcc）、拓展九（文件系统日志）、拓展十（内存耗尽时不 panic）与拓展十一（作业控制）的设计、测试与数据，每章一个文件
 - [docs/design.md](docs/design.md)：基础版本、增量贡献与回归测试、引用来源与授权、AI 工具使用说明
 
 ## 许可
