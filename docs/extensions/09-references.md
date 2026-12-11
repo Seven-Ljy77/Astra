@@ -1,0 +1,17 @@
+> [← 上一章](08-gcc.md) · [文档索引](../README.md)
+
+# 9 引用说明
+
+- 管道的环形缓冲区与睡眠/唤醒的整体思路与 MIT xv6 的 pipe 相似；本实现自行编写，在字节计数、与 `file_t` 的集成和关闭语义上有所不同。
+- COW 使用 PTE 保留位做标记是通用做法。
+- MLFQ 的规则（多级队列、用完时间片降级、睡眠保持级别、周期性提升）来自经典教材 Remzi H. Arpaci-Dusseau 等《Operating Systems: Three Easy Pieces》第 8 章的思想；代码为本项目自行编写，唤醒放队头、IPI 抢占、`wfi` 空闲等是本项目的设计。
+- 终端控制使用标准 ANSI/VT100 转义序列。
+- 信号机制（发送/投递分离、在用户栈上保存现场、`sigreturn`、进程组与终端前台进程组、`128 + 信号号` 的退出码惯例）沿用 Unix/POSIX 的设计，参考了 xv6 的 kill 实现思路与 Linux 的公开文档（`signal(7)`、`setpgid(2)`、`tcsetpgrp(3)`）；代码为本项目自行编写。
+- ELF 文件格式与各字段含义依据 System V ABI 的 ELF 规范与 RISC-V ELF psABI（`EM_RISCV = 243`）；校验逻辑为本项目自行设计编写。
+- Rust 与 C 混合链接的方式（`no_std` 静态库、`extern "C"`、`#[panic_handler]`）是 Rust 嵌入式/裸机开发的通用做法，参考 Rust 官方文档《The Embedonomicon》与 `core` 库文档；代码为本项目自行编写。
+- C 编译器（[第 8 章](08-gcc.md)）的整体结构（预处理 token 与 hideset 宏展开、递归下降分析、栈式代码生成、用 `Initializer` 树处理初始化器）参考了 Rui Ueyama 的 chibicc（MIT License）的设计思路，宏展开算法出自 Dave Prosser 的 C 预处理器算法；指令编码依据《The RISC-V Instruction Set Manual》，调用约定、寄存器名与 `li` 的分解方式依据 RISC-V ELF psABI 与 GNU as 的行为（用 `make gcc-asmcheck` 逐字节对照）；`malloc` 的空闲链表算法来自 Kernighan 与 Ritchie《The C Programming Language》第 8.7 节，`rand` 使用 C 标准中给出的示例实现，词频统计示例中的 FNV-1a 是公开的哈希算法。编译器、汇编器、C 库与测试代码均为本项目自行编写，没有复制上述来源的代码。
+- 其余内容为本项目原创。
+
+---
+
+> [← 上一章](08-gcc.md) · [文档索引](../README.md)

@@ -1,0 +1,196 @@
+# Astra 架构总览
+
+> [文档索引](README.md)
+
+本文从整体上说明 Astra 由哪些模块组成、它们之间如何调用，以及启动、地址空间、系统调用、文件系统这几条主线。
+各模块的实现细节见 [labs.md](labs.md)（基础版本）与 [extensions/](README.md#拓展改造)（拓展）。本文中的常量都摘自源码，修改源码时请一起更新。
+
+## 1 分层结构
+
+```mermaid
+flowchart TB
+    subgraph U["用户态 (U-mode)"]
+        direction LR
+        SH["sh / vim / ls cat grep ...<br/>src/user"]
+        GCC["gcc 编译器<br/>src/user/gcc"]
+        LIBC["系统调用封装 syscall.c<br/>磁盘上的 libc.c"]
+        TEST["test_1 ~ test_14"]
+    end
+
+    subgraph K["内核 (S-mode)"]
+        direction TB
+        TRAP["trap：trampoline / 用户与内核 trap / PLIC / 时钟"]
+        SYS["syscall：系统调用分发与参数读取"]
+        subgraph CORE[" "]
+            direction LR
+            PROC["proc：进程、MLFQ 调度、exec、信号"]
+            MEM["mem：物理页、内核/用户页表、COW 与懒分配、mmap"]
+            FS["fs：文件 → inode/目录 → buffer → virtio，管道、设备文件"]
+        end
+        LIB["lib：uart、console、printf、字符串"]
+        LOCK["lock：自旋锁、睡眠锁"]
+        RUST["rust：no_std 静态库（ELF 校验、kprintln!）"]
+    end
+
+    HW["QEMU virt：OpenSBI、UART 16550、PLIC、virtio-blk、2 个 hart"]
+
+    U -- "ecall" --> TRAP
+    TRAP --> SYS --> CORE
+    PROC --> RUST
+    CORE --> LIB
+    CORE --> LOCK
+    FS -- "MMIO / 中断" --> HW
+    LIB -- "MMIO / 中断" --> HW
+    TRAP -- "SBI 调用：定时器、IPI、启动 hart" --> HW
+```
+
+| 目录 | 职责 | 主要文件 | 来源阶段 |
+| --- | --- | --- | --- |
+| `src/kernel/boot` | 入口、清 BSS、每核初始栈 | `entry.S` `start.c` | lab1 |
+| `src/kernel/arch` | CSR 读写、SBI 调用（HSM、TIME、IPI、SRST） | `method.h` `sbi.c` | lab1 |
+| `src/kernel/lib` | 串口、控制台（行模式/原始模式、前台进程组）、`printf` | `uart.c` `console.c` `print.c` | lab1、lab9、拓展二/七 |
+| `src/kernel/lock` | 自旋锁（中断嵌套计数）、睡眠锁 | `spinlock.c` `sleeplock.c` | lab2 |
+| `src/kernel/mem` | 物理页与引用计数、内核页表、用户页表、缺页处理、mmap 区域 | `pmem.c` `kvm.c` `uvm.c` `mmap.c` | lab2、lab5、拓展一 |
+| `src/kernel/trap` | trampoline、用户/内核 trap 处理、PLIC、时钟 | `trampoline.S` `trap.S` `trap_user.c` `trap_kernel.c` `plic.c` `timer.c` | lab3、lab4 |
+| `src/kernel/proc` | 进程表、fork/exit/wait、睡眠与唤醒、调度器、exec、信号 | `proc.c` `sched.c` `exec.c` `signal.c` `swtch.S` | lab4~6、lab9、拓展三/四/七 |
+| `src/kernel/syscall` | 系统调用表与参数读取 | `syscall.c` `sysfunc.c` | lab5 起 |
+| `src/kernel/fs` | 磁盘驱动、块缓冲、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二 |
+| `src/kernel/rust` | Rust 部分：ELF 解析、输出与 panic 桥接 | `src/elf.rs` `src/console.rs` | 拓展五/六 |
+| `src/user` | initcode、系统调用封装、shell 与工具、测试程序 | `initcode.c` `syscall.c` `sh.c` `vim.c` `test_*.c` | lab4 起、拓展二/四/七 |
+| `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `asm.c` `elf.c` | 拓展八 |
+| `src/user/sysroot` | 磁盘上的头文件、C 库、示例与编译器测试 | `include/` `lib/libc.c` `demo/` `cctest/` | 拓展八 |
+| `src/mkfs` | 在宿主机上生成磁盘映像 | `mkfs.c` | lab7 起、拓展二/八 |
+
+## 2 启动流程
+
+```
+OpenSBI (M-mode)
+  └─ boot/entry.S  _entry            S-mode, 关中断; 主核清 BSS, 记录 boot_hartid, 设置 CPU_stack
+       └─ boot/start.c  start()      关闭分页, hartid 写入 tp
+            └─ main.c  main()
+                 ├─ 主核: print_init → [rust_init] → pmem_init → kvm_init → mmap_init
+                 │        → virtio_disk_init → trap_kernel_init (PLIC、系统时钟)
+                 │        → proc_init → proc_make_first (第一个进程, 运行 initcode)
+                 │        → initialized = 1 → sbi_hart_start 启动其余 hart (入口 _entry_secondary)
+                 ├─ 其余核: 等待 initialized
+                 └─ 每个核: kvm_inithart (开启分页) → trap_kernel_inithart → timer_init
+                            → proc_scheduler()  (永不返回)
+```
+
+第一个进程（proczero）第一次返回用户态之前，在 `proc_return()` 里调用 `fs_init()`：读超级块、初始化各级缓存、确保 `/dev` 下的设备文件存在，再为自己打开 fd 0/1/2 并把根目录设为工作目录。文件系统初始化要读磁盘、会睡眠，所以只能放在进程上下文中做。
+之后它运行 `initcode`：`fork` 出子进程 `exec` 启动 shell（或 `make run PROG=...` 指定的程序），自己 `wait` 它结束后打印 `test sucess / test fail`，然后空转。
+
+## 3 地址空间
+
+### 3.1 物理内存（QEMU `-m 130M`）
+
+```
+0x8000_0000  OpenSBI
+0x8020_0000  KERNEL_BASE   内核代码 (.text, 只读可执行)
+             KERNEL_DATA   内核数据 (.rodata .data .bss, 含 buffer 节点表、进程表等静态数组)
+             ALLOC_BEGIN   ┬ 内核页区: KERN_PAGES = 1024 页 (4MB) —— 页表、trapframe、内核栈、管道、exec 缓冲
+                           ┴ 用户页区: 其余页面 —— 用户数据页、buffer 的数据页; 每页一个引用计数 (COW 共享)
+             ALLOC_END = KERNEL_BASE + 128MB
+```
+
+两个区域各自用一条空闲页链表管理（`mem/pmem.c`），空闲页的前 8 字节就是链表指针。
+
+### 3.2 内核虚拟地址空间（`mem/kvm.c`）
+
+- `KERNEL_BASE ~ ALLOC_END` 与 MMIO（UART `0x1000_0000`、virtio `0x1000_1000`、PLIC `0x0c00_0000`）都是**恒等映射**，所以内核可以直接用物理地址访问任何页。
+- `TRAMPOLINE`（`VA_MAX - 4KB`）映射 `trampoline.S` 所在的页。
+- 每个进程槽位 `i` 的内核栈映射在 `KSTACK(i) = TRAPFRAME - (i + 1) × 8KB`，只映射一页，下面空出一页作为保护页，栈溢出会立即缺页。
+
+### 3.3 用户虚拟地址空间（`mem/type.h`，`VA_MAX = 2^38`）
+
+```
+VA_MAX - 4KB   TRAMPOLINE        与内核页表映射同一物理页 (只有内核可访问)
+VA_MAX - 8KB   TRAPFRAME         本进程的 trapframe
+               ↓ 用户栈          从 TRAPFRAME 向下, 缺页时按需增长, 最多 16MB
+MMAP_END       ─────────
+               mmap 区域         [MMAP_BEGIN, MMAP_END) 共 64MB, 懒分配
+MMAP_BEGIN     ─────────
+               ↑ 堆              brk 向上增长, 懒分配
+               程序映像          .text .rodata .data .bss (exec 时载入)
+0x1000         USER_BASE
+0x0            不映射            空指针访问会触发缺页并终止进程
+```
+
+fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、栈的页面在第一次访问时才分配。两者都由 `uvm_fault()` 统一处理（[拓展一](extensions/01-cow-lazy.md)）。
+
+## 4 一次系统调用的路径
+
+```
+用户程序  ecall (a7 = 系统调用号, a0~a5 = 参数)
+  → trampoline.S  user_vector      保存用户寄存器到 TRAPFRAME, 切换到内核页表和内核栈
+  → trap_user.c  trap_user_handler()
+        scause = 8   系统调用  → syscall.c  syscall()  按 a7 查表调用 sys_xxx(), 返回值写回 a0
+        scause = 13/15 缺页    → uvm_fault()  COW / 懒分配; 失败则终止进程
+        scause = 9   外部中断  → PLIC: UART 输入 或 virtio 完成
+        scause = 5   时钟中断  → sched_tick(): 时间片用完则让出 CPU
+        scause = 1   软件中断  → 其他核发来的 IPI: 有更高优先级的进程就绪
+  → trap_user_return()
+        signal_deliver()             有待处理信号则在用户栈上建立信号帧 (拓展七)
+  → trampoline.S  user_return      切回用户页表, 恢复寄存器, sret
+```
+
+内核读写用户内存一律通过 `uvm_copyin / uvm_copyout / uvm_copyin_str`：它们逐页检查用户页表的权限，遇到懒分配页或 COW 页时先调用 `uvm_fault()`，地址非法时返回 -1，而不是让内核出错。
+系统调用号的完整列表见 `src/user/syscall_num.h`（1~52，其中 23~34 是 lab7 测试用的块/缓冲区接口）。
+
+## 5 进程与调度
+
+- 进程表是静态数组 `proc_list[N_PROC]`（`N_PROC = 32`），状态为 `UNUSED → RUNNABLE ⇄ RUNNING → SLEEPING / ZOMBIE`。
+- 每个核运行一个 `proc_scheduler()` 循环：从 MLFQ 中取出进程，用 `swtch` 切换到它的内核上下文；进程通过 `proc_sched()` 切回调度器。
+- 调度策略（`proc/sched.c`，[拓展三](extensions/03-mlfq.md)）：4 级队列，用完时间片降级，睡眠后保持级别并放到队头，周期性提升；唤醒高优先级进程时用 IPI 通知正在运行低优先级进程的核；没有进程可运行时执行 `wfi`。编译时加 `SCHED=rr` 可换回基础版本的轮转调度。
+- 时钟中断每 `INTERVAL = 1e6` 个周期一次（约 0.1 秒，一个"滴答"），只有 0 号核累加全局滴答数。
+- 睡眠与唤醒使用 xv6 风格的 `proc_sleep(chan, lock) / proc_wakeup(chan)`；信号（[拓展七](extensions/07-signal.md)）可以打断可中断的等待。
+
+## 6 文件系统
+
+### 6.1 层次
+
+```
+系统调用   sys_open / sys_read / sys_write / sys_pipe ...     syscall/sysfunc.c
+文件层     file_t (N_FILE = 128): 数据文件、目录、设备、管道   fs/fs.c  fs/pipe.c  fs/device.c
+路径与目录 path_to_inode, dentry_search/add/delete           fs/dentry.c
+inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode.c
+分配       inode 位图 / 数据块位图, 空闲计数                  fs/bitmap.c
+块缓冲     buffer_t (最多 16384 个), 哈希查找 + 双链表 LRU    fs/buffer.c
+驱动       virtio-blk (MMIO, 中断完成)                        fs/virtio.c
+```
+
+锁：inode 与 buffer 各有一把睡眠锁保护内容，缓存表本身由自旋锁保护；会读写磁盘的操作都不能在持有自旋锁时进行。
+
+### 6.2 磁盘格式（块大小 4KB）
+
+```
+块 0        超级块 (magic 0x12341234, 各区域的起始块号与块数)
+            inode 位图
+            inode 区   每个 inode_disk 64 字节: type major minor nlink size index[13]
+            数据块位图
+            数据区
+```
+
+- `index[0..9]` 直接映射（40KB），`index[10..11]` 一级间接（+8MB），`index[12]` 二级间接。
+- 目录的数据只占一个块，每项 64 字节（名字最长 60 字节），所以一个目录最多 64 项。
+- 根目录是 0 号 inode。设备文件（`/dev/stdin` 等）是 `type = DEVICE` 的 inode，用主设备号区分驱动。
+- 写入是同步的：修改位图、inode、目录项时都立即写回磁盘，没有日志。
+
+### 6.3 磁盘映像的内容
+
+`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc）、`/test`（test_1 ~ test_14）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试），`/dev` 由内核启动时创建。
+
+## 7 测试一览
+
+| 测试 | 覆盖内容 | 文档 |
+| --- | --- | --- |
+| `TEST=1~7` | lab7/lab8 的内核态与用户态自测（buffer、位图、inode、目录） | [labs.md](labs.md) |
+| `test_1` ~ `test_4` | 教师提供的 lab9 测试：文件读写、目录、设备、exec | [labs.md](labs.md) |
+| `test_5` | 错误路径与内存边界（37 项） | [design.md](design.md) |
+| `test_6` | 写时复制与懒分配 | [拓展一](extensions/01-cow-lazy.md) |
+| `test_7` | 管道、`dup2`、`getcwd` | [拓展二](extensions/02-pipe-shell.md) |
+| `test_8` | MLFQ 调度 | [拓展三](extensions/03-mlfq.md) |
+| `test_9` | 系统信息、`kill`、`waitpid` | [拓展四](extensions/04-proc-mgmt.md) |
+| `test_10` | 18 个畸形 ELF 用例 | [拓展六](extensions/06-rust-elf.md) |
+| `test_11` | 信号、进程组 | [拓展七](extensions/07-signal.md) |
+| `test_12` ~ `test_14` | 汇编器、C 语言 450 项检查、与 GCC 编译结果对比 | [拓展八](extensions/08-gcc.md) |

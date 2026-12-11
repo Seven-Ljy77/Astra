@@ -51,8 +51,10 @@ docs/                                                      设计文档
 
 ## 文档
 
+- [docs/README.md](docs/README.md)：文档索引与阅读顺序
+- [docs/architecture.md](docs/architecture.md)：架构总览（模块分层、启动流程、地址空间、系统调用路径、文件系统格式、测试一览）
 - [docs/labs.md](docs/labs.md)：lab1~lab9 各阶段的功能、实现要点与验证结果
-- [docs/extensions.md](docs/extensions.md)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）、拓展七（信号机制与 Ctrl-C）与拓展八（C 编译器 gcc）的设计、测试与数据
+- [docs/extensions/](docs/README.md#拓展改造)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）、拓展七（信号机制与 Ctrl-C）与拓展八（C 编译器 gcc）的设计、测试与数据，每章一个文件
 - [docs/design.md](docs/design.md)：基础版本、增量贡献与回归测试、引用来源与授权、AI 工具使用说明
 
 ## 许可

@@ -1,7 +1,7 @@
 # 设计说明：基础版本、增量贡献、引用来源与 AI 工具
 
 本文集中说明比赛要求披露的内容：哪些是基础版本、哪些是本项目的增量贡献、借鉴了哪些来源、如何使用了 AI 工具。
-各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions.md](extensions.md)（拓展一~拓展八）。
+各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions/](README.md#拓展改造)（拓展一~拓展八，每章一个文件）；模块之间的整体关系见 [architecture.md](architecture.md)。
 
 ## 1 基础版本
 
@@ -32,25 +32,25 @@
 
 | 拓展 | 内容 | 测试 |
 | --- | --- | --- |
-| 一 写时复制与懒分配 | fork 不复制数据页；堆、mmap、栈按需分配；统一的缺页处理 | `test_6` |
-| 二 管道与 shell | 管道、重定向、控制台原始模式；带行编辑与 Tab 补全的 shell；`cat` `grep` `wc` `cp` `mv` 等工具与类 vim 编辑器 | `test_7`、按键脚本 |
-| 三 MLFQ 调度器 | 4 级反馈队列、降级、睡眠保持级别、周期提升、IPI 抢占、`wfi` 空闲；`SCHED=rr` 可回到轮转调度 | `test_8` |
-| 四 系统信息与进程管理 | `uname` `free` `df` `ps` `kill` `uptime` `sleep` 命令；shell 后台任务 `&` 与 `jobs`、`waitpid` | `test_9` |
-| 五 Rust 模块接入 | Rust `no_std` 静态库与 C 链接进同一个内核；双向调用、输出与 panic 桥接；`RUST=0` 可退回纯 C | 启动与完整回归 |
-| 六 Rust ELF 解析 | exec 的 ELF 校验与解析用 Rust 重写：边界检查、溢出检查、不截断。Rust 版能正确拒绝基础版本处理不当的 7 类畸形文件；C 侧同时修复了"截断的可执行文件让内核 panic"与偏移被截断成 32 位的问题 | `test_10`（18 个畸形 ELF 用例） |
-| 七 信号机制与 Ctrl-C | 信号的发送与投递、用户处理函数与 sigreturn；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `test_11`、按键脚本 |
-| 八 C 编译器 gcc | 自行编写的 `/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；磁盘上的头文件与约 1600 行的 C 库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 9 个示例程序与宿主机 GCC 编译的版本对比输出） |
+| [一 写时复制与懒分配](extensions/01-cow-lazy.md) | fork 不复制数据页；堆、mmap、栈按需分配；统一的缺页处理 | `test_6` |
+| [二 管道与 shell](extensions/02-pipe-shell.md) | 管道、重定向、控制台原始模式；带行编辑与 Tab 补全的 shell；`cat` `grep` `wc` `cp` `mv` 等工具与类 vim 编辑器 | `test_7`、按键脚本 |
+| [三 MLFQ 调度器](extensions/03-mlfq.md) | 4 级反馈队列、降级、睡眠保持级别、周期提升、IPI 抢占、`wfi` 空闲；`SCHED=rr` 可回到轮转调度 | `test_8` |
+| [四 系统信息与进程管理](extensions/04-proc-mgmt.md) | `uname` `free` `df` `ps` `kill` `uptime` `sleep` 命令；shell 后台任务 `&` 与 `jobs`、`waitpid` | `test_9` |
+| [五 Rust 模块接入](extensions/05-rust-build.md) | Rust `no_std` 静态库与 C 链接进同一个内核；双向调用、输出与 panic 桥接；`RUST=0` 可退回纯 C | 启动与完整回归 |
+| [六 Rust ELF 解析](extensions/06-rust-elf.md) | exec 的 ELF 校验与解析用 Rust 重写：边界检查、溢出检查、不截断。Rust 版能正确拒绝基础版本处理不当的 7 类畸形文件；C 侧同时修复了"截断的可执行文件让内核 panic"与偏移被截断成 32 位的问题 | `test_10`（18 个畸形 ELF 用例） |
+| [七 信号机制与 Ctrl-C](extensions/07-signal.md) | 信号的发送与投递、用户处理函数与 sigreturn；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `test_11`、按键脚本 |
+| [八 C 编译器 gcc](extensions/08-gcc.md) | 自行编写的 `/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；磁盘上的头文件与约 1600 行的 C 库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 9 个示例程序与宿主机 GCC 编译的版本对比输出） |
 
-各拓展的设计与测试数据见 [extensions.md](extensions.md) 第 1~8 章。
+各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~8 章。
 
 ### 2.3 回归测试
 
 每次较大的改动之后，在 `RUST=1` 与 `RUST=0` 两种构建下各跑一轮完整回归，每一项之前都先 `make clean`：
 
-- `test_1` ~ `test_14` 全部通过。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见 extensions.md 第 6 章。
+- `test_1` ~ `test_14` 全部通过。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
 - lab7/lab8 的内核测试 `TEST=1`、`TEST=4` 的输出不变。
 
-最近一轮的结果记录在 extensions.md 8.9 节。
+最近一轮的结果记录在[第 8 章](extensions/08-gcc.md)的 8.9 节。
 
 ## 3 引用来源与授权
 
@@ -66,7 +66,7 @@
 | K&R《The C Programming Language》8.7 节 | C 库 `malloc` 的空闲链表算法（重新实现） | 书中算法 |
 
 - 源码中借鉴或直接来自上述来源的文件，在文件头或函数处注明来源。
-- 每一项具体借鉴了什么，见 extensions.md 第 9 章"引用说明"。
+- 每一项具体借鉴了什么，见[第 9 章"引用说明"](extensions/09-references.md)。
 
 ## 4 AI 工具使用说明
 
