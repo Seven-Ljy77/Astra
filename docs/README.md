@@ -33,7 +33,8 @@ docs/
     ├── 09-fs-log.md
     ├── 10-oom.md
     ├── 11-job-control.md
-    └── 12-references.md
+    ├── 12-threads.md
+    └── 13-references.md
 ```
 
 ## 拓展改造
@@ -54,7 +55,8 @@ docs/
 | [9 文件系统日志](extensions/09-fs-log.md) | 事务与日志、带校验和的提交记录、位图块单独预留、延迟提交（写回）与 `update` 进程；断电实验与宿主机 `fsck`；lab7 测试调用只在 `TEST≠0` 时提供 | `fs/log.c` `fs/buffer.c` `fs/fs.c` `src/mkfs/fsck.c` `scripts/crashtest.sh` | 53 `sync` 54 `fsstat` 55 `crash`，23~34 改为只在 `TEST≠0` 时提供 | `test_15`、断电实验、`fsbench` | `FSLOG=0`、`CRASH=1` |
 | [10 内存耗尽时不 panic](extensions/10-oom.md) | 页表页申请失败时错误逐层传回：fork/exec/brk 返回 -1，缺页时只终止该进程；内核页耗尽时磁盘缓冲区交还页面；修复栈增长失败后的重复映射 | `mem/kvm.c` `mem/pmem.c` `mem/uvm.c` `proc/proc.c` `fs/buffer.c` | — | `test_16` | — |
 | [11 作业控制](extensions/11-job-control.md) | 停止状态与 `SIGSTOP/SIGTSTP/SIGTTIN/SIGCONT`；`waitpid` 报告停止；被停止打断的系统调用在继续后重新执行；Ctrl-Z；后台读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`；shell 的 `fg` `bg` `jobs` | `proc/signal.c` `proc/proc.c` `syscall/syscall.c` `lib/console.c` `user/sh.c` | 扩展 48 `waitpid`（`WAIT_UNTRACED`） | `test_17`、`make jobtest`（按键） | — |
-| [12 引用说明](extensions/12-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
+| [12 线程](extensions/12-threads.md) | 进程拆成共享的 `mm_t`/`files_t` 与线程；trapframe 槽位；线程组的退出与回收；地址空间加锁、拷贝时钉住页面、远程 TLB 刷新；futex、互斥锁、条件变量；信号、停止、fork、exec 作用于整个进程 | `mem/mm.c` `mem/uvm.c` `proc/thread.c` `proc/proc.c` `proc/signal.c` `user/thread.c` | 56 `clone` 57 `thread_exit` 58 `thread_join` 59 `gettid` 60 `futex` | `test_18` | `NO_SHOOTDOWN=1` |
+| [13 引用说明](extensions/13-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
 
 对照开关是编译选项，切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。
 

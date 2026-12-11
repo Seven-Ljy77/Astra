@@ -43,6 +43,7 @@
 | [九 文件系统日志](extensions/09-fs-log.md) | 事务与日志：提交记录带校验和（4KB 的块写入不是原子的）、位图块在日志里单独预留（删除大文件不会撑爆日志）、延迟提交与 `update` 进程（写回）；`CRASH=1` 断电注入、宿主机 `fsck`、自动化断电实验脚本。顺带把 lab7 的测试系统调用限制在 `TEST≠0` 的构建中 | `test_15`、`scripts/crashtest.sh`、`fsbench` |
 | [十 内存耗尽时不 panic](extensions/10-oom.md) | 原来页表页（内核页）耗尽时内核 panic，普通用户程序就能触发。现在 `vm_mappages` 可以失败并撤销，错误逐层传回 fork/exec/brk/缺页；内核页耗尽时磁盘缓冲区交还不活跃的页面（回收函数由 fs 注册给 mem）；顺带修复栈增长中途失败后的重复映射 | `test_16` |
 | [十一 作业控制](extensions/11-job-control.md) | 进程新增 STOPPED 状态与停止/继续信号；`waitpid(WAIT_UNTRACED)` 报告停止；进程在等待中被 Ctrl-Z 停止时，继续之后重新执行系统调用（把 pc 退回到 `ecall`），而不是返回"读到 0 字节"；后台进程读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`。shell 支持 Ctrl-Z、`fg`、`bg`、`jobs` | `test_17`、`make jobtest` |
+| [十二 线程](extensions/12-threads.md) | 把进程拆成共享资源（引用计数的 `mm_t`、`files_t`）与执行流；每个线程一个 trapframe 槽位，trampoline 不变；`clone/thread_exit/thread_join/gettid`，exit 与致命信号结束整个进程；地址空间加锁、拷贝用户数据时钉住页面、撤销映射后通过 SBI 刷新其他核的 TLB（有对照实验）；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | `test_18` |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest` 一条命令完成回归、lab 测试的标准输出比对与断电实验；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
 各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~11 章。
@@ -51,7 +52,7 @@
 
 每次较大的改动之后跑一轮完整回归。现在这些步骤都由脚本完成（`make test`、`make labtest`、`make crashtest`，见 [testing.md](testing.md)），并在 GitHub Actions 上随每次推送自动运行：
 
-- `test_1` ~ `test_17` 全部通过（拓展九之后又在 `FSLOG=0` 下跑了一轮，同样全部通过）。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
+- `test_1` ~ `test_18` 全部通过（拓展九之后又在 `FSLOG=0` 下跑了一轮，同样全部通过）。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
 - lab7/lab8 的测试 `TEST=1~7` 的输出与保存的标准输出一致，标准输出与加日志之前的版本一致。
 - 自动化之后的第一轮回归发现了 virtio 驱动中断处理的一个竞争，已修复，见 [testing.md 第 4 节](testing.md)。
 
@@ -71,7 +72,7 @@
 | K&R《The C Programming Language》8.7 节 | C 库 `malloc` 的空闲链表算法（重新实现） | 书中算法 |
 
 - 源码中借鉴或直接来自上述来源的文件，在文件头或函数处注明来源。
-- 每一项具体借鉴了什么，见[第 12 章"引用说明"](extensions/12-references.md)。
+- 每一项具体借鉴了什么，见[第 13 章"引用说明"](extensions/13-references.md)。
 
 ## 4 AI 工具使用说明
 

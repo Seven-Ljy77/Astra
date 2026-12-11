@@ -1,6 +1,6 @@
-> [← 上一章](11-job-control.md) · [文档索引](../README.md)
+> [← 上一章](12-threads.md) · [文档索引](../README.md)
 
-# 12 引用说明
+# 13 引用说明
 
 - 管道的环形缓冲区与睡眠/唤醒的整体思路与 MIT xv6 的 pipe 相似；本实现自行编写，在字节计数、与 `file_t` 的集成和关闭语义上有所不同。
 - COW 使用 PTE 保留位做标记是通用做法。
@@ -12,8 +12,9 @@
 - C 编译器（[第 8 章](08-gcc.md)）的整体结构（预处理 token 与 hideset 宏展开、递归下降分析、栈式代码生成、用 `Initializer` 树处理初始化器）参考了 Rui Ueyama 的 chibicc（MIT License）的设计思路，宏展开算法出自 Dave Prosser 的 C 预处理器算法；指令编码依据《The RISC-V Instruction Set Manual》，调用约定、寄存器名与 `li` 的分解方式依据 RISC-V ELF psABI 与 GNU as 的行为（用 `make gcc-asmcheck` 逐字节对照）；`malloc` 的空闲链表算法来自 Kernighan 与 Ritchie《The C Programming Language》第 8.7 节，`rand` 使用 C 标准中给出的示例实现，词频统计示例中的 FNV-1a 是公开的哈希算法。编译器、汇编器、C 库与测试代码均为本项目自行编写，没有复制上述来源的代码。
 - 文件系统日志（第 9 章）的基本做法——`begin_op/end_op` 界定操作、`log_write` 登记并钉住缓存块、"写日志数据 → 写日志头（提交点） → 写回原位置 → 清空日志头"、启动时重放——沿用 MIT xv6 `kernel/log.c` 的设计思路（MIT License），代码为本项目自行编写；提交记录的校验和借鉴了 Linux ext4/jbd2 "commit block 带校验和"的思想，校验算法是公开的 FNV-1a；定期 `sync` 的 `update` 进程沿用早期 Unix `/etc/update` 的做法。位图块单独预留、延迟提交的条件、可重入的操作、断电注入与 `fsck` 工具为本项目的设计。
 - 作业控制（[第 11 章](11-job-control.md)）的语义——停止信号与 `SIGCONT`、`waitpid` 的 `WUNTRACED` 与 `0x7f` 形式的停止状态、后台进程读终端收到 `SIGTTIN`、孤儿进程组收到 `SIGHUP` + `SIGCONT`、shell 的 `jobs/fg/bg` 与"There are stopped jobs"提醒——依据 POSIX 与 Linux 的公开文档（`signal(7)`、`waitpid(2)`、`credentials(7)`）以及 bash 的行为；被停止打断的系统调用重新执行（把 pc 退回到 `ecall`）借鉴了 Linux `ERESTARTSYS` 的思路。代码为本项目自行编写。
+- 线程（[第 12 章](12-threads.md)）：线程组、`exit` 结束整个进程、发给进程的信号由一个线程处理、停止与继续作用于整个进程等语义依据 POSIX 线程与 Linux 的公开文档（`clone(2)`、`pthreads(7)`、`signal(7)`）；把共享资源拆成带引用计数的 `mm`、文件表沿用 Linux `mm_struct` / `files_struct` 的思路；futex 的接口语义依据 Linux `futex(2)`，用户态互斥锁的算法来自 Ulrich Drepper《Futexes Are Tricky》中的 mutex2；远程 TLB 刷新使用 RISC-V SBI 规范的 RFENCE 扩展（`sbi_remote_sfence_vma`，由 OpenSBI 实现）。代码为本项目自行编写。
 - 其余内容为本项目原创。
 
 ---
 
-> [← 上一章](11-job-control.md) · [文档索引](../README.md)
+> [← 上一章](12-threads.md) · [文档索引](../README.md)
