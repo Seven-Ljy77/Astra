@@ -342,3 +342,18 @@ int sys_tcsetpgrp(int pgid)
 {
 	return (int)syscall(SYS_tcsetpgrp, pgid);
 }
+
+uint32 sys_sync()
+{
+	return syscall(SYS_sync);
+}
+
+uint32 sys_fsstat(fsstat_t *st)
+{
+	return syscall(SYS_fsstat, st);
+}
+
+int sys_crash(uint32 nwrites)
+{
+	return syscall(SYS_crash, nwrites);
+}

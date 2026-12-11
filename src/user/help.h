@@ -110,6 +110,20 @@ typedef struct statfs {
     uint32 free_inodes;         // 空闲inode数
 } statfs_t;
 
+/* sys_fsstat返回的文件系统统计 (与内核fs/type.h中的定义相同, Astra拓展九) */
+typedef struct fsstat {
+    uint64 disk_reads;          // 磁盘读请求数 (块)
+    uint64 disk_writes;         // 磁盘写请求数 (块, 包括日志区)
+    uint64 log_writes;          // log_write调用次数
+    uint64 absorbed;            // 其中已经在事务里的块 (不增加写盘)
+    uint64 commits;             // 提交的事务数
+    uint64 committed_blocks;    // 提交的块数之和
+    uint32 replayed;            // 启动时重放的块数
+    uint32 log_enabled;         // 是否使用日志
+    uint32 log_size;            // 日志区域的块数
+    uint32 pending;             // 当前事务中还没有提交的块数
+} fsstat_t;
+
 typedef struct schedstat {
     int pid;
     int state;          // 0 UNUSED, 1 RUNNABLE, 2 RUNNING, 3 SLEEPING, 4 ZOMBIE
@@ -161,6 +175,9 @@ int sys_waitpid(int pid, uint32 *exit_state, uint32 options);
 sighandler_t signal(int sig, sighandler_t handler);
 int    sys_setpgid(int pid, int pgid);
 int    sys_tcsetpgrp(int pgid);
+uint32 sys_sync();
+uint32 sys_fsstat(fsstat_t *st);
+int    sys_crash(uint32 nwrites);
 
 /* 第二类: 其他辅助函数 */
 

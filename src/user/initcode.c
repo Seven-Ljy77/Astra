@@ -41,6 +41,18 @@ int main()
     char arg3[] = "333";
     char *argv[] = {arg0, arg1, arg2, arg3, 0};
 
+    /*
+        先启动/bin/update: 定期提交文件系统日志中的事务 (Astra拓展九)。
+        它不会退出; 找不到这个程序时子进程直接退出, 不影响下面的程序
+    */
+    if (syscall(SYS_fork) == 0) {
+        char upath[] = "/bin/update";
+        char uarg0[] = "update";
+        char *uargv[] = {uarg0, 0};
+        syscall(SYS_exec, upath, uargv);
+        syscall(SYS_exit, 0);
+    }
+
     int pid = syscall(SYS_fork);
 
     if (pid < 0) {
