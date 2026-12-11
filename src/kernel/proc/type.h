@@ -81,6 +81,8 @@ typedef struct file file_t;
     SLEEPING -> RUNNABLE 进程苏醒
     RUNNING -> ZOMBIE 进程宣布退出
     ZOMBIE -> UNUSED 进程被父进程回收
+    RUNNING -> STOPPED 收到停止信号(SIGSTOP/SIGTSTP/SIGTTIN), 作业控制 (Astra拓展十一)
+    STOPPED -> RUNNABLE 收到SIGCONT或SIGKILL
 */
 enum proc_state
 {
@@ -89,6 +91,7 @@ enum proc_state
     RUNNING,  // 运行中
     SLEEPING, // 睡眠等待
     ZOMBIE,   // 濒临死亡
+    STOPPED,  // 被停止信号暂停, 等待SIGCONT (作业控制, Astra拓展十一; 放在最后, 前面各状态的编号不变)
 };
 
 // MLFQ就绪队列的级别数 (0最高), 以及进入就绪队列的原因
@@ -122,14 +125,25 @@ typedef struct procinfo {
 
 /*
     信号 (Astra拓展, 见proc/signal.c)
-    编号与Linux一致; 这里实现的信号默认动作都是终止进程, 退出码为 128 + 信号号
+    编号与Linux一致; 默认动作: SIGCONT是继续, 四个停止信号是停止 (作业控制, Astra拓展十一), 其余都是终止进程,
+    退出码为 128 + 信号号
 */
 #define NSIG    32
+#define SIGHUP  1   // 挂断: 父进程退出后, 被停止的孤儿进程收到它和SIGCONT
 #define SIGINT  2   // 键盘中断 (Ctrl-C)
 #define SIGKILL 9   // 强制终止: 不能捕获、忽略或屏蔽
 #define SIGUSR1 10  // 用户自定义
 #define SIGUSR2 12  // 用户自定义
 #define SIGTERM 15  // 请求终止
+#define SIGCONT 18  // 继续运行被停止的进程 (默认动作: 继续)
+#define SIGSTOP 19  // 停止: 不能捕获、忽略或屏蔽
+#define SIGTSTP 20  // 键盘停止 (Ctrl-Z)
+#define SIGTTIN 21  // 后台进程读控制台
+
+#define SIG_STOP_MASK (SIG_BIT(SIGSTOP) | SIG_BIT(SIGTSTP) | SIG_BIT(SIGTTIN))
+
+// waitpid报告"子进程被停止"时写给用户的状态 (正常退出码不会是这种形式)
+#define WAIT_STOPPED_STATUS(sig) (0x7f000000 | (sig))
 
 #define SIG_DFL 0   // 默认动作
 #define SIG_IGN 1   // 忽略
@@ -172,6 +186,14 @@ typedef struct proc
     uint64 sig_handler[NSIG];    // SIG_DFL / SIG_IGN / 用户处理函数地址
     uint64 sig_restorer;         // 处理函数返回后跳到的用户态桩代码(__sigreturn)的地址
     int pgid;                    // 进程组号 (fork继承; Ctrl-C发给控制台前台进程组的全部进程)
+    int stop_sig;                // 作业控制: 让它停止的信号
+    bool stop_reported;          // 作业控制: 这次停止已经通过waitpid报告给父进程了
+    bool cont_seen;              // 作业控制: 取出停止信号之后又收到了SIGCONT, 不必再停 (见proc_stop)
+
+    // 被信号打断的系统调用的重新执行 (作业控制, Astra拓展十一; 进程私有, 不需要锁)
+    uint64 sys_a0;               // 系统调用的第一个参数 (返回值会覆盖a0, 重新执行时要恢复)
+    bool sys_intr;               // 这次系统调用中, 某个可中断的等待因为信号而提前放弃了 (还没有做任何事)
+    bool sys_restart;            // 上一次系统调用可以在进程继续运行后重新执行
 
     pgtbl_t pgtbl;       // 用户态页表
     uint64 heap_top;     // 用户堆顶(以字节为单位)

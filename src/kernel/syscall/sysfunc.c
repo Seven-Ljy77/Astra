@@ -908,7 +908,7 @@ uint64 sys_waitpid()
     arg_uint32(0, &pid);
     arg_uint64(1, &addr);
     arg_uint32(2, &options);
-    return proc_waitpid((int)pid, addr, (options & WAIT_NOHANG) != 0);
+    return proc_waitpid((int)pid, addr, (options & WAIT_NOHANG) != 0, (options & WAIT_UNTRACED) != 0);
 }
 
 /*

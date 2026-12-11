@@ -16,6 +16,16 @@
  *
  * 进程组: 每个进程有pgid, fork继承。shell把一行命令启动的进程放进同一个组,
  * 控制台记录前台进程组, Ctrl-C把SIGINT发给这个组的全部进程 (见lib/console.c)。
+ *
+ * 作业控制 (Astra拓展十一):
+ *   - 停止信号 SIGSTOP / SIGTSTP (Ctrl-Z) / SIGTTIN (后台进程读控制台) 的默认动作是停止:
+ *     投递时进程把自己设为STOPPED并让出CPU (proc_stop), 父进程用waitpid(WAIT_UNTRACED)可以得知。
+ *   - SIGCONT 在发送时就生效: 把STOPPED的进程放回就绪队列, 并丢弃还没投递的停止信号;
+ *     反过来, 发送停止信号时丢弃还没投递的SIGCONT。SIGKILL也能叫醒被停止的进程, 让它退出。
+ *   - 系统调用的重新执行: 进程在等待键盘输入时按下Ctrl-Z, 等待被打断、系统调用返回。
+ *     如果这个信号的结果是停止, 那么继续运行之后应当接着等, 而不是让程序看到"读到0个字节"。
+ *     可中断的等待在放弃时(还没有做任何事)调用proc_mark_interrupted; 投递停止信号时把pc退回到ecall、
+ *     恢复a0, 进程继续运行后重新执行这个系统调用 (相当于Linux的ERESTARTSYS)。
  */
 #include "mod.h"
 
@@ -33,20 +43,46 @@ static bool sig_deliverable(proc_t *p)
 	return (p->sig_pending & ~p->sig_blocked) != 0;
 }
 
+static bool sig_is_stop(int sig)
+{
+	return (SIG_BIT(sig) & SIG_STOP_MASK) != 0;
+}
+
+/* 停止的进程继续运行 (调用者持有p->lk) */
+static void proc_continue(proc_t *p)
+{
+	if (p->state == STOPPED) {
+		p->state = RUNNABLE;
+		sched_make_runnable(p, SCHED_WAKEUP);
+	}
+}
+
 /*
 	给进程p发送信号sig (调用者持有p->lk)
-	被忽略的信号直接丢弃 (SIGKILL不能被忽略); 目标在睡眠就叫醒它, 等待循环发现有信号后提前返回
+	被忽略的信号直接丢弃 (SIGKILL、SIGSTOP不能被忽略); 目标在睡眠就叫醒它, 等待循环发现有信号后提前返回
 	和原来的kill一样, 磁盘I/O、睡眠锁的等待被叫醒后会发现条件不满足而继续等待 (不可中断)
+	作业控制: SIGCONT在发送时就让被停止的进程继续; SIGKILL也叫醒被停止的进程
 */
-static void signal_send(proc_t *p, int sig)
+void signal_send_locked(proc_t *p, int sig)
 {
-	if (sig != SIGKILL && p->sig_handler[sig] == SIG_IGN)
+	if (sig == SIGCONT) {
+		p->sig_pending &= ~SIG_STOP_MASK; /* 还没投递的停止信号作废 */
+		p->cont_seen = true;              /* 已经取出、正要停止的也作废 (proc_stop检查) */
+		proc_continue(p);
+		if (p->sig_handler[sig] == SIG_DFL || p->sig_handler[sig] == SIG_IGN)
+			return; /* 默认动作就是继续, 已经完成了 */
+	} else if (sig_is_stop(sig)) {
+		p->sig_pending &= ~SIG_BIT(SIGCONT);
+	}
+	if (sig != SIGKILL && sig != SIGSTOP && p->sig_handler[sig] == SIG_IGN)
 		return;
 	p->sig_pending |= SIG_BIT(sig);
 	if (p->state == SLEEPING && sig_deliverable(p)) {
 		p->state = RUNNABLE;
 		sched_make_runnable(p, SCHED_WAKEUP);
 	}
+	if (sig == SIGKILL)
+		proc_continue(p);
 }
 
 /*
@@ -72,13 +108,24 @@ int proc_signal(int pid, int sig)
 		if (match) {
 			found++;
 			if (sig != 0)
-				signal_send(p, sig);
+				signal_send_locked(p, sig);
 		}
 		spinlock_release(&p->lk);
 		if (match && pid > 0)
 			break;
 	}
 	return found > 0 ? 0 : -1;
+}
+
+/*
+	可中断的等待因为信号而放弃, 并且这次系统调用还没有做任何事 (没有读到/写出数据):
+	如果信号的结果是停止, 进程继续运行后重新执行这个系统调用 (见signal_deliver)
+*/
+void proc_mark_interrupted(void)
+{
+	proc_t *p = myproc();
+	if (p != NULL)
+		p->sys_intr = true;
 }
 
 /* 可中断的等待循环用它判断是否应该提前返回 (原来的proc_killed) */
@@ -100,30 +147,53 @@ bool proc_signal_pending(proc_t *p)
 void signal_deliver(void)
 {
 	proc_t *p = myproc();
+	trapframe_t *tf = p->tf;
+	/* 上一次系统调用能否重新执行: 只在紧接着系统调用的这一次投递中有效 */
+	bool restart = p->sys_restart;
+	p->sys_restart = false;
 
-	spinlock_acquire(&p->lk);
-	uint32 ready = p->sig_pending & ~p->sig_blocked;
-	if (ready == 0) {
+	int sig;
+	uint64 handler, restorer;
+	uint32 old_blocked;
+	for (;;) {
+		spinlock_acquire(&p->lk);
+		uint32 ready = p->sig_pending & ~p->sig_blocked;
+		if (ready == 0) {
+			spinlock_release(&p->lk);
+			return;
+		}
+		/* SIGKILL优先, 其余按编号从小到大 */
+		sig = (ready & SIG_BIT(SIGKILL)) ? SIGKILL : 1;
+		while (!(ready & SIG_BIT(sig)))
+			sig++;
+		p->sig_pending &= ~SIG_BIT(sig);
+		if (sig_is_stop(sig))
+			p->cont_seen = false; /* 从这里开始到真正停止之间收到的SIGCONT会取消这次停止 */
+		handler = (sig == SIGKILL || sig == SIGSTOP) ? SIG_DFL : p->sig_handler[sig];
+		restorer = p->sig_restorer;
+		old_blocked = p->sig_blocked;
 		spinlock_release(&p->lk);
-		return;
-	}
-	/* SIGKILL优先, 其余按编号从小到大 */
-	int sig = (ready & SIG_BIT(SIGKILL)) ? SIGKILL : 1;
-	while (!(ready & SIG_BIT(sig)))
-		sig++;
-	p->sig_pending &= ~SIG_BIT(sig);
-	uint64 handler = sig == SIGKILL ? SIG_DFL : p->sig_handler[sig];
-	uint64 restorer = p->sig_restorer;
-	uint32 old_blocked = p->sig_blocked;
-	spinlock_release(&p->lk);
 
-	if (handler == SIG_IGN) /* 发送之后才改成忽略的 */
-		return;
-	if (handler == SIG_DFL)
-		proc_exit(128 + sig); /* 本项目实现的信号默认动作都是终止 */
+		if (handler == SIG_IGN) /* 发送之后才改成忽略的 */
+			continue;
+		if (handler != SIG_DFL)
+			break; /* 用户处理函数, 见下面 */
+		if (sig == SIGCONT)
+			continue; /* 默认动作是继续, 发送时已经完成 */
+		if (!sig_is_stop(sig))
+			proc_exit(128 + sig); /* 其余信号的默认动作都是终止 */
+
+		/* 停止: 被打断的系统调用在继续运行后重新执行 (pc退回到ecall, 恢复第一个参数) */
+		if (restart) {
+			tf->a0 = p->sys_a0;
+			tf->user_to_kern_epc -= 4;
+			restart = false;
+		}
+		proc_stop(sig);
+		/* 被SIGCONT或SIGKILL叫醒: 继续检查待处理的信号 */
+	}
 
 	/* 用户处理函数: 把现场压到用户栈上 (16字节对齐, RISC-V调用约定要求) */
-	trapframe_t *tf = p->tf;
 	sigframe_t frame;
 	memmove(frame.regs, &tf->ra, sizeof(frame.regs));
 	frame.epc = tf->user_to_kern_epc;
@@ -168,7 +238,7 @@ uint64 signal_return(void)
 	tf->user_to_kern_epc = frame.epc;
 
 	spinlock_acquire(&p->lk);
-	p->sig_blocked = frame.blocked & ~SIG_BIT(SIGKILL);
+	p->sig_blocked = frame.blocked & ~(SIG_BIT(SIGKILL) | SIG_BIT(SIGSTOP));
 	spinlock_release(&p->lk);
 	return tf->a0;
 }
@@ -176,12 +246,12 @@ uint64 signal_return(void)
 /*
 	设置信号的处理方式 (sys_signal)
 	handler: SIG_DFL / SIG_IGN / 用户函数地址; restorer: 用户态__sigreturn的地址
-	返回原来的处理方式; SIGKILL或非法信号返回-1
+	返回原来的处理方式; SIGKILL、SIGSTOP或非法信号返回-1
 	改成忽略时, 已经在等待处理的这个信号也一并丢弃
 */
 int64 signal_set_handler(int sig, uint64 handler, uint64 restorer)
 {
-	if (!sig_valid(sig) || sig == SIGKILL)
+	if (!sig_valid(sig) || sig == SIGKILL || sig == SIGSTOP)
 		return -1;
 	proc_t *p = myproc();
 	spinlock_acquire(&p->lk);

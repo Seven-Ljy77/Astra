@@ -102,7 +102,11 @@ void syscall()
         bool op = in_fs_op[sys_num];
         if (op)
             begin_op();
+        /* 作业控制 (Astra拓展十一): 记下第一个参数, 等待被信号打断时可以重新执行 (见proc/signal.c) */
+        p->sys_a0 = p->tf->a0;
+        p->sys_intr = false;
         p->tf->a0 = syscalls[sys_num]();
+        p->sys_restart = p->sys_intr && sys_num != SYS_sigreturn && sys_num != SYS_exec;
         if (op)
             end_op();
     }

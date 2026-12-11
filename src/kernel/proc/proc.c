@@ -180,6 +180,10 @@ proc_t *proc_alloc()
             p->sig_handler[s] = SIG_DFL;
         p->sig_restorer = 0;
         p->pgid = 0;
+        p->stop_sig = 0;
+        p->stop_reported = false;
+        p->cont_seen = false;
+        p->sys_intr = p->sys_restart = false;
         p->qnext = NULL;
         p->prio = p->base_prio = 0;
         p->slice_left = 0;
@@ -346,6 +350,8 @@ static void proc_try_wakeup(proc_t *p)
 /*
     当父进程退出时, 让它的所有子进程认proczero为父
     因为proczero永不退出, 可以回收子进程的资源
+    作业控制 (Astra拓展十一): 被停止的子进程再也没有人会让它继续 (shell已经退出),
+    和POSIX对"孤儿进程组"的规定一样, 给它发SIGHUP和SIGCONT: 默认动作是终止, 不会永远停在那里
 */
 static void proc_reparent(proc_t *parent) // 传入父指针
 {
@@ -359,6 +365,10 @@ static void proc_reparent(proc_t *parent) // 传入父指针
         p->parent = proczero;
         if (p->state == ZOMBIE)
             proc_try_wakeup(proczero);
+        if (p->state == STOPPED) {
+            signal_send_locked(p, SIGHUP);
+            signal_send_locked(p, SIGCONT);
+        }
         spinlock_release(&p->lk);
     }
     spinlock_release(&proczero->lk);
@@ -422,6 +432,45 @@ void proc_exit(int exit_code)
 }
 
 /*
+    当前进程被停止信号停止 (作业控制, Astra拓展十一; 由signal_deliver调用)
+    RUNNING -> STOPPED, 叫醒在waitpid中等待的父进程; 直到SIGCONT或SIGKILL把它放回就绪队列才返回
+    加锁顺序与proc_exit相同: 先父后子
+*/
+void proc_stop(int sig)
+{
+    proc_t *p = myproc();
+
+    for (;;) {
+        spinlock_acquire(&p->lk);
+        proc_t *parent = p->parent;
+        spinlock_release(&p->lk);
+
+        spinlock_acquire(&parent->lk);
+        spinlock_acquire(&p->lk);
+        if (p->parent != parent) { // 等锁期间被过继了, 重试
+            spinlock_release(&p->lk);
+            spinlock_release(&parent->lk);
+            continue;
+        }
+        // 取出停止信号之后已经收到了SIGCONT或SIGKILL: 不必再停
+        if (p->cont_seen || (p->sig_pending & SIG_BIT(SIGKILL))) {
+            spinlock_release(&p->lk);
+            spinlock_release(&parent->lk);
+            return;
+        }
+        p->state = STOPPED;
+        p->stop_sig = sig;
+        p->stop_reported = false;
+        proc_try_wakeup(parent);
+        spinlock_release(&parent->lk);
+
+        proc_sched(); // 被继续以后从这里返回 (状态已经由调度器改成RUNNING)
+        spinlock_release(&p->lk);
+        return;
+    }
+}
+
+/*
     父进程等待一个子进程进入ZOMBIE状态
     1. 如果等到: 释放子进程, 返回子进程的pid, 将子进程的退出状态传出到user_addr
     2. 如果发现没孩子: 返回-1
@@ -429,17 +478,18 @@ void proc_exit(int exit_code)
 */
 int proc_wait(uint64 user_addr)
 {
-    return proc_waitpid(-1, user_addr, false);
+    return proc_waitpid(-1, user_addr, false, false);
 }
 
 /*
     等待子进程退出的通用版本 (sys_waitpid)
     pid == -1 等待任意一个子进程, 否则只等待这个pid的子进程
     nohang为true时不睡眠: 没有已经退出的(符合条件的)子进程就返回0
-    返回回收的子进程pid; 没有符合条件的子进程(或者被kill了)返回-1
+    untraced为true时, 被停止的子进程也报告 (每次停止报告一次, 状态为WAIT_STOPPED_STATUS(信号), 不回收)
+    返回回收(或报告停止)的子进程pid; 没有符合条件的子进程(或者被kill了)返回-1
     shell用它分别等待前台命令(指定pid)和回收后台任务(-1 + nohang), 两者互不干扰
 */
-int proc_waitpid(int pid, uint64 user_addr, bool nohang)
+int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
 {
     proc_t *parent = myproc();
 
@@ -454,6 +504,20 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang)
 
             spinlock_acquire(&child->lk);
             have_child = true;
+            if (untraced && child->state == STOPPED && !child->stop_reported) {
+                int cpid = child->pid;
+                int status = WAIT_STOPPED_STATUS(child->stop_sig);
+                if (user_addr != 0 &&
+                    uvm_copyout(parent->pgtbl, user_addr, (uint64)&status, sizeof(status)) < 0) {
+                    spinlock_release(&child->lk);
+                    spinlock_release(&parent->lk);
+                    return -1;
+                }
+                child->stop_reported = true;
+                spinlock_release(&child->lk);
+                spinlock_release(&parent->lk);
+                return cpid;
+            }
             if (child->state == ZOMBIE) {
                 int pid = child->pid;
                 // 把退出状态交给用户; 用户地址非法时不回收子进程, 返回-1
@@ -470,8 +534,13 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang)
             }
             spinlock_release(&child->lk);
         }
-        if (!have_child || (parent->sig_pending & ~parent->sig_blocked)) { // 有信号要处理: 不再等待
+        if (!have_child) {
             spinlock_release(&parent->lk);
+            return -1;
+        }
+        if (parent->sig_pending & ~parent->sig_blocked) { // 有信号要处理: 不再等待
+            spinlock_release(&parent->lk);
+            proc_mark_interrupted();
             return -1;
         }
         if (nohang) { // 有子进程, 但都还没有退出

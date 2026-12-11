@@ -29,12 +29,15 @@ void sched_set_base_prio(proc_t *p, int level);     // nice
 void sched_get_stat(proc_t *p, int *prio, int *base_prio, uint64 *cpu_ticks, uint64 *nsched);
 int proc_schedstat(int pid, uint64 user_addr);     // 读取指定进程(0是自己)的调度统计信息
 int proc_info(int slot, uint64 user_addr);          // 读取进程表第slot个槽位的进程信息
-int proc_waitpid(int pid, uint64 user_addr, bool nohang); // 等待指定子进程, 可以不阻塞
+int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced); // 等待指定子进程, 可以不阻塞; untraced: 也报告被停止的子进程
+void proc_stop(int sig);                            // 当前进程停止, 直到SIGCONT/SIGKILL (作业控制)
 
 // signal.c: 信号与进程组 (Astra拓展)
 
 int proc_signal(int pid, int sig);                  // 发送信号: pid>0单个进程, pid<0进程组-pid
 bool proc_signal_pending(proc_t *p);                // 有需要立即处理的信号吗 (可中断的等待循环检查它)
+void proc_mark_interrupted(void);                   // 可中断的等待因为信号而放弃、还没有做任何事: 允许重新执行系统调用
+void signal_send_locked(proc_t *p, int sig);         // 发送信号 (调用者持有p->lk)
 void signal_deliver(void);                          // 返回用户态之前投递一个信号 (trap_user_return调用)
 int64 signal_set_handler(int sig, uint64 handler, uint64 restorer); // 设置处理方式, 返回原来的
 uint64 signal_return(void);                         // sigreturn: 从用户栈恢复现场

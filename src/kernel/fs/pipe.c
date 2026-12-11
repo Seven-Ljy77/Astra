@@ -79,6 +79,7 @@ uint32 pipe_read(pipe_t *pp, uint32 len, uint64 dst, bool is_user_dst)
 	while (pp->nread == pp->nwrite && pp->write_open) {
 		if (proc_signal_pending(myproc())) { /* 有信号要处理 (例如被kill、Ctrl-C): 不再等待 */
 			spinlock_release(&pp->lk);
+			proc_mark_interrupted();
 			return 0;
 		}
 		proc_sleep(&pp->nread, &pp->lk);
@@ -112,8 +113,13 @@ uint32 pipe_write(pipe_t *pp, uint32 len, uint64 src, bool is_user_src)
 
 	spinlock_acquire(&pp->lk);
 	while (total < len) {
-		if (!pp->read_open || proc_signal_pending(myproc()))
+		if (!pp->read_open)
 			break;
+		if (proc_signal_pending(myproc())) {
+			if (total == 0)
+				proc_mark_interrupted();
+			break;
+		}
 		if (pp->nwrite - pp->nread == PIPE_SIZE) { /* 满了: 叫醒读者, 自己睡眠 */
 			proc_wakeup(&pp->nread);
 			proc_sleep(&pp->nwrite, &pp->lk);
