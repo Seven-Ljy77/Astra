@@ -6,7 +6,7 @@
 #   scripts/regress.sh RUST=0          不编译 Rust 模块
 #   TESTS="9 15" scripts/regress.sh    只跑 test_9 和 test_15
 # 环境变量:
-#   TESTS    要跑的测试编号, 默认 1~15
+#   TESTS    要跑的测试编号, 默认是 src/user 下全部的 test_N.c
 #   OUT      日志目录, 默认 test-logs/regress[-参数]
 #   TIMEOUT  每个测试的超时秒数, 默认 600
 # 每个测试的完整输出保存在 $OUT/test_N.log, 汇总在 $OUT/summary.txt
@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.." || exit 1
 . scripts/lib.sh
 
 ARGS=("$@")
-TESTS=${TESTS:-$(seq 1 15)}
+TESTS=${TESTS:-$(ls src/user/test_*.c | sed 's/.*test_\([0-9]*\)\.c/\1/' | sort -n)}
 TIMEOUT=${TIMEOUT:-600}
 tag=$(printf '%s' "${ARGS[*]:-}" | tr ' =' '-_')
 OUT=${OUT:-test-logs/regress${tag:+-$tag}}

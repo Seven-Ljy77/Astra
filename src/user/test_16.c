@@ -1,0 +1,167 @@
+/*
+	测试十六 (Astra拓展十) 内存耗尽时内核不panic
+	内核页只有1024个, 页表、trapframe、管道、磁盘缓冲区都从这里分配; 用户页约3万个。
+	原来任何一种用完都会让内核panic, 普通用户程序就能做到 (例如多个进程稀疏地访问堆: 每访问一个新的2MB区间就要一个页表页)。
+	1. 先读写一个2MB的文件, 让磁盘缓冲区占住几百个内核页
+	2. 父进程稀疏地访问堆, 页表变大; 不断fork (每个子进程都要复制一份页表), 直到fork返回-1
+	   - fork是因为内存不足而失败, 不是因为进程数达到上限
+	   - 磁盘缓冲区的页面被交还了 (否则fork会更早失败)
+	3. 内核页耗尽时, 子进程再稀疏地访问新的堆区间: 申请不到页表页的进程被终止(退出码-1), 其余正常结束
+	4. 用户页耗尽: 两个子进程各自访问60%的空闲用户页, 至少一个被终止
+	5. 全部结束以后: 用户页一个不少地归还, fork + exec照常工作
+*/
+#include "help.h"
+
+static int fails = 0;
+
+static void check(int cond, char *what)
+{
+	if (cond) {
+		fprintf(STDOUT, "[ ok ] %s\n", what);
+	} else {
+		fprintf(STDOUT, "[FAIL] %s\n", what);
+		fails++;
+	}
+}
+
+#define MB (1024ul * 1024)
+#define MAX_CHILD 32
+
+static memstat_t stat(void)
+{
+	memstat_t st;
+	sys_memstat(&st);
+	return st;
+}
+
+/* 把堆扩大len字节, 每隔2MB访问一个字节: 每次访问需要一个新的页表页 (内核页) 和一个用户页 */
+static int sparse_touch(uint64 len)
+{
+	uint64 base = sys_brk(0);
+	if (sys_brk(base + len) == (uint64)-1)
+		return -1;
+	for (uint64 off = 0; off < len; off += 2 * MB)
+		*(volatile char *)(base + off) = 1;
+	return 0;
+}
+
+static char buf[4096];
+
+void main(int argc, char *argv[])
+{
+	memstat_t s0 = stat();
+	fprintf(STDOUT, "free kernel pages %d of %d, free user pages %d of %d\n",
+		s0.free_kernel_pages, s0.total_kernel_pages, s0.free_user_pages, s0.total_user_pages);
+
+	/* 1. 磁盘缓冲区占住内核页 */
+	uint32 fd = sys_open("/oom_fill", OPEN_CREATE | OPEN_WRITE);
+	for (int i = 0; i < 512; i++)
+		sys_write(fd, sizeof(buf), buf);
+	sys_close(fd);
+	fd = sys_open("/oom_fill", OPEN_READ);
+	while (sys_read(fd, sizeof(buf), buf) == sizeof(buf))
+		;
+	sys_close(fd);
+	memstat_t s1 = stat();
+	fprintf(STDOUT, "after reading a 2MB file: free kernel pages %d\n", s1.free_kernel_pages);
+	check(s0.free_kernel_pages - s1.free_kernel_pages >= 200, "the buffer cache holds at least 200 kernel pages");
+
+	/* 2. 父进程的页表变大, 然后不断fork */
+	check(sparse_touch(60 * MB) == 0, "parent touches its heap every 2MB (60MB)");
+	memstat_t s2 = stat();
+	fprintf(STDOUT, "parent page tables: about %d kernel pages\n", (int)s1.free_kernel_pages - (int)s2.free_kernel_pages);
+
+	uint32 go[2];
+	sys_pipe(go);
+	int nchild = 0;
+	while (nchild < MAX_CHILD) {
+		int pid = sys_fork();
+		if (pid < 0)
+			break;
+		if (pid == 0) {
+			/* 子进程: 等父进程的信号, 然后稀疏地访问一段新的堆 */
+			char c;
+			sys_close(go[1]);
+			sys_read(go[0], 1, &c);
+			if (sparse_touch(40 * MB) < 0)
+				sys_exit(2);
+			sys_exit(0);
+		}
+		nchild++;
+	}
+	memstat_t s3 = stat();
+	fprintf(STDOUT, "fork failed after %d children, free kernel pages %d\n", nchild, s3.free_kernel_pages);
+	check(nchild > 0 && nchild < MAX_CHILD - 6, "fork returns -1 when kernel pages run out (not the process limit)");
+	/* 每个子进程至少复制一份父进程的页表; 用掉的内核页比fork之前空闲的还多, 多出来的只能来自磁盘缓冲区 */
+	int per_child = (int)s1.free_kernel_pages - (int)s2.free_kernel_pages;
+	check(per_child * nchild > (int)s2.free_kernel_pages + 100, "the buffer cache gave back pages under memory pressure");
+
+	/* 3. 内存耗尽时的缺页: 只终止申请不到内存的进程 */
+	sys_close(go[0]);
+	for (int i = 0; i < nchild; i++)
+		sys_write(go[1], 1, "g");
+	sys_close(go[1]);
+	int killed = 0, done = 0, other = 0;
+	for (int i = 0; i < nchild; i++) {
+		uint32 st = 0;
+		sys_wait(&st);
+		if (st == (uint32)-1)
+			killed++;
+		else if (st == 0)
+			done++;
+		else
+			other++;
+	}
+	fprintf(STDOUT, "children: %d finished, %d killed (out of memory), %d other\n", done, killed, other);
+	check(killed > 0 && other == 0, "children that cannot get page tables are killed, the kernel keeps running");
+	check(done > 0, "the other children finish normally");
+
+	/* 4. 用户页耗尽 */
+	memstat_t s4 = stat();
+	uint64 each = (uint64)s4.free_user_pages * 6 / 10 * 4096;
+	for (int i = 0; i < 2; i++) {
+		if (sys_fork() == 0) {
+			uint64 base = sys_brk(0);
+			if (sys_brk(base + each) == (uint64)-1)
+				sys_exit(2);
+			for (uint64 off = 0; off < each; off += 4096)
+				*(volatile char *)(base + off) = 1;
+			sys_exit(0);
+		}
+	}
+	killed = done = other = 0;
+	for (int i = 0; i < 2; i++) {
+		uint32 st = 0;
+		sys_wait(&st);
+		if (st == (uint32)-1)
+			killed++;
+		else if (st == 0)
+			done++;
+		else
+			other++;
+	}
+	fprintf(STDOUT, "two children touching %d MB each: %d finished, %d killed\n", (int)(each / MB), done, killed);
+	check(killed >= 1 && other == 0, "a child that runs out of user pages is killed, the kernel keeps running");
+
+	/* 5. 恢复 */
+	sys_unlink("/oom_fill");
+	memstat_t s5 = stat();
+	fprintf(STDOUT, "afterwards: free kernel pages %d, free user pages %d\n", s5.free_kernel_pages, s5.free_user_pages);
+	check(s5.free_user_pages == s2.free_user_pages, "all user pages are returned");
+	check(s5.free_kernel_pages >= s2.free_kernel_pages, "all kernel pages used by the children are returned");
+	int pid = sys_fork();
+	if (pid == 0) {
+		char *args[] = {"echo", "fork and exec still work", 0};
+		sys_exec("/bin/echo", args);
+		sys_exit(1);
+	}
+	uint32 st = 1;
+	sys_wait(&st);
+	check(pid > 0 && st == 0, "fork + exec work again");
+
+	if (fails == 0)
+		fprintf(STDOUT, "all checks passed\n");
+	else
+		fprintf(STDOUT, "%d checks failed\n", fails);
+	sys_exit(fails == 0 ? 0 : 1);
+}
