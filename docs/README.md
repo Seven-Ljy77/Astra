@@ -9,6 +9,7 @@
 | 内核由哪些模块组成、它们怎么配合 | [architecture.md](architecture.md)：分层结构、启动流程、地址空间、系统调用路径、文件系统格式、测试一览 |
 | 课程实验（基础版本）各阶段做了什么 | [labs.md](labs.md)：lab1 ~ lab9 的功能、源码与验证结果 |
 | 在基础版本之上做了哪些拓展 | 下面的[拓展改造](#拓展改造)表，每一章一个文件 |
+| 怎么运行测试、CI 做了什么 | [testing.md](testing.md)：`make test / labtest / crashtest`、预期失败、GitHub Actions |
 | 比赛要求披露的内容 | [design.md](design.md)：基础版本、增量贡献、回归测试、引用来源、AI 工具使用说明 |
 
 ## 文件一览
@@ -19,6 +20,7 @@ docs/
 ├── architecture.md      架构总览
 ├── labs.md              lab1 ~ lab9（基础版本 base-lab9）
 ├── design.md            基础版本、增量贡献、引用来源与 AI 工具
+├── testing.md           自动化测试与持续集成
 └── extensions/          拓展改造，每章一个文件
     ├── 01-cow-lazy.md
     ├── 02-pipe-shell.md

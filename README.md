@@ -22,7 +22,7 @@ make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
 make run FSLOG=0          # 文件系统不使用日志, 每次修改直接写盘 (与基础版本相同)
 make run-keep             # 用上一次的磁盘映像启动 (make run 每次都会重新生成磁盘)
 make fsck                 # 在宿主机上检查磁盘映像的一致性
-scripts/crashtest.sh 1 out  # 断电实验: 每一次写盘之后断电, 检查重启后的一致性 (见 docs/extensions/09-fs-log.md)
+make test                 # 回归: 依次运行 test_1 ~ test_15 (另有 make labtest、make crashtest, 见 docs/testing.md)
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
 
@@ -49,7 +49,7 @@ src/user                                                   用户态: initcode�
 src/user/gcc                                               C 编译器 gcc (预处理、语法分析、代码生成、汇编器、ELF 输出)
 src/user/sysroot                                           磁盘上的 /include /lib (头文件、libc.c、crt0.s) 与 /demo /cctest
 src/mkfs                                                   磁盘映像生成工具与一致性检查工具 fsck (运行在宿主机上)
-scripts/                                                   断电实验脚本
+scripts/                                                   自动化测试脚本 (回归、lab 测试比对、断电实验)
 kernel.ld / user.ld / user_test.ld                          链接脚本
 docs/                                                      设计文档
 ```

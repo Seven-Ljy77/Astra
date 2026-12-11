@@ -1,0 +1,65 @@
+> [文档索引](README.md)
+
+# 自动化测试与持续集成
+
+Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试程序在 Astra 中运行，把结论打印到串口。下面的脚本负责在宿主机上启动 QEMU、模拟键盘输入、读取串口输出并判断结果，所以同一套测试既可以在本机一条命令跑完，也可以在 GitHub Actions 上自动运行。
+
+## 1 一条命令运行
+
+| 命令 | 内容 | 判断标准 | 本机耗时（参考） |
+| --- | --- | --- | --- |
+| `make test` | 依次构建并运行 `/test/test_1` ~ `test_15` | initcode 打印 `test sucess` | 136 秒 |
+| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 143 秒 |
+| `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 143 秒 |
+| `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 92 秒 |
+| `make crashtest` | 断电实验（拓展九），每隔 5 次写盘取一个断电点 | 每个断电点重启后都处于完整状态，两次 `fsck` 都是 `CLEAN` | 49 秒 |
+| `make crashtest ALL=1` | 断电实验，全部断电点 | 同上 | 未单独计时 |
+
+- 只跑其中几个：`make test TESTS="9 15"`、`LABS="2 5" scripts/labtest.sh`。
+- 每个测试的完整串口输出保存在 `test-logs/` 下（已加入 `.gitignore`），失败时先看对应的 `.log`；结尾的 `summary.txt` 是汇总。
+- 这些脚本每个测试之前都会 `make clean`（`PROG`、`TEST` 等开关改变的是编译选项，make 不会自动重新编译），所以运行期间不要在同一个目录里另外构建。
+- 全部通过时返回 0，否则返回 1，可以直接用在脚本和 CI 里。
+
+## 2 脚本
+
+| 文件 | 作用 |
+| --- | --- |
+| `scripts/lib.sh` | 公共函数：用命名管道代替键盘启动 QEMU（`qemu_start`），等待串口输出出现某个模式（`qemu_wait`），输入文字（`qemu_send`），发送 Ctrl-A x 退出并清理进程（`qemu_stop`） |
+| `scripts/regress.sh` | 回归测试。`test_1` 等到出现 `INPUT:` 再输入一行，`test_4` 等到 `Q1:` ~ `Q4:` 再依次回答，其余测试不需要输入；看到 `test sucess` / `test fail` / `panic`，或者超时（默认 600 秒）就结束 |
+| `scripts/labtest.sh` | lab7/lab8 测试的输出比对，`--update` 重新生成标准输出 |
+| `scripts/crashtest.sh` | 断电实验，见[第 9 章 9.8 节](extensions/09-fs-log.md) |
+| `scripts/expected/lab_1.txt` ~ `lab_7.txt` | lab7/lab8 测试的标准输出 |
+
+等待都以"输出中出现了什么"为准，而不是固定睡几秒：GitHub 的机器比本机慢，固定的等待时间在那里很容易不够。
+
+### 预期失败
+
+`RUST=0` 时 exec 使用 C 版本的 ELF 解析器，它不做 Rust 版本的几项格式检查，`test_10` 中 case 2、3、4、5、6、16 会 `[FAIL]`（[第 6 章](extensions/06-rust-elf.md)）。`regress.sh` 按 case 编号核对：失败的恰好是这 6 个才算通过，多一个、少一个都算失败。
+
+### lab 测试为什么用输出比对
+
+lab7/lab8 的测试（`TEST=1~7`）是课程框架提供的，它们不打印"通过/失败"，只打印磁盘布局、缓冲区链表和 inode 的状态，由人对照检查。拓展改造不应该改变这些输出（例如加了日志区以后，前面各区域的位置不变），所以把一次确认过的输出保存下来，之后每次与它比对。比较之前先去掉每次运行都可能不同的内容：
+
+- OpenSBI 的横幅，以及 `cpu N is booting`——两个核谁先打印不固定；
+- `rust: ...` 一行（`RUST=0` 时没有），`elapsed: N ticks`；
+- 缓冲区的物理地址：它与内核的大小有关，换一个编译器版本就会变。脚本按第一次出现的顺序把它们换成 `P1`、`P2`……，这样仍然能检查"哪两个缓冲区共用同一个页"。
+
+`scripts/expected/` 下的标准输出用当前版本生成。为了确认它们就是课程框架的原始行为，又把同样的脚本放到加日志之前的提交（`6526a51`）上运行，7 个测试全部一致；`RUST=0` 构建下也全部一致。另外手动改动一个标准输出文件中的一行，脚本报告 `DIFFERENT` 并返回 1。
+
+## 3 持续集成（GitHub Actions）
+
+`.github/workflows/test.yml`：每次推送 `contest` 分支、提交 PR 或手动触发时，在 GitHub 的 Ubuntu 22.04 机器上运行。
+
+- 安装 `gcc-riscv64-linux-gnu`、`qemu-system-misc`（Ubuntu 22.04 中是 QEMU 6.2，本机开发用的是 5.1）、`opensbi`，以及 Rust stable 与 `riscv64gc-unknown-none-elf` 目标；
+- 分成 5 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`；
+- 每个任务的 `test-logs/` 作为 artifact 上传，失败时可以在 Actions 页面下载查看串口输出。
+
+CI 只放在 GitHub 上。比赛平台的 GitLab 用于提交与评测，仓库里没有 `.gitlab-ci.yml`，推送到那里不会触发任何流水线。
+
+## 4 测试发现的问题：virtio 中断处理丢失完成通知
+
+第一次完整运行 `make test FSLOG=0` 时，`test_15` 超时：停在"两个进程同时写文件"一项。单独重复运行 8 次，有 3 次卡住；同样的测试在 `FSLOG=1` 下运行 6 次都通过。
+
+原因在磁盘驱动的中断处理（`src/kernel/fs/virtio.c`，课程框架沿用的早期 xv6 代码）：它先处理 used 环中已完成的请求，最后才应答中断。如果在两者之间又有一个请求完成，设备为它发出的中断会被这次应答一起清掉，而它没有被处理，等待它的进程就永远睡下去。只有两个请求同时在途（两个核同时读写磁盘）时才会发生。使用日志时，写盘都由提交逐个发出，所以不容易碰到。
+
+修复方法与新版 xv6 相同：先应答中断，再处理 used 环；应答之后才完成的请求会触发新的中断，不会丢失。修复后同一个测试连续运行 16 次全部通过，三种构建的 `make test`、`make labtest`、`make crashtest` 也全部重新通过（上表的耗时就是这一轮的数据）。

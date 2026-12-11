@@ -41,17 +41,19 @@
 | [七 信号机制与 Ctrl-C](extensions/07-signal.md) | 信号的发送与投递、用户处理函数与 sigreturn；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `test_11`、按键脚本 |
 | [八 C 编译器 gcc](extensions/08-gcc.md) | 自行编写的 `/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；磁盘上的头文件与约 1600 行的 C 库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 9 个示例程序与宿主机 GCC 编译的版本对比输出） |
 | [九 文件系统日志](extensions/09-fs-log.md) | 事务与日志：提交记录带校验和（4KB 的块写入不是原子的）、位图块在日志里单独预留（删除大文件不会撑爆日志）、延迟提交与 `update` 进程（写回）；`CRASH=1` 断电注入、宿主机 `fsck`、自动化断电实验脚本。顺带把 lab7 的测试系统调用限制在 `TEST≠0` 的构建中 | `test_15`、`scripts/crashtest.sh`、`fsbench` |
+| [自动化测试与 CI](testing.md) | `make test / labtest / crashtest` 一条命令完成回归、lab 测试的标准输出比对与断电实验；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
 各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~9 章。
 
 ### 2.3 回归测试
 
-每次较大的改动之后，在 `RUST=1` 与 `RUST=0` 两种构建下各跑一轮完整回归，每一项之前都先 `make clean`：
+每次较大的改动之后跑一轮完整回归。现在这些步骤都由脚本完成（`make test`、`make labtest`、`make crashtest`，见 [testing.md](testing.md)），并在 GitHub Actions 上随每次推送自动运行：
 
 - `test_1` ~ `test_15` 全部通过（拓展九之后又在 `FSLOG=0` 下跑了一轮，同样全部通过）。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
-- lab7/lab8 的内核测试 `TEST=1`、`TEST=4` 的输出不变。
+- lab7/lab8 的测试 `TEST=1~7` 的输出与保存的标准输出一致，标准输出与加日志之前的版本一致。
+- 自动化之后的第一轮回归发现了 virtio 驱动中断处理的一个竞争，已修复，见 [testing.md 第 4 节](testing.md)。
 
-最近一轮的结果记录在[第 8 章](extensions/08-gcc.md)的 8.9 节。
+每次运行的耗时和测试发现的问题记录在 [testing.md](testing.md)。
 
 ## 3 引用来源与授权
 
