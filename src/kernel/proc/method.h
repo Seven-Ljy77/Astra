@@ -33,6 +33,8 @@ void sched_init(void);
 void sched_make_runnable(proc_t *p, int reason);    // 进程变为RUNNABLE后加入就绪队列 (持有p->lk)
 proc_t *sched_pick(void);                           // 调度器取下一个进程, 没有返回NULL (中断必须关闭)
 void sched_cpu_idle(void);                          // 当前核不再运行进程
+void sched_run_begin(proc_t *p);                    // p开始在本核上运行 (持有p->lk)
+void sched_run_end(proc_t *p);                      // p离开CPU, 扣除这次实际运行的时间 (持有p->lk)
 bool sched_tick(proc_t *p);                         // 时钟滴答记账, 返回true表示p应当让出CPU
 bool sched_should_preempt(proc_t *p);               // 有更高级别的进程在等待吗
 void sched_set_base_prio(proc_t *p, int level);     // nice

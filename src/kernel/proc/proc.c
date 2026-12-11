@@ -250,7 +250,8 @@ proc_t *proc_alloc(mm_t *share_mm)
         p->qnext = NULL;
         p->prio = p->base_prio = 0;
         p->slice_left = 0;
-        p->cpu_ticks = 0;
+        p->cpu_time = 0;
+        p->run_start = 0;
         p->nsched = 0;
 
         // 内核页耗尽时不panic: 放回这个槽位, 返回NULL (fork失败) (Astra拓展十)
@@ -867,9 +868,12 @@ void proc_scheduler()
         assert(p->state == RUNNABLE, "proc_scheduler: queued process not runnable");
         p->state = RUNNING;
         cpu->proc = p;
+        sched_run_begin(p);
 
         swtch(&cpu->ctx, &p->ctx);
 
+        /* 在放开p->lk之前记账: 放开之后p可能马上在另一个核上开始运行, 改写run_start */
+        sched_run_end(p);
         cpu->proc = NULL;
         spinlock_release(&p->lk);
         sched_cpu_idle();

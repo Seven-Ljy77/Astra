@@ -231,8 +231,9 @@ typedef struct proc
     struct proc *qnext; // 就绪队列中的下一个进程
     int prio;           // 当前所在的级别 (0最高)
     int base_prio;      // 基础级别 (nice设置, 被提升时回到这里, fork继承)
-    int slice_left;     // 当前级别剩余的时间片 (滴答数)
-    uint64 cpu_ticks;   // 累计占用CPU的滴答数
+    int64 slice_left;   // 当前级别剩余的时间片 (time计数器的周期数, 按实际运行时间扣除)
+    uint64 run_start;   // 这一次开始运行(或上一次记账)时time计数器的值
+    uint64 cpu_time;    // 累计占用CPU的时间 (time计数器的周期数; 对外报告时换算成滴答)
     uint64 nsched;      // 被调度运行的次数
 
     int fs_op_depth;                         // 文件系统操作(begin_op)的嵌套深度 (Astra拓展九, 见fs/log.c)

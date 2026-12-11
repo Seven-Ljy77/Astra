@@ -4,8 +4,11 @@
  * 基础版本的调度器每次从proc_list[0]扫到proc_list[N_PROC-1], 遇到RUNNABLE就运行, 时间片固定, 没有优先级。
  * 这里改成按优先级分层的就绪队列:
  *   - NLEVEL级就绪队列, 0级最高。每次调度从最高的非空队列取队头 (O(1), 不再扫描进程表)。
- *   - 每级有自己的时间片 (单位: 时钟滴答, 级别越低时间片越长): 用完时间片就降一级, 因此长时间占用CPU的进程
+ *   - 每级有自己的时间片 (级别越低时间片越长): 用完时间片就降一级, 因此长时间占用CPU的进程
  *     会沉到低级队列, 不会拖慢交互进程。
+ *     时间片按实际运行时间扣除: 进程开始运行和离开CPU时读time计数器, 差值就是这次用掉的时间。
+ *     早先的做法是每个时钟滴答把正在运行的进程扣掉整整一个滴答, 只运行了几毫秒就睡眠的进程,
+ *     如果恰好被滴答"撞上", 也会被当成用完了0级的整个时间片而降级 (test_8偶尔因此失败)。
  *   - 进程因为等待I/O而睡眠时保持原来的级别; 被唤醒后放到本级队列的队头, 并给它一个新的时间片。
  *     所以交互进程(shell等)总是停留在高级队列, 响应快。
  *   - 唤醒或新建了一个比某个核上正在运行的进程优先级更高的进程时, 向那个核(或者空闲核)发处理器间中断(IPI),
@@ -14,7 +17,7 @@
  *   - 没有可运行进程的核执行wfi睡眠等待中断, 不再空转。
  * 编译时加 SCHED=rr 可以回到基础版本的调度器 (用于对照实验)。
  *
- * 并发: 所有队列、cpu_level[]以及proc_t里的调度字段(prio/base_prio/slice_left/qnext/cpu_ticks/nsched)
+ * 并发: 所有队列、cpu_level[]以及proc_t里的调度字段(prio/base_prio/slice_left/qnext/cpu_time/nsched/run_start)
  * 由sched_lk保护。加锁顺序固定为 进程锁(p->lk) -> sched_lk, 所以调度器取到队头之后必须先放开sched_lk, 再去拿进程锁。
  */
 #include "mod.h"
@@ -27,8 +30,9 @@ extern proc_t proc_list[N_PROC];
 
 #define IDLE_LEVEL NLEVEL // cpu_level[]的取值: 核空闲 (任何可运行进程都能抢占它)
 
-// 每级的时间片 (滴答数, 1个滴答约0.1秒)
+// 每级的时间片 (滴答数, 1个滴答约0.1秒); 内部按time计数器的周期数计 (1个滴答 = INTERVAL个周期)
 static const int slice_ticks[NLEVEL] = {1, 2, 4, 8};
+#define SLICE(l) ((int64)slice_ticks[l] * INTERVAL)
 
 #define BOOST_TICKS 50 // 每50个滴答(约5秒)把所有进程提回基础级别
 
@@ -100,9 +104,9 @@ void sched_make_runnable(proc_t *p, int reason)
     spinlock_acquire(&sched_lk);
     if (reason == SCHED_NEW) {
         p->prio = p->base_prio;
-        p->slice_left = slice_ticks[p->prio];
+        p->slice_left = SLICE(p->prio);
     } else if (reason == SCHED_WAKEUP) {
-        p->slice_left = slice_ticks[p->prio];
+        p->slice_left = SLICE(p->prio);
     }
     q_push(p, reason == SCHED_WAKEUP);
 
@@ -165,7 +169,7 @@ static void boost(void)
     for (int i = 0; i < N_PROC; i++) {
         proc_t *p = &proc_list[i];
         p->prio = p->base_prio;
-        p->slice_left = slice_ticks[p->prio];
+        p->slice_left = SLICE(p->prio);
     }
     for (int i = 0; i < n; i++)
         q_push(waiting[i], false);
@@ -173,19 +177,49 @@ static void boost(void)
 
 /*
     时钟滴答时由正在运行的进程p所在的核调用, 返回true表示p应当让出CPU
-    - 累计CPU时间; 时间片用完则降一级并重置时间片, 让出CPU
+    - 扣除上次记账以来实际运行的时间; 时间片用完则降一级并重置时间片, 让出CPU
     - 时间片没用完, 但是有更高级别的进程在等待, 也让出CPU (抢占)
 */
+/* 扣除p从run_start到现在实际运行的时间 (持有sched_lk) */
+static void charge(proc_t *p)
+{
+    uint64 now = r_time();
+    int64 used = (int64)(now - p->run_start);
+    p->run_start = now;
+    p->cpu_time += used;
+    p->slice_left -= used;
+}
+
+/* 进程开始运行: 记下起点 (调度器持有p->lk) */
+void sched_run_begin(proc_t *p)
+{
+    spinlock_acquire(&sched_lk);
+    p->run_start = r_time();
+    spinlock_release(&sched_lk);
+}
+
+/*
+    进程离开CPU (睡眠、让出、被抢占、退出): 扣除这次用掉的时间 (调度器持有p->lk)
+    这里只扣时间不降级: p可能已经按原来的级别排进了队列。剩下的时间片(可能已经是负数)留到下一次运行时
+    由sched_tick处理; 睡眠的进程被唤醒时时间片会被刷新
+*/
+void sched_run_end(proc_t *p)
+{
+    spinlock_acquire(&sched_lk);
+    charge(p);
+    spinlock_release(&sched_lk);
+}
+
 bool sched_tick(proc_t *p)
 {
     bool yield;
 
     spinlock_acquire(&sched_lk);
-    p->cpu_ticks++;
-    if (--p->slice_left <= 0) {
+    charge(p);
+    if (p->slice_left <= 0) {
         if (p->prio < NLEVEL - 1)
             p->prio++;
-        p->slice_left = slice_ticks[p->prio];
+        p->slice_left = SLICE(p->prio);
         yield = true;
     } else {
         yield = higher_waiting(p->prio);
@@ -215,7 +249,7 @@ void sched_set_base_prio(proc_t *p, int level)
     spinlock_acquire(&sched_lk);
     p->base_prio = level;
     p->prio = level;
-    p->slice_left = slice_ticks[level];
+    p->slice_left = SLICE(level);
     cpu_level[mycpuid()] = level;
     spinlock_release(&sched_lk);
 }
@@ -226,7 +260,7 @@ void sched_get_stat(proc_t *p, int *prio, int *base_prio, uint64 *cpu_ticks, uin
     spinlock_acquire(&sched_lk);
     *prio = p->prio;
     *base_prio = p->base_prio;
-    *cpu_ticks = p->cpu_ticks;
+    *cpu_ticks = p->cpu_time / INTERVAL;
     *nsched = p->nsched;
     spinlock_release(&sched_lk);
 }
@@ -238,9 +272,13 @@ void sched_make_runnable(proc_t *p, int reason) { (void)p; (void)reason; }
 proc_t *sched_pick(void) { return NULL; }
 void sched_cpu_idle(void) {}
 
+void sched_run_begin(proc_t *p) { (void)p; }
+void sched_run_end(proc_t *p) { (void)p; }
+
+// 基础版本的记账方式: 每个滴答把正在运行的进程记一整个滴答 (对照实验保持原样)
 bool sched_tick(proc_t *p)
 {
-    __sync_fetch_and_add(&p->cpu_ticks, 1);
+    __sync_fetch_and_add(&p->cpu_time, INTERVAL);
     return true;
 }
 
@@ -256,7 +294,7 @@ void sched_get_stat(proc_t *p, int *prio, int *base_prio, uint64 *cpu_ticks, uin
 {
     *prio = p->prio;
     *base_prio = p->base_prio;
-    *cpu_ticks = p->cpu_ticks;
+    *cpu_ticks = p->cpu_time / INTERVAL;
     *nsched = p->nsched;
 }
 
