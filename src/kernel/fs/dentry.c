@@ -182,7 +182,7 @@ uint32 dentry_transmit(inode_t *ip, uint64 dst, uint32 len, bool is_user_dst)
 			break;
 
 		if (is_user_dst) {
-			if (uvm_copyout(myproc()->pgtbl, dst + total, (uint64)de, sizeof(dentry_t)) < 0)
+			if (uvm_copyout(myproc()->mm->pgtbl, dst + total, (uint64)de, sizeof(dentry_t)) < 0)
 				break;
 		} else
 			memmove((void *)(dst + total), de, sizeof(dentry_t));
@@ -277,10 +277,9 @@ static inode_t* __path_to_inode(char *path, char *name, bool find_parent_inode)
 	if (path[0] == '/') {
 		ip = inode_get(ROOT_INODE);
 	} else {
-		proc_t *p = myproc();
-		if (p == NULL || p->cwd == NULL)
+		ip = proc_cwd_get();
+		if (ip == NULL)
 			return NULL;
-		ip = inode_dup(p->cwd);
 	}
 	inode_t *next;
 	uint32 inode_num;

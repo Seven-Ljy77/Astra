@@ -163,8 +163,24 @@ typedef struct sigframe {
     uint32 sig;                 // 信号号 (调试用)
 } sigframe_t;
 
+// 用户地址空间 (定义在mem/type.h; 这里的头文件包含顺序不一定先看到它, 先声明)
+typedef struct mm mm_t;
+
 // 单个进程最多打开N_OPEN_FILE_PER_PROC个文件
 #define N_OPEN_FILE_PER_PROC 10
+
+/*
+    打开文件表与工作目录 (Astra拓展十二: 多线程)
+    同一进程的线程共用一个files_t (引用计数); fork时子进程新建一个, 复制父进程的表
+    lk保护open_file数组的修改 (分配fd、close、dup2) 和cwd的替换
+*/
+typedef struct files
+{
+    spinlock_t lk;
+    int ref;                                 // 使用它的线程数, 为0表示空闲
+    inode_t *cwd;                            // 工作目录
+    file_t *open_file[N_OPEN_FILE_PER_PROC]; // 打开文件表: fd -> file
+} files_t;
 
 #define PROC_NAME_LEN 16
 
@@ -195,12 +211,9 @@ typedef struct proc
     bool sys_intr;               // 这次系统调用中, 某个可中断的等待因为信号而提前放弃了 (还没有做任何事)
     bool sys_restart;            // 上一次系统调用可以在进程继续运行后重新执行
 
-    pgtbl_t pgtbl;       // 用户态页表
-    uint64 heap_top;     // 用户堆顶(以字节为单位)
-    uint64 heap_base;    // 程序映像(代码/数据)的末尾, 堆不能收缩到它以下
-    uint64 ustack_npage; // 用户栈占用的页面数量
-    mmap_region_t *mmap; // 用户态mmap区域
-    trapframe_t *tf;     // 用户态内核态切换时的运行环境暂存空间
+    mm_t *mm;            // 用户地址空间: 页表、堆、栈、mmap (同一进程的线程共用, Astra拓展十二, 见mem/mm.c)
+    trapframe_t *tf;     // 用户态内核态切换时的运行环境暂存空间 (每个线程一个)
+    uint64 tf_va;        // tf在用户页表中的虚拟地址 (这个线程的trapframe槽位)
 
     uint64 kstack; // 内核栈的虚拟地址
     context_t ctx; // 内核态进程上下文
@@ -215,8 +228,7 @@ typedef struct proc
 
     int fs_op_depth;                         // 文件系统操作(begin_op)的嵌套深度 (Astra拓展九, 见fs/log.c)
 
-    inode_t *cwd;                            // 工作目录 (进程私有, 不需要锁)
-    file_t *open_file[N_OPEN_FILE_PER_PROC]; // 打开文件表: fd -> file (进程私有, 不需要锁)
+    files_t *files;                          // 打开文件表与工作目录 (同一进程的线程共用)
 } proc_t;
 
 // 系统中最多同时存在N_PROC个进程

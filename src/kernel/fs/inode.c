@@ -386,7 +386,7 @@ uint32 inode_read_data(inode_t *ip, uint32 offset, uint32 len, void *dst, bool i
 
 		buffer_t *buf = buffer_get(block_num);
 		if (is_user_dst) {
-			if (uvm_copyout(myproc()->pgtbl, (uint64)dst + total, (uint64)(buf->data + block_off), cut_len) < 0) {
+			if (uvm_copyout(myproc()->mm->pgtbl, (uint64)dst + total, (uint64)(buf->data + block_off), cut_len) < 0) {
 				buffer_put(buf); /* 用户给了非法地址: 返回已经成功读到的部分 */
 				break;
 			}
@@ -427,7 +427,7 @@ uint32 inode_write_data(inode_t *ip, uint32 offset, uint32 len, void *src, bool 
 
 		buffer_t *buf = buffer_get(block_num);
 		if (is_user_src) {
-			if (uvm_copyin(myproc()->pgtbl, (uint64)(buf->data + block_off), (uint64)src + total, cut_len) < 0) {
+			if (uvm_copyin(myproc()->mm->pgtbl, (uint64)(buf->data + block_off), (uint64)src + total, cut_len) < 0) {
 				buffer_put(buf); /* 用户给了非法地址: 已写入的部分仍然有效 */
 				break;
 			}

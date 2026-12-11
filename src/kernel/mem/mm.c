@@ -1,0 +1,149 @@
+/*
+ * 用户地址空间对象 mm_t (Astra拓展十二: 多线程)
+ *
+ * 原来页表、堆顶、栈页数、mmap链表都直接放在proc_t里, 一个进程就是一个地址空间。
+ * 有了线程以后, 同一进程的多个线程(proc_t)指向同一个mm_t, 用引用计数管理:
+ *   - fork:   子进程新建一个mm_t, 写时复制父进程的页表
+ *   - clone:  新线程和创建者共用mm_t, 引用数+1
+ *   - exec:   新建mm_t, 换掉旧的, 旧的引用数-1
+ *   - 退出:   引用数-1, 最后一个线程离开时销毁页表与mmap链表
+ *
+ * 每个线程有自己的trapframe页, 映射在共用页表中各自的槽位上 (TRAPFRAME_AT(slot), 见mem/type.h):
+ * trampoline里的代码通过sscratch找到当前线程的trapframe, 所以只要虚拟地址不同就互不干扰。
+ *
+ * mm_t放在静态数组里: 地址空间的数量不会超过进程数N_PROC。
+ */
+#include "mod.h"
+#include "../proc/type.h"
+
+extern char trampoline[];
+
+static mm_t mm_pool[N_PROC];
+static spinlock_t mm_pool_lk; // 保护所有mm_t的ref (分配、增加、减少都在这把锁下)
+
+void mm_init(void)
+{
+    spinlock_init(&mm_pool_lk, "mm_pool");
+    for (int i = 0; i < N_PROC; i++) {
+        spinlock_init(&mm_pool[i].lk, "mm");
+        mm_pool[i].ref = 0;
+    }
+}
+
+/*
+    新建一个空的地址空间: 页表里只有trampoline, 还没有任何trapframe槽位
+    内核页耗尽或者mm_t用完时返回NULL
+*/
+mm_t *mm_alloc(void)
+{
+    mm_t *mm = NULL;
+    spinlock_acquire(&mm_pool_lk);
+    for (int i = 0; i < N_PROC; i++)
+        if (mm_pool[i].ref == 0) {
+            mm = &mm_pool[i];
+            mm->ref = 1;
+            break;
+        }
+    spinlock_release(&mm_pool_lk);
+    if (mm == NULL)
+        return NULL;
+
+    mm->pgtbl = pmem_alloc_reserve(true, 0);
+    if (mm->pgtbl == NULL ||
+        vm_mappages(mm->pgtbl, TRAMPOLINE, (uint64)trampoline, PGSIZE, PTE_R | PTE_X) < 0) {
+        if (mm->pgtbl != NULL)
+            uvm_destroy_pgtbl(mm->pgtbl);
+        mm->pgtbl = NULL;
+        spinlock_acquire(&mm_pool_lk);
+        mm->ref = 0;
+        spinlock_release(&mm_pool_lk);
+        return NULL;
+    }
+    mm->heap_top = mm->heap_base = 0;
+    mm->ustack_npage = 0;
+    mm->mmap = NULL;
+    mm->tf_slots = 0;
+    return mm;
+}
+
+/* 又一个线程开始使用mm */
+void mm_get(mm_t *mm)
+{
+    spinlock_acquire(&mm_pool_lk);
+    assert(mm->ref > 0, "mm_get: free mm");
+    mm->ref++;
+    spinlock_release(&mm_pool_lk);
+}
+
+/*
+    一个线程不再使用mm (调用前它的trapframe槽位已经用mm_unmap_tf撤销)
+    最后一个使用者离开时: 释放mmap链表、用户页面和页表
+*/
+void mm_put(mm_t *mm)
+{
+    spinlock_acquire(&mm_pool_lk);
+    assert(mm->ref > 0, "mm_put: free mm");
+    int left = --mm->ref;
+    if (left == 0)
+        mm->ref = -1; /* 正在销毁: 还不能被mm_alloc拿走 */
+    spinlock_release(&mm_pool_lk);
+    if (left > 0)
+        return;
+
+    for (mmap_region_t *r = mm->mmap; r != NULL;) {
+        mmap_region_t *next = r->next;
+        mmap_region_free(r);
+        r = next;
+    }
+    mm->mmap = NULL;
+    uvm_destroy_pgtbl(mm->pgtbl);
+    mm->pgtbl = NULL;
+    mm->heap_top = mm->heap_base = 0;
+    mm->ustack_npage = 0;
+    mm->tf_slots = 0;
+    spinlock_acquire(&mm_pool_lk);
+    mm->ref = 0;
+    spinlock_release(&mm_pool_lk);
+}
+
+/*
+    给一个线程的trapframe页分配槽位并映射 (只有内核可以访问, 不带PTE_U)
+    返回映射的虚拟地址; 槽位用完或者内核页耗尽返回0
+*/
+uint64 mm_map_tf(mm_t *mm, void *tf)
+{
+    spinlock_acquire(&mm->lk);
+    int slot = -1;
+    for (int i = 0; i < MAX_THREADS; i++)
+        if (!(mm->tf_slots & (1u << i))) {
+            slot = i;
+            break;
+        }
+    uint64 va = 0;
+    if (slot >= 0 && vm_mappages(mm->pgtbl, TRAPFRAME_AT(slot), (uint64)tf, PGSIZE, PTE_R | PTE_W) == 0) {
+        mm->tf_slots |= 1u << slot;
+        va = TRAPFRAME_AT(slot);
+    }
+    spinlock_release(&mm->lk);
+    return va;
+}
+
+/* 撤销线程的trapframe映射, 槽位可以再给新线程用 (trapframe页本身由调用者释放) */
+void mm_unmap_tf(mm_t *mm, uint64 va)
+{
+    int slot = (int)((TRAPFRAME - va) / PGSIZE);
+    assert(va <= TRAPFRAME && slot < MAX_THREADS && (TRAPFRAME - va) % PGSIZE == 0, "mm_unmap_tf: bad va");
+    spinlock_acquire(&mm->lk);
+    vm_unmappages(mm->pgtbl, va, PGSIZE, false);
+    mm->tf_slots &= ~(1u << slot);
+    spinlock_release(&mm->lk);
+}
+
+/* 使用mm的线程数 */
+int mm_users(mm_t *mm)
+{
+    spinlock_acquire(&mm_pool_lk);
+    int n = mm->ref;
+    spinlock_release(&mm_pool_lk);
+    return n;
+}

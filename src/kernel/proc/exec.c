@@ -163,7 +163,7 @@ static uint64 prepare_heap(pgtbl_t new_pgtbl, inode_t *ip, elf_header_t *eh)
 static uint64 prepare_stack(pgtbl_t new_pgtbl, char **argv, int *arg_count)
 {
 	uint64 ustack_page;
-	uint64 sp = TRAPFRAME, sp_base = TRAPFRAME - PGSIZE;
+	uint64 sp = USTACK_TOP, sp_base = USTACK_TOP - PGSIZE;
 	uint64 sp_list[ELF_MAXARGS + 1];
 	uint32 argc, arg_len;
 
@@ -247,13 +247,20 @@ int proc_exec(char *path, char **argv)
 	entry = eh.entry;
 #endif
 
-	/* step-0: 全新的页表; trapframe这一页仍然使用进程现有的 (用户程序之间不需要区分它) */
-	pgtbl_t new_pgtbl = proc_pgtbl_init((uint64)p->tf);
-	if (new_pgtbl == NULL) { /* 内核页耗尽 */
+	/*
+		step-0: 全新的地址空间 (Astra拓展十二: mm_t); trapframe这一页仍然使用进程现有的,
+		映射在新地址空间的槽位0 (新程序只有一个线程)
+	*/
+	mm_t *new_mm = mm_alloc();
+	uint64 new_tf_va = new_mm != NULL ? mm_map_tf(new_mm, p->tf) : 0;
+	if (new_tf_va == 0) { /* 内核页耗尽 */
+		if (new_mm != NULL)
+			mm_put(new_mm);
 		inode_unlock(ip);
 		inode_put(ip);
 		return -1;
 	}
+	pgtbl_t new_pgtbl = new_mm->pgtbl;
 
 	/* step-3: 将各个segment载入用户堆区域, step-4: 随后释放ELF的inode */
 #ifdef ASTRA_RUST
@@ -264,26 +271,29 @@ int proc_exec(char *path, char **argv)
 	inode_unlock(ip);
 	inode_put(ip);
 	if (new_heap_top == (uint64)-1) {
-		uvm_destroy_pgtbl(new_pgtbl);
+		mm_unmap_tf(new_mm, new_tf_va);
+		mm_put(new_mm);
 		return -1;
 	}
 
 	/* step-5: 将参数列表放入用户栈 */
 	sp = prepare_stack(new_pgtbl, argv, &argc);
 	if (sp == (uint64)-1) {
-		uvm_destroy_pgtbl(new_pgtbl);
+		mm_unmap_tf(new_mm, new_tf_va);
+		mm_put(new_mm);
 		return -1;
 	}
 
-	/* step-6: 新的地址空间构建完毕, 释放旧资源 */
-	pgtbl_t old_pgtbl = p->pgtbl;
-	mmap_region_t *ptr = p->mmap;
-	while (ptr != NULL) {
-		mmap_region_t *next = ptr->next;
-		mmap_region_free(ptr);
-		ptr = next;
-	}
-	uvm_destroy_pgtbl(old_pgtbl);
+	/* step-6: 新的地址空间构建完毕, 换上它, 放弃旧的 (最后一个使用者销毁页表与mmap链表) */
+	new_mm->heap_top = new_heap_top;
+	new_mm->heap_base = new_heap_top;
+	new_mm->ustack_npage = 1;
+	mm_t *old_mm = p->mm;
+	uint64 old_tf_va = p->tf_va;
+	p->mm = new_mm;
+	p->tf_va = new_tf_va;
+	mm_unmap_tf(old_mm, old_tf_va);
+	mm_put(old_mm);
 
 	/* step-7: 设置返回用户态的环境: 入口地址 / 栈指针 / main(argc, argv)的第二个参数 */
 	/* (第一个参数argc由系统调用的返回值放入a0) */
@@ -303,12 +313,6 @@ int proc_exec(char *path, char **argv)
 	p->name[i] = '\0';
 
 	signal_exec(p); /* 原来的信号处理函数不在新程序里了, 恢复为默认动作 */
-
-	p->pgtbl = new_pgtbl;
-	p->heap_top = new_heap_top;
-	p->heap_base = new_heap_top;
-	p->ustack_npage = 1;
-	p->mmap = NULL;
 
 	return argc;
 }

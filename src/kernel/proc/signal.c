@@ -201,7 +201,7 @@ void signal_deliver(void)
 	frame.sig = sig;
 
 	uint64 sp = (tf->sp - sizeof(frame)) & ~0xFul;
-	if (sp >= tf->sp || uvm_copyout(p->pgtbl, sp, (uint64)&frame, sizeof(frame)) < 0) {
+	if (sp >= tf->sp || uvm_copyout(p->mm->pgtbl, sp, (uint64)&frame, sizeof(frame)) < 0) {
 		/* 用户栈已经不可用, 无法运行处理函数: 按默认动作终止 */
 		printf("signal %d: cannot push signal frame, process %d killed\n", sig, p->pid);
 		proc_exit(128 + sig);
@@ -230,7 +230,7 @@ uint64 signal_return(void)
 	trapframe_t *tf = p->tf;
 	sigframe_t frame;
 
-	if (uvm_copyin(p->pgtbl, (uint64)&frame, tf->sp, sizeof(frame)) < 0) {
+	if (uvm_copyin(p->mm->pgtbl, (uint64)&frame, tf->sp, sizeof(frame)) < 0) {
 		printf("sigreturn: bad signal frame, process %d killed\n", p->pid);
 		proc_exit(128 + SIGKILL);
 	}

@@ -140,8 +140,9 @@ void trap_user_return()
     uint64 user_return_va = TRAMPOLINE + ((uint64)user_return - (uint64)trampoline);
 
     // 编码根页表的物理地址与分页格式
-    uint64 user_satp = MAKE_SATP(proc->pgtbl);
+    uint64 user_satp = MAKE_SATP(proc->mm->pgtbl);
 
     // 执行 user_return 函数，通过虚拟地址调用
-    ((void (*)(uint64, uint64))user_return_va)(TRAPFRAME, user_satp);
+    // 每个线程的trapframe映射在自己的槽位上 (Astra拓展十二), user_return把它的地址放进sscratch
+    ((void (*)(uint64, uint64))user_return_va)(proc->tf_va, user_satp);
 }

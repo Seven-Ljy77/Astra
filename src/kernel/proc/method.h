@@ -3,10 +3,10 @@
 // proc.c: 进程管理相关
 
 void proc_init();          // 进程模块初始化
-proc_t *proc_alloc();      // 进程申请
+inode_t *proc_cwd_get(void);        // 工作目录的一个引用 (用完inode_put)
+proc_t *proc_alloc(mm_t *share_mm); // 进程申请 (share_mm非NULL时共用地址空间)
 void proc_free(proc_t *p); // 进程释放
 
-pgtbl_t proc_pgtbl_init(uint64 trapframe);          // 页表初始化
 void proc_make_first();                             // 创建第一个用户进程
 int proc_fork();                                    // 复制子进程
 int proc_wait(uint64 addr);                         // 等待子进程退出

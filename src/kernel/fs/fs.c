@@ -236,7 +236,7 @@ uint32 file_get_stat(file_t* file, uint64 user_dst)
 	stat.offset = file->offset;
 	inode_unlock(ip);
 
-	if (uvm_copyout(myproc()->pgtbl, user_dst, (uint64)&stat, sizeof(stat)) < 0)
+	if (uvm_copyout(myproc()->mm->pgtbl, user_dst, (uint64)&stat, sizeof(stat)) < 0)
 		return (uint32)-1;
 	return 0;
 }

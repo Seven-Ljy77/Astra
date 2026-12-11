@@ -17,26 +17,82 @@ extern void trap_user_return();
 proc_t proc_list[N_PROC]; // sched.c也要遍历它
 static proc_t *proczero;
 
-// 获得一个初始化过的用户页表
-// 完成trapframe和trampoline的映射
-// 内核页耗尽时返回NULL (Astra拓展十)
-pgtbl_t proc_pgtbl_init(uint64 trapframe)
+/*
+    打开文件表 files_t 的分配与引用计数 (Astra拓展十二)
+    同一进程的线程共用一个files_t; 最后一个线程离开时关闭全部文件、放弃工作目录
+*/
+static files_t files_pool[N_PROC];
+static spinlock_t files_lk; // 保护所有files_t的ref
+
+static files_t *files_alloc(void)
 {
-    // 每个进程有自己独立的页表，例如 proczero.pgtbl
-    // 这样不同进程可以访问相同的虚拟地址但是不同的物理地址
-    // 这个函数只返回一个初始化后的页表首地址，不直接修改 proczero.pgtbl
-
-    pgtbl_t pgtbl = pmem_alloc_reserve(true, 0);
-    if (pgtbl == NULL)
-        return NULL;
-
-    if (vm_mappages(pgtbl , TRAMPOLINE , (uint64)trampoline , PGSIZE , PTE_R | PTE_X) < 0 ||
-        vm_mappages(pgtbl , TRAPFRAME , trapframe , PGSIZE , PTE_R | PTE_W) < 0) {
-        uvm_destroy_pgtbl(pgtbl); /* 只撤销映射, 不释放trampoline和trapframe */
-        return NULL;
+    files_t *f = NULL;
+    spinlock_acquire(&files_lk);
+    for (int i = 0; i < N_PROC; i++)
+        if (files_pool[i].ref == 0) {
+            f = &files_pool[i];
+            f->ref = 1;
+            break;
+        }
+    spinlock_release(&files_lk);
+    if (f != NULL) {
+        spinlock_init(&f->lk, "files");
+        f->cwd = NULL;
+        for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++)
+            f->open_file[i] = NULL;
     }
+    return f;
+}
 
-    return pgtbl;
+/* 当前线程工作目录的一个引用 (用完inode_put); 没有工作目录返回NULL。另一个线程可能同时chdir, 所以在锁内取引用 */
+inode_t *proc_cwd_get(void)
+{
+    proc_t *p = myproc();
+    if (p == NULL || p->files == NULL)
+        return NULL;
+    spinlock_acquire(&p->files->lk);
+    inode_t *ip = p->files->cwd != NULL ? inode_dup(p->files->cwd) : NULL;
+    spinlock_release(&p->files->lk);
+    return ip;
+}
+
+static __attribute__((unused)) void files_get(files_t *f) /* 创建线程时使用 */
+{
+    spinlock_acquire(&files_lk);
+    f->ref++;
+    spinlock_release(&files_lk);
+}
+
+/*
+    一个线程不再使用f; 最后一个使用者负责关闭文件
+    关闭文件可能删除文件(写磁盘、睡眠), 所以不能持有自旋锁调用, 并且放在一个文件系统操作里 (见fs/log.c)
+*/
+static void files_put(files_t *f)
+{
+    spinlock_acquire(&files_lk);
+    int left = --f->ref;
+    if (left == 0)
+        f->ref = -1; /* 正在关闭: 还不能被files_alloc拿走 */
+    spinlock_release(&files_lk);
+    if (left > 0)
+        return;
+
+    begin_op();
+    for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {
+        if (f->open_file[i] != NULL) {
+            file_close(f->open_file[i]);
+            f->open_file[i] = NULL;
+        }
+    }
+    if (f->cwd != NULL) {
+        inode_put(f->cwd);
+        f->cwd = NULL;
+    }
+    end_op();
+
+    spinlock_acquire(&files_lk);
+    f->ref = 0;
+    spinlock_release(&files_lk);
 }
 
 /*
@@ -45,8 +101,8 @@ pgtbl_t proc_pgtbl_init(uint64 trapframe)
 
     第一个进程的用户地址空间布局:
     trapoline   (1 page)
-    trapframe   (1 page)
-    ustack      (1 page)
+    trapframe   (MAX_THREADS pages, 槽位0是它的trapframe)
+    ustack      (1 page, 栈顶USTACK_TOP)
     .......
                         <--heap_top
     code + data (1 page)
@@ -56,23 +112,25 @@ pgtbl_t proc_pgtbl_init(uint64 trapframe)
 */
 void proc_make_first()
 {
-    proczero = proc_alloc();
+    proczero = proc_alloc(NULL);
     assert(proczero != NULL , "proczero init failed");
+    proczero->files = files_alloc();
+    assert(proczero->files != NULL , "proczero init failed");
 
     // proczero 的特有初始化
     // 启动时内存一定够用, 失败就是配置错误
     void *ustack = pmem_alloc(false);
-    int ret = vm_mappages(proczero->pgtbl , (VA_MAX - 3 * PGSIZE) , (uint64)ustack , PGSIZE , PTE_R | PTE_W | PTE_U);
+    int ret = vm_mappages(proczero->mm->pgtbl , USTACK_TOP - PGSIZE , (uint64)ustack , PGSIZE , PTE_R | PTE_W | PTE_U);
     assert(ret == 0, "proc_make_first: out of memory");
-    proczero->ustack_npage = 1;
-    proczero->heap_top = 0x2000;
-    proczero->heap_base = 0x2000;
+    proczero->mm->ustack_npage = 1;
+    proczero->mm->heap_top = 0x2000;
+    proczero->mm->heap_base = 0x2000;
     void *elf_data_pg = pmem_alloc(false);
-    ret = vm_mappages(proczero->pgtbl , 0x1000 , (uint64)elf_data_pg , PGSIZE , PTE_R | PTE_X | PTE_U);
+    ret = vm_mappages(proczero->mm->pgtbl , 0x1000 , (uint64)elf_data_pg , PGSIZE , PTE_R | PTE_X | PTE_U);
     assert(ret == 0, "proc_make_first: out of memory");
     assert(initcode_len <= PGSIZE, "initcode too large");
     memmove(elf_data_pg , initcode , initcode_len);
-    proczero->tf->sp = VA_MAX - 2 * PGSIZE;
+    proczero->tf->sp = USTACK_TOP;
     proczero->tf->user_to_kern_epc = 0x1000;
 
     proczero->pgid = proczero->pid; // 自成一组, 之后的进程fork时继承
@@ -117,12 +175,12 @@ static void proc_return()
         // proczero的标准输入/输出/错误输出依次占用fd 0/1/2, 工作目录是根目录
         // 之后创建的进程都通过fork继承它们
         begin_op();
-        p->open_file[0] = file_open("/dev/stdin", FILE_OPEN_READ);
-        p->open_file[1] = file_open("/dev/stdout", FILE_OPEN_WRITE);
-        p->open_file[2] = file_open("/dev/stderr", FILE_OPEN_WRITE);
-        assert(p->open_file[0] != NULL && p->open_file[1] != NULL && p->open_file[2] != NULL,
+        p->files->open_file[0] = file_open("/dev/stdin", FILE_OPEN_READ);
+        p->files->open_file[1] = file_open("/dev/stdout", FILE_OPEN_WRITE);
+        p->files->open_file[2] = file_open("/dev/stderr", FILE_OPEN_WRITE);
+        assert(p->files->open_file[0] != NULL && p->files->open_file[1] != NULL && p->files->open_file[2] != NULL,
                "proc_return: open std files fail");
-        p->cwd = inode_get(ROOT_INODE);
+        p->files->cwd = inode_get(ROOT_INODE);
         end_op();
 #endif
     }
@@ -135,6 +193,7 @@ void proc_init()
 {
     global_pid = 1;
     spinlock_init(&pid_lk , (char *)"pid_lk");
+    spinlock_init(&files_lk , (char *)"files_lk");
     sched_init();
 
     for (int i=0 ; i < N_PROC ; i++) {
@@ -145,18 +204,19 @@ void proc_init()
         p->parent = NULL;
         p->exit_code = 0;
         p->sleep_space = NULL;
-        p->cwd = NULL;
+        p->files = NULL;
+        p->mm = NULL;
         p->fs_op_depth = 0;
-        for (int j = 0; j < N_OPEN_FILE_PER_PROC; j++)
-            p->open_file[j] = NULL;
     }
 }
 
 /*
     申请一个UNUSED进程结构体(返回时带锁)
     并执行通用的初始化逻辑
+    share_mm为NULL时新建一个空的地址空间, 否则和它共用 (创建线程, Astra拓展十二)
+    返回时files为NULL, 由调用者设置 (fork新建并复制, 创建线程时共用)
 */
-proc_t *proc_alloc()
+proc_t *proc_alloc(mm_t *share_mm)
 {
     for (int i=0 ; i < N_PROC ; i++) {
         proc_t *p = &proc_list[i];
@@ -192,22 +252,24 @@ proc_t *proc_alloc()
 
         // 内核页耗尽时不panic: 放回这个槽位, 返回NULL (fork失败) (Astra拓展十)
         p->tf = pmem_alloc_reserve(true, 0);
-        p->pgtbl = p->tf != NULL ? proc_pgtbl_init((uint64)p->tf) : NULL;
-        if (p->pgtbl == NULL) {
+        if (share_mm != NULL)
+            mm_get(share_mm);
+        p->mm = p->tf == NULL ? NULL : share_mm != NULL ? share_mm : mm_alloc();
+        p->tf_va = p->mm != NULL ? mm_map_tf(p->mm, p->tf) : 0;
+        if (p->tf_va == 0) {
+            if (p->mm != NULL)
+                mm_put(p->mm);
+            else if (share_mm != NULL)
+                mm_put(share_mm);
             if (p->tf != NULL)
                 pmem_free((uint64)p->tf, true);
             p->tf = NULL;
+            p->mm = NULL;
             p->pid = 0;
             spinlock_release(&p->lk);
             return NULL;
         }
-        p->heap_top = 0;
-        p->heap_base = 0;
-        p->ustack_npage = 0;
-        p->mmap = NULL;
-        p->cwd = NULL;
-        for (int j = 0; j < N_OPEN_FILE_PER_PROC; j++)
-            p->open_file[j] = NULL;
+        p->files = NULL;
         p->kstack = KSTACK(i);
         memset(&p->ctx, 0, sizeof(p->ctx));
         p->ctx.sp = p->kstack + PGSIZE;
@@ -225,27 +287,19 @@ proc_t *proc_alloc()
 */
 void proc_free(proc_t *p)
 {
-    uvm_destroy_pgtbl(p->pgtbl);
-    p->pgtbl = NULL;
+    // 撤销这个线程的trapframe槽位; 最后一个使用地址空间的线程销毁页表和mmap链表
+    mm_unmap_tf(p->mm, p->tf_va);
+    mm_put(p->mm);
+    p->mm = NULL;
+    p->tf_va = 0;
     pmem_free((uint64)p->tf , true);
     p->tf = NULL;
 
-    mmap_region_t *ptr = p->mmap;
-    while (ptr != NULL) {
-        mmap_region_t *next = ptr->next;
-        mmap_region_free(ptr);
-        ptr = next;
-    }
-    p->mmap = NULL;
-
-    // 打开的文件和工作目录已经在proc_exit中释放了(释放它们可能要读写磁盘而睡眠, 不能持自旋锁做)
-    assert(p->cwd == NULL, "proc_free: cwd not released");
+    // 打开的文件和工作目录已经在proc_exit中放弃了(关闭文件可能要读写磁盘而睡眠, 不能持自旋锁做)
+    assert(p->files == NULL, "proc_free: files not released");
 
     p->pid = 0;
     p->name[0] = '\0';
-    p->heap_top = 0;
-    p->heap_base = 0;
-    p->ustack_npage = 0;
     p->parent = NULL;
     p->exit_code = 0;
     p->sleep_space = NULL;
@@ -262,24 +316,24 @@ int proc_fork()
     proc_t *parent = myproc();
     assert(parent != NULL, "proc_fork: no current process");
 
-    proc_t *child = proc_alloc();
+    proc_t *child = proc_alloc(NULL);
     if (child == NULL)
         return -1;
 
     // 写时复制: 只复制页表, 不复制数据页面; 页表需要的内核页不够时fork失败
-    if (uvm_copy_pgtbl(parent->pgtbl, child->pgtbl, parent->heap_top,
-                       parent->ustack_npage, parent->mmap) < 0) {
+    if (uvm_copy_pgtbl(parent->mm->pgtbl, child->mm->pgtbl, parent->mm->heap_top,
+                       parent->mm->ustack_npage, parent->mm->mmap) < 0) {
         proc_free(child); // 销毁子进程的页表, 共享页面的引用数随之恢复
         spinlock_release(&child->lk);
         return -1;
     }
-    child->heap_top = parent->heap_top;
-    child->heap_base = parent->heap_base;
-    child->ustack_npage = parent->ustack_npage;
+    child->mm->heap_top = parent->mm->heap_top;
+    child->mm->heap_base = parent->mm->heap_base;
+    child->mm->ustack_npage = parent->mm->ustack_npage;
     memmove(child->name, parent->name, sizeof(child->name));
 
-    mmap_region_t **list = &child->mmap;
-    for (mmap_region_t *src = parent->mmap; src != NULL; src = src->next) {
+    mmap_region_t **list = &child->mm->mmap;
+    for (mmap_region_t *src = parent->mm->mmap; src != NULL; src = src->next) {
         mmap_region_t *node = mmap_region_alloc();
         if (node == NULL) { // mmap节点耗尽: 回收已经构建好的部分, fork失败
             proc_free(child);
@@ -293,12 +347,20 @@ int proc_fork()
         list = &(node->next);
     }
 
-    // 子进程继承父进程的打开文件(共享file, 引用数+1)和工作目录
-    for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {
-        if (parent->open_file[i] != NULL)
-            child->open_file[i] = file_dup(parent->open_file[i]);
+    // 子进程继承父进程的打开文件(共享file, 引用数+1)和工作目录: 新建一个文件表, 复制父进程的
+    child->files = files_alloc();
+    if (child->files == NULL) {
+        proc_free(child);
+        spinlock_release(&child->lk);
+        return -1;
     }
-    child->cwd = inode_dup(parent->cwd);
+    spinlock_acquire(&parent->files->lk);
+    for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {
+        if (parent->files->open_file[i] != NULL)
+            child->files->open_file[i] = file_dup(parent->files->open_file[i]);
+    }
+    child->files->cwd = inode_dup(parent->files->cwd);
+    spinlock_release(&parent->files->lk);
 
     // 此时parent->tf->epc已经指向ecall的下一条指令(见trap_user_handler), 直接复制即可
     memmove(child->tf, parent->tf, sizeof(*child->tf));
@@ -388,20 +450,10 @@ void proc_exit(int exit_code)
 
     cons_proc_exit(p->pid); // 如果它把控制台设成了原始模式, 恢复行模式
 
-    // 关闭所有打开的文件, 放弃工作目录
-    // 最后一个引用消失时可能删除文件(写磁盘), 所以放在一个文件系统操作里 (Astra拓展九, 见fs/log.c)
-    begin_op();
-    for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {
-        if (p->open_file[i] != NULL) {
-            file_close(p->open_file[i]);
-            p->open_file[i] = NULL;
-        }
-    }
-    if (p->cwd != NULL) {
-        inode_put(p->cwd);
-        p->cwd = NULL;
-    }
-    end_op();
+    // 放弃打开文件表; 最后一个使用它的线程关闭所有文件、放弃工作目录 (见files_put)
+    files_t *files = p->files;
+    p->files = NULL;
+    files_put(files);
 
     proc_reparent(p);
 
@@ -508,7 +560,7 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
                 int cpid = child->pid;
                 int status = WAIT_STOPPED_STATUS(child->stop_sig);
                 if (user_addr != 0 &&
-                    uvm_copyout(parent->pgtbl, user_addr, (uint64)&status, sizeof(status)) < 0) {
+                    uvm_copyout(parent->mm->pgtbl, user_addr, (uint64)&status, sizeof(status)) < 0) {
                     spinlock_release(&child->lk);
                     spinlock_release(&parent->lk);
                     return -1;
@@ -522,7 +574,7 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
                 int pid = child->pid;
                 // 把退出状态交给用户; 用户地址非法时不回收子进程, 返回-1
                 if (user_addr != 0 &&
-                    uvm_copyout(parent->pgtbl, user_addr, (uint64)&child->exit_code, sizeof(child->exit_code)) < 0) {
+                    uvm_copyout(parent->mm->pgtbl, user_addr, (uint64)&child->exit_code, sizeof(child->exit_code)) < 0) {
                     spinlock_release(&child->lk);
                     spinlock_release(&parent->lk);
                     return -1;
@@ -708,7 +760,7 @@ int proc_schedstat(int pid, uint64 user_addr)
     (void)target;
     if (target == NULL)
         return -1;
-    return uvm_copyout(me->pgtbl, user_addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
+    return uvm_copyout(me->mm->pgtbl, user_addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
 }
 
 /*
@@ -739,15 +791,15 @@ int proc_info(int slot, uint64 user_addr)
 
         // 地址空间大小: 代码+数据+堆, 用户栈, mmap区域 (这些字段由进程自己修改, 这里只读取, 数值可能稍有滞后)
         if (p->state != ZOMBIE) {
-            uint64 pages = (p->heap_top + PGSIZE - 1) / PGSIZE - USER_BASE / PGSIZE + p->ustack_npage;
+            uint64 pages = (p->mm->heap_top + PGSIZE - 1) / PGSIZE - USER_BASE / PGSIZE + p->mm->ustack_npage;
             int guard = 0;
-            for (mmap_region_t *r = p->mmap; r != NULL && guard < 256; r = r->next, guard++)
+            for (mmap_region_t *r = p->mm->mmap; r != NULL && guard < 256; r = r->next, guard++)
                 pages += r->npages;
             info.vsz_pages = pages;
         }
     }
     spinlock_release(&p->lk);
 
-    return uvm_copyout(myproc()->pgtbl, user_addr, (uint64)&info, sizeof(info)) < 0 ? -1 : 0;
+    return uvm_copyout(myproc()->mm->pgtbl, user_addr, (uint64)&info, sizeof(info)) < 0 ? -1 : 0;
 }
 

@@ -93,7 +93,7 @@ uint32 pipe_read(pipe_t *pp, uint32 len, uint64 dst, bool is_user_dst)
 			n++;
 		}
 		if (is_user_dst) {
-			if (uvm_copyout(myproc()->pgtbl, dst + total, (uint64)tmp, n) < 0)
+			if (uvm_copyout(myproc()->mm->pgtbl, dst + total, (uint64)tmp, n) < 0)
 				break;
 		} else
 			memmove((void *)(dst + total), tmp, n);
@@ -128,7 +128,7 @@ uint32 pipe_write(pipe_t *pp, uint32 len, uint64 src, bool is_user_src)
 
 		uint32 n = MIN(MIN(len - total, (uint32)sizeof(tmp)), PIPE_SIZE - (pp->nwrite - pp->nread));
 		if (is_user_src) {
-			if (uvm_copyin(myproc()->pgtbl, (uint64)tmp, src + total, n) < 0)
+			if (uvm_copyin(myproc()->mm->pgtbl, (uint64)tmp, src + total, n) < 0)
 				break;
 		} else
 			memmove(tmp, (void *)(src + total), n);

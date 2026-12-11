@@ -42,7 +42,7 @@ static uint32 device_zero_read(uint32 len, uint64 dst, bool is_user_dst)
 		cut_len = MIN(len - write_len, PGSIZE);
 		
 		if (is_user_dst) {
-			if (uvm_copyout(p->pgtbl, dst, src, cut_len) < 0)
+			if (uvm_copyout(p->mm->pgtbl, dst, src, cut_len) < 0)
 				break; // 用户地址非法: 返回已经写入的部分
 		} else
 			memmove((void*)dst, (void*)src, cut_len);
@@ -76,7 +76,7 @@ static uint32 device_gpt0_write(uint32 len, uint64 src, bool is_user_src)
 	uint32 cut_len = MIN(len, (uint32)STR_MAXLEN); // 太长的提问只看前面的部分
 
 	if (is_user_src) {
-		if (uvm_copyin(p->pgtbl, (uint64)tmp, src, cut_len) < 0)
+		if (uvm_copyin(p->mm->pgtbl, (uint64)tmp, src, cut_len) < 0)
 			return 0;
 	} else
 		memmove(tmp, (void*)src, cut_len);

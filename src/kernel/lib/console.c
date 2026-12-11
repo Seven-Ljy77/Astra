@@ -46,7 +46,7 @@ uint32 cons_write(uint32 len, uint64 src, bool is_user_src)
 	{
 		cut_len = MIN(len-write_len, sizeof(tmp));
 		if (is_user_src) {
-			if (uvm_copyin(p->pgtbl, (uint64)tmp, src, cut_len) < 0)
+			if (uvm_copyin(p->mm->pgtbl, (uint64)tmp, src, cut_len) < 0)
 				break; // 用户地址非法: 只输出已经成功拷贝的部分
 		} else
 			memmove(tmp, (void*)src, cut_len);
@@ -108,7 +108,7 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst)
 		}
 
 		if (is_user_dst) {
-			if (uvm_copyout(p->pgtbl, dst, (uint64)&c, 1) < 0)
+			if (uvm_copyout(p->mm->pgtbl, dst, (uint64)&c, 1) < 0)
 				break; // 用户地址非法: 返回已经读到的部分
 		} else
 			memmove((void*)dst, &c, 1);

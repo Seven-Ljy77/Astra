@@ -15,7 +15,7 @@ static uint64 user_va_to_pa(pgtbl_t pgtbl, uint64 va, int perm)
     if (pte == NULL || (*pte & (PTE_V | PTE_U | perm)) != (uint64)(PTE_V | PTE_U | perm)) {
         // 内核代表用户访问还没有分配的页面(懒分配)或者写时复制页面时, 同样要走缺页处理, 然后重试一次
         proc_t *p = myproc();
-        if (p == NULL || p->pgtbl != pgtbl || uvm_fault(p, va, (perm & PTE_W) != 0) < 0)
+        if (p == NULL || p->mm->pgtbl != pgtbl || uvm_fault(p, va, (perm & PTE_W) != 0) < 0)
             return 0;
         pte = vm_getpte(pgtbl, va, false);
         if (pte == NULL || (*pte & (PTE_V | PTE_U | perm)) != (uint64)(PTE_V | PTE_U | perm))
@@ -138,7 +138,7 @@ static int cow_break(pte_t *pte)
 // va是否落在进程的某个mmap区域内
 static bool in_mmap_region(proc_t *p, uint64 va)
 {
-    for (mmap_region_t *r = p->mmap; r != NULL; r = r->next) {
+    for (mmap_region_t *r = p->mm->mmap; r != NULL; r = r->next) {
         if (va >= r->begin && va < r->begin + (uint64)r->npages * PGSIZE)
             return true;
     }
@@ -154,11 +154,11 @@ static bool in_mmap_region(proc_t *p, uint64 va)
 */
 int uvm_fault(proc_t *p, uint64 va, bool write)
 {
-    if (va >= TRAPFRAME || va < USER_BASE)
+    if (va >= USTACK_TOP || va < USER_BASE) /* trampoline、trapframe槽位不是用户可以访问的区域 */
         return -1;
     uint64 base = va - va % PGSIZE;
 
-    pte_t *pte = vm_getpte(p->pgtbl, base, false);
+    pte_t *pte = vm_getpte(p->mm->pgtbl, base, false);
     if (pte != NULL && (*pte & PTE_V)) {
         if (write && (*pte & PTE_U) && (*pte & PTE_COW))
             return cow_break(pte);
@@ -166,20 +166,20 @@ int uvm_fault(proc_t *p, uint64 va, bool write)
     }
 
     // 栈向下增长 (可能一次需要增长多个页面)
-    if (va >= MMAP_END && va < TRAPFRAME - PGSIZE * p->ustack_npage) {
-        uint64 n = uvm_ustack_grow(p->pgtbl, p->ustack_npage, va);
+    if (va >= MMAP_END && va < USTACK_TOP - PGSIZE * p->mm->ustack_npage) {
+        uint64 n = uvm_ustack_grow(p->mm->pgtbl, p->mm->ustack_npage, va);
         if (n == (uint64)-1)
             return UVM_NOMEM; /* 地址范围已经检查过, 失败只可能是内存不足 */
-        p->ustack_npage = n;
+        p->mm->ustack_npage = n;
         __sync_fetch_and_add(&stat_lazy_faults, 1);
         return 0;
     }
 
-    if (va < p->heap_top || in_mmap_region(p, va)) {
+    if (va < p->mm->heap_top || in_mmap_region(p, va)) {
         void *page = pmem_alloc_reserve(false, 0);
         if (page == NULL)
             return UVM_NOMEM;
-        if (vm_mappages(p->pgtbl, base, (uint64)page, PGSIZE, PTE_R | PTE_W | PTE_U) < 0) {
+        if (vm_mappages(p->mm->pgtbl, base, (uint64)page, PGSIZE, PTE_R | PTE_W | PTE_U) < 0) {
             pmem_free((uint64)page, false); /* 页表页申请不到 */
             return UVM_NOMEM;
         }
@@ -288,24 +288,24 @@ uint64 uvm_mmap(uint64 begin, uint32 npages, int perm)
     mmap_region_t *next = NULL;
 
     if (begin != 0) { // 固定地址
-        if (proc->mmap == NULL) { // 初始 mmap 链表为空
+        if (proc->mm->mmap == NULL) { // 初始 mmap 链表为空
             mmap_region->begin = begin;
             mmap_region->npages = npages;
 
             mmap_region->next = NULL;
-            proc->mmap = mmap_region;
+            proc->mm->mmap = mmap_region;
         } else { // 初始 mmap 链表不为空
             mmap_region->begin = begin;
             mmap_region->npages = npages;
 
-            if (mmap_region->begin <= proc->mmap->begin) { // 头插
-                if (mmap_region->begin + mmap_region->npages * PGSIZE > proc->mmap->begin){
+            if (mmap_region->begin <= proc->mm->mmap->begin) { // 头插
+                if (mmap_region->begin + mmap_region->npages * PGSIZE > proc->mm->mmap->begin){
                     mmap_region_free(mmap_region);
                     return -1;
                 }
 
-                mmap_region->next = proc->mmap;
-                proc->mmap = mmap_region;
+                mmap_region->next = proc->mm->mmap;
+                proc->mm->mmap = mmap_region;
 
                 if (mmap_region->begin + mmap_region->npages * PGSIZE == mmap_region->next->begin) {
                     mmap_region_t *right = mmap_region->next;
@@ -313,7 +313,7 @@ uint64 uvm_mmap(uint64 begin, uint32 npages, int perm)
                     mmap_merge(mmap_region , right , true);
                 }
             } else { // 非头插
-                mmap_region_t *cur = proc->mmap;
+                mmap_region_t *cur = proc->mm->mmap;
                 while (cur->next != NULL && cur->next->begin < begin)
                     cur = cur->next;
                 
@@ -352,24 +352,24 @@ uint64 uvm_mmap(uint64 begin, uint32 npages, int perm)
             }
         }
     } else {
-        begin = uvm_mmap_find(proc->mmap , PGSIZE * npages , &prev , &next);
+        begin = uvm_mmap_find(proc->mm->mmap , PGSIZE * npages , &prev , &next);
         if (begin == 0){
             mmap_region_free(mmap_region);
             return -1;
         }
-        if (proc->mmap == NULL) {
+        if (proc->mm->mmap == NULL) {
             mmap_region->begin = begin;
             mmap_region->npages = npages;
 
             mmap_region->next = NULL;
-            proc->mmap = mmap_region;
+            proc->mm->mmap = mmap_region;
         } else {
             mmap_region->begin = begin;
             mmap_region->npages = npages;
 
             if (prev == NULL) {
-                mmap_region->next = proc->mmap;
-                proc->mmap = mmap_region;
+                mmap_region->next = proc->mm->mmap;
+                proc->mm->mmap = mmap_region;
                 
                 if (mmap_region->begin + mmap_region->npages * PGSIZE == mmap_region->next->begin) {
                     mmap_region_t *right = mmap_region->next;
@@ -417,7 +417,7 @@ uint64 uvm_munmap(uint64 begin, uint32 npages)
     // 检测是否有空洞或链表覆盖不完全
     uint64 end = begin + len;
     uint64 covered = begin;
-    mmap_region_t *region = proc->mmap;
+    mmap_region_t *region = proc->mm->mmap;
 
     while (covered < end && region != NULL) {
         uint64 region_end = region->begin + (uint64)region->npages * PGSIZE;
@@ -437,25 +437,25 @@ uint64 uvm_munmap(uint64 begin, uint32 npages)
     // -------------------------------------------------------------------------------
 
     mmap_region_t *ancestor = NULL; // 记录上一个节点
-    mmap_region_t *ptr = proc->mmap;
+    mmap_region_t *ptr = proc->mm->mmap;
 
     while (ptr != NULL && npages != 0) {
         if (ptr->begin == begin && ptr->npages == npages) { // 整段重合
             if (ancestor == NULL)
-                proc->mmap = ptr->next;
+                proc->mm->mmap = ptr->next;
             else
                 ancestor->next = ptr->next;
-            vm_unmappages(proc->pgtbl , ptr->begin , ptr->npages * PGSIZE , true);
+            vm_unmappages(proc->mm->pgtbl , ptr->begin , ptr->npages * PGSIZE , true);
             mmap_region_free(ptr);
 
             begin = begin + npages * PGSIZE;
             npages -= npages;
             if (ancestor == NULL)
-                ptr = proc->mmap;
+                ptr = proc->mm->mmap;
             else
                 ptr = ancestor->next;
         } else if (ptr->begin == begin && ptr->npages > npages) { // 左对齐，整段包裹
-            vm_unmappages(proc->pgtbl , ptr->begin , npages * PGSIZE , true);
+            vm_unmappages(proc->mm->pgtbl , ptr->begin , npages * PGSIZE , true);
             ptr->begin += npages * PGSIZE;
             ptr->npages -= npages;
             begin += npages * PGSIZE;
@@ -464,16 +464,16 @@ uint64 uvm_munmap(uint64 begin, uint32 npages)
             ptr = ptr->next;
         } else if (ptr->begin == begin && ptr->npages < npages) { // 左对齐，未包裹
             if (ancestor == NULL)
-                proc->mmap = ptr->next;
+                proc->mm->mmap = ptr->next;
             else
                 ancestor->next = ptr->next;
-            vm_unmappages(proc->pgtbl , ptr->begin , ptr->npages * PGSIZE , true);
+            vm_unmappages(proc->mm->pgtbl , ptr->begin , ptr->npages * PGSIZE , true);
             begin = begin + ptr->npages * PGSIZE;
             npages -= ptr->npages;
             mmap_region_free(ptr);
 
             if (ancestor == NULL)
-                ptr = proc->mmap;
+                ptr = proc->mm->mmap;
             else
                 ptr = ancestor->next;
         } else if (ptr->begin < begin && ptr->begin + ptr->npages * PGSIZE <= begin + npages * PGSIZE) {
@@ -483,7 +483,7 @@ uint64 uvm_munmap(uint64 begin, uint32 npages)
                 continue;
             }
 
-            vm_unmappages(proc->pgtbl , begin , ptr->begin + ptr->npages * PGSIZE - begin, true); // 只释放 ptr 的后半段
+            vm_unmappages(proc->mm->pgtbl , begin , ptr->begin + ptr->npages * PGSIZE - begin, true); // 只释放 ptr 的后半段
             uint32 page_removed = (ptr->begin + ptr->npages * PGSIZE - begin) / PGSIZE;
             ptr->npages -= page_removed;
             npages -= page_removed;
@@ -499,7 +499,7 @@ uint64 uvm_munmap(uint64 begin, uint32 npages)
             new_ptr->begin = remove_end;
             new_ptr->npages = (ptr->begin + ptr->npages * PGSIZE - remove_end) / PGSIZE;
             ptr->npages = (remove_start - ptr->begin) / PGSIZE;
-            vm_unmappages(proc->pgtbl , remove_start , remove_end - remove_start , true);
+            vm_unmappages(proc->mm->pgtbl , remove_start , remove_end - remove_start , true);
             new_ptr->next = ptr->next;
             ptr->next = new_ptr;
             ptr = new_ptr;
@@ -571,20 +571,20 @@ uint64 uvm_heap_ungrow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len)
 // 内存不足时撤销本次新增的页面, 栈保持原样 (原来没有撤销, 下一次增长会映射到已有映射的页上而触发assert)
 uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr)
 {
-    if (fault_addr < MMAP_END || fault_addr >= TRAPFRAME - PGSIZE * old_ustack_npage)
+    if (fault_addr < MMAP_END || fault_addr >= USTACK_TOP - PGSIZE * old_ustack_npage)
         return -1;
 
     uint64 new_ustack_npage = old_ustack_npage;
-    while (TRAPFRAME - PGSIZE * new_ustack_npage > fault_addr) {
+    while (USTACK_TOP - PGSIZE * new_ustack_npage > fault_addr) {
         void *new_page = pmem_alloc_reserve(false , 0);
         if (new_page != NULL &&
-            vm_mappages(pgtbl , TRAPFRAME - PGSIZE * new_ustack_npage - PGSIZE , (uint64)new_page , PGSIZE , PTE_R | PTE_W | PTE_U) < 0) {
+            vm_mappages(pgtbl , USTACK_TOP - PGSIZE * new_ustack_npage - PGSIZE , (uint64)new_page , PGSIZE , PTE_R | PTE_W | PTE_U) < 0) {
             pmem_free((uint64)new_page , false);
             new_page = NULL;
         }
         if (new_page == NULL) {
             if (new_ustack_npage > old_ustack_npage)
-                vm_unmappages(pgtbl , TRAPFRAME - PGSIZE * new_ustack_npage ,
+                vm_unmappages(pgtbl , USTACK_TOP - PGSIZE * new_ustack_npage ,
                               PGSIZE * (new_ustack_npage - old_ustack_npage) , true);
             return -1;
         }
@@ -616,8 +616,9 @@ static void destroy_pgtbl(pgtbl_t pgtbl, uint32 level)
 // 页表销毁
 void uvm_destroy_pgtbl(pgtbl_t pgtbl)
 {
-    vm_unmappages(pgtbl, TRAPFRAME, PGSIZE, false);   // 可以释放，因为trapframe是每个进程独有的
-    vm_unmappages(pgtbl, TRAMPOLINE, PGSIZE, false); // 不能释放，因为所有进程共用区域
+    // trapframe槽位与trampoline都只撤销映射, 不释放物理页: trapframe由各线程自己释放, trampoline所有进程共用
+    vm_unmappages(pgtbl, TRAPFRAME_AT(MAX_THREADS - 1), MAX_THREADS * PGSIZE, false);
+    vm_unmappages(pgtbl, TRAMPOLINE, PGSIZE, false);
     destroy_pgtbl(pgtbl, 3);
 }
 
@@ -672,7 +673,7 @@ int uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npag
 {
     int ret = copy_range(old , new , USER_BASE , heap_top % PGSIZE == 0 ? heap_top : (heap_top / PGSIZE + 1) * PGSIZE);
     if (ret == 0)
-        ret = copy_range(old , new , TRAPFRAME - ustack_npage * PGSIZE , TRAPFRAME);
+        ret = copy_range(old , new , USTACK_TOP - ustack_npage * PGSIZE , USTACK_TOP);
 
     for (mmap_region_t *ptr = mmap; ptr != NULL && ret == 0; ptr = ptr->next)
         ret = copy_range(old , new , ptr->begin , ptr->begin + (uint64)ptr->npages * PGSIZE);

@@ -139,6 +139,15 @@ typedef pte_t *pgtbl_t;
 // S-mode <-> U-mode 切换过程用到的临时数据区域 (用户页表)
 #define TRAPFRAME (TRAMPOLINE - PGSIZE)
 
+/*
+    多线程 (Astra拓展十二): 同一进程的线程共用一张页表, 每个线程的trapframe映射在不同的地址
+    TRAPFRAME下面预留 MAX_THREADS 页作为trapframe槽位, 第slot个槽位在 TRAPFRAME_AT(slot)
+    主线程使用槽位0, 也就是原来的TRAPFRAME; 用户栈的栈顶相应下移到槽位区域之下
+*/
+#define MAX_THREADS 16
+#define TRAPFRAME_AT(slot) (TRAPFRAME - (uint64)(slot) * PGSIZE)
+#define USTACK_TOP TRAPFRAME_AT(MAX_THREADS - 1)
+
 // 各个进程的内核空间函数栈 (内核页表)
 #define KSTACK(procid) (TRAPFRAME - ((procid) + 1) * 2 * PGSIZE)
 
@@ -166,7 +175,24 @@ typedef struct mmap_region_node
 /* 最大支持256个mmap_region_node */
 #define N_MMAP 256
 
-// 映射区域的终点 (给ustack留16MB内存空间)
+/*
+    用户地址空间 (Astra拓展十二)
+    原来这些字段直接放在proc_t里; 有了线程以后, 同一进程的线程共用一个mm_t (引用计数)
+    lk保护下面的字段和页表的修改 (缺页处理、brk、mmap、munmap、COW)
+*/
+typedef struct mm
+{
+    spinlock_t lk;
+    int ref;               // 使用它的线程数, 为0表示空闲
+    pgtbl_t pgtbl;         // 用户页表
+    uint64 heap_top;       // 用户堆顶(以字节为单位)
+    uint64 heap_base;      // 程序映像(代码/数据)的末尾, 堆不能收缩到它以下
+    uint64 ustack_npage;   // 主线程用户栈占用的页面数量
+    mmap_region_t *mmap;   // mmap区域链表
+    uint32 tf_slots;       // trapframe槽位的占用位图 (第i位对应TRAPFRAME_AT(i))
+} mm_t;
+
+// 映射区域的终点 (给ustack和trapframe槽位留16MB内存空间)
 #define MMAP_END (TRAPFRAME - 16 * 256 * PGSIZE)
 
 // 映射区域的起点 (单个进程的mmap_reagion最大占据64MB内存空间)

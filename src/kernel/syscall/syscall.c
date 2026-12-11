@@ -164,7 +164,7 @@ int arg_str(int n, char *buf, int maxlen)
     uint64 addr;
     arg_uint64(n, &addr);
 
-    return uvm_copyin_str(p->pgtbl, (uint64)buf, addr, maxlen);
+    return uvm_copyin_str(p->mm->pgtbl, (uint64)buf, addr, maxlen);
 }
 
 // 读取 n 号参数作为文件描述符, 返回它对应的文件
@@ -178,7 +178,7 @@ int arg_fd(int n, uint32 *pfd, file_t **pfile)
     if (fd >= N_OPEN_FILE_PER_PROC)
         return -1;
 
-    file = myproc()->open_file[fd];
+    file = myproc()->files->open_file[fd];
     if (file == NULL)
         return -1;
 

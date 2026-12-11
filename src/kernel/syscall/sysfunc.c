@@ -12,23 +12,23 @@ uint64 sys_brk()
     arg_uint64(0 , &new_heap_top);
 
     if (new_heap_top == 0) {
-        return proc->heap_top;
+        return proc->mm->heap_top;
     }
 
-    if (new_heap_top == proc->heap_top) {
-        return proc->heap_top;
+    if (new_heap_top == proc->mm->heap_top) {
+        return proc->mm->heap_top;
     }
 
-    if (new_heap_top > MMAP_BEGIN || new_heap_top < proc->heap_base)
+    if (new_heap_top > MMAP_BEGIN || new_heap_top < proc->mm->heap_base)
         return -1;
     
-    uint64 heap_top_delta_uint64 = new_heap_top > proc->heap_top ? new_heap_top - proc->heap_top : proc->heap_top - new_heap_top;
+    uint64 heap_top_delta_uint64 = new_heap_top > proc->mm->heap_top ? new_heap_top - proc->mm->heap_top : proc->mm->heap_top - new_heap_top;
     if (heap_top_delta_uint64 > 0xffffffffULL)
         return -1;
     
     uint32 heap_top_delta_uint32 = (uint32)(heap_top_delta_uint64);
 
-    if (new_heap_top > proc->heap_top) {
+    if (new_heap_top > proc->mm->heap_top) {
         // 堆增长是懒分配的: 这里只移动堆顶, 物理页在第一次访问时由缺页处理(uvm_fault)分配
         // 但申请的页数超过全部空闲页时一定无法满足, 提前拒绝
         uint32 free_kernel_pages, free_user_pages;
@@ -37,13 +37,13 @@ uint64 sys_brk()
             return -1;
     }
     else {
-        new_heap_top = uvm_heap_ungrow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32);
+        new_heap_top = uvm_heap_ungrow(proc->mm->pgtbl , proc->mm->heap_top , heap_top_delta_uint32);
     }
 
     if (new_heap_top == -1)
         return -1;
 
-    proc->heap_top = new_heap_top;
+    proc->mm->heap_top = new_heap_top;
     return new_heap_top;
 }
 
@@ -185,12 +185,12 @@ uint64 sys_exec()
     int i;
 
     for (i = 0; i < ELF_MAXARGS; i++) {
-        if (uvm_copyin(myproc()->pgtbl, (uint64)&uarg, uargv + i * sizeof(uint64), sizeof(uarg)) < 0)
+        if (uvm_copyin(myproc()->mm->pgtbl, (uint64)&uarg, uargv + i * sizeof(uint64), sizeof(uarg)) < 0)
             goto out;
         if (uarg == 0)
             break;
         argv[i] = arg_page + i * ELF_MAXARG_LEN;
-        if (uvm_copyin_str(myproc()->pgtbl, (uint64)argv[i], uarg, ELF_MAXARG_LEN) < 0)
+        if (uvm_copyin_str(myproc()->mm->pgtbl, (uint64)argv[i], uarg, ELF_MAXARG_LEN) < 0)
             goto out;
     }
     if (i == ELF_MAXARGS) // 参数太多: 没有遇到结尾的NULL
@@ -206,14 +206,17 @@ out:
 /* 构建fd->file的映射, 返回fd, 没有空闲的fd返回-1 */
 static uint32 alloc_fd(file_t *file)
 {
-    proc_t *p = myproc();
+    files_t *f = myproc()->files;
+    spinlock_acquire(&f->lk); /* 同一进程的线程共用文件表, 可能同时分配fd */
     for (uint32 i = 0; i < N_OPEN_FILE_PER_PROC; i++)
     {
-        if (p->open_file[i] == NULL) {
-            p->open_file[i] = file;
+        if (f->open_file[i] == NULL) {
+            f->open_file[i] = file;
+            spinlock_release(&f->lk);
             return i;
         }
     }
+    spinlock_release(&f->lk);
     return -1;
 }
 
@@ -257,7 +260,14 @@ uint64 sys_close()
     if (arg_fd(0, &fd, &file) < 0)
         return -1;
 
-    myproc()->open_file[fd] = NULL;
+    files_t *f = myproc()->files;
+    spinlock_acquire(&f->lk);
+    if (f->open_file[fd] != file) { /* 另一个线程已经关闭了它 */
+        spinlock_release(&f->lk);
+        return -1;
+    }
+    f->open_file[fd] = NULL;
+    spinlock_release(&f->lk);
     file_close(file);
     return 0;
 }
@@ -438,8 +448,11 @@ uint64 sys_chdir()
         return -1;
     }
 
-    inode_put(p->cwd);
-    p->cwd = ip;
+    spinlock_acquire(&p->files->lk);
+    inode_t *old = p->files->cwd;
+    p->files->cwd = ip;
+    spinlock_release(&p->files->lk);
+    inode_put(old); /* 可能写磁盘而睡眠, 放在锁外 */
     return 0;
 }
 
@@ -451,7 +464,10 @@ uint64 sys_print_cwd()
 {
     char path[STR_MAXLEN + 1];
 
-    uint32 offset = inode_to_path(myproc()->cwd, path, sizeof(path));
+    inode_t *cwd = proc_cwd_get();
+    uint32 offset = cwd != NULL ? inode_to_path(cwd, path, sizeof(path)) : (uint32)-1;
+    if (cwd != NULL)
+        inode_put(cwd);
     if (offset == (uint32)-1)
         return -1;
     printf("current work directory = %s\n", path + offset);
@@ -596,7 +612,7 @@ uint64 sys_read_block()
     buffer_t *buf = (buffer_t *)addr_buf;
     if (!buffer_check(buf))
         return (uint64)-1;
-    uvm_copyout(myproc()->pgtbl, addr_data, (uint64)buf->data, BLOCK_SIZE);
+    uvm_copyout(myproc()->mm->pgtbl, addr_data, (uint64)buf->data, BLOCK_SIZE);
     return 0;
 }
 
@@ -614,7 +630,7 @@ uint64 sys_write_block()
     buffer_t *buf = (buffer_t *)addr_buf;
     if (!buffer_check(buf))
         return (uint64)-1;
-    uvm_copyin(myproc()->pgtbl, (uint64)buf->data, addr_data, BLOCK_SIZE);
+    uvm_copyin(myproc()->mm->pgtbl, (uint64)buf->data, addr_data, BLOCK_SIZE);
     buffer_write(buf);
     return 0;
 }
@@ -670,7 +686,7 @@ uint64 sys_memstat()
     pmem_stat(&st.free_kernel_pages, &st.free_user_pages);
     pmem_total(&st.total_kernel_pages, &st.total_user_pages);
     uvm_fault_stat(&st.cow_faults, &st.lazy_faults);
-    return uvm_copyout(myproc()->pgtbl, addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
+    return uvm_copyout(myproc()->mm->pgtbl, addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
 }
 
 /*
@@ -691,11 +707,14 @@ uint64 sys_pipe()
     fds[0] = alloc_fd(rf);
     fds[1] = fds[0] == (uint32)-1 ? (uint32)-1 : alloc_fd(wf);
     if (fds[0] == (uint32)-1 || fds[1] == (uint32)-1 ||
-        uvm_copyout(myproc()->pgtbl, addr, (uint64)fds, sizeof(fds)) < 0) {
+        uvm_copyout(myproc()->mm->pgtbl, addr, (uint64)fds, sizeof(fds)) < 0) {
+        files_t *f = myproc()->files;
+        spinlock_acquire(&f->lk);
         if (fds[0] != (uint32)-1)
-            myproc()->open_file[fds[0]] = NULL;
+            f->open_file[fds[0]] = NULL;
         if (fds[1] != (uint32)-1)
-            myproc()->open_file[fds[1]] = NULL;
+            f->open_file[fds[1]] = NULL;
+        spinlock_release(&f->lk);
         file_close(rf);
         file_close(wf);
         return -1;
@@ -720,12 +739,16 @@ uint64 sys_dup2()
     if (new_fd >= N_OPEN_FILE_PER_PROC)
         return -1;
 
-    proc_t *p = myproc();
-    if (p->open_file[new_fd] == file)
+    files_t *f = myproc()->files;
+    spinlock_acquire(&f->lk);
+    if (f->open_file[new_fd] == file) {
+        spinlock_release(&f->lk);
         return new_fd;
+    }
     file_dup(file);
-    file_t *old = p->open_file[new_fd];
-    p->open_file[new_fd] = file;
+    file_t *old = f->open_file[new_fd];
+    f->open_file[new_fd] = file;
+    spinlock_release(&f->lk);
     if (old != NULL)
         file_close(old);
     return new_fd;
@@ -745,13 +768,16 @@ uint64 sys_getcwd()
     arg_uint64(0, &addr);
     arg_uint32(1, &len);
 
-    uint32 offset = inode_to_path(myproc()->cwd, path, sizeof(path));
+    inode_t *cwd = proc_cwd_get();
+    uint32 offset = cwd != NULL ? inode_to_path(cwd, path, sizeof(path)) : (uint32)-1;
+    if (cwd != NULL)
+        inode_put(cwd);
     if (offset == (uint32)-1)
         return -1;
     uint32 path_len = strlen(path + offset);
     if (path_len + 1 > len)
         return -1;
-    if (uvm_copyout(myproc()->pgtbl, addr, (uint64)(path + offset), path_len + 1) < 0)
+    if (uvm_copyout(myproc()->mm->pgtbl, addr, (uint64)(path + offset), path_len + 1) < 0)
         return -1;
     return path_len;
 }
@@ -837,7 +863,7 @@ uint64 sys_uname()
     copy_name(u.version, "built " __DATE__ " " __TIME__, sizeof(u.version));
     copy_name(u.machine, "riscv64", sizeof(u.machine));
     u.ncpu = NCPU;
-    return uvm_copyout(myproc()->pgtbl, addr, (uint64)&u, sizeof(u)) < 0 ? -1 : 0;
+    return uvm_copyout(myproc()->mm->pgtbl, addr, (uint64)&u, sizeof(u)) < 0 ? -1 : 0;
 }
 
 /*
@@ -872,7 +898,7 @@ uint64 sys_statfs()
     st.total_inodes = sb.total_inodes;
     if (!bitmap_free_count(&st.free_blocks, &st.free_inodes))
         return -1;
-    return uvm_copyout(myproc()->pgtbl, addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
+    return uvm_copyout(myproc()->mm->pgtbl, addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
 }
 
 /*
@@ -978,7 +1004,7 @@ uint64 sys_fsstat()
     arg_uint64(0, &addr);
     fsstat_t st;
     log_get_stat(&st);
-    if (uvm_copyout(myproc()->pgtbl, addr, (uint64)&st, sizeof(st)) < 0)
+    if (uvm_copyout(myproc()->mm->pgtbl, addr, (uint64)&st, sizeof(st)) < 0)
         return -1;
     return 0;
 }

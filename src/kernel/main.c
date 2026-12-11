@@ -24,6 +24,7 @@ void main(void)
         pmem_init();
         kvm_init();
         mmap_init();
+        mm_init();
         virtio_disk_init();
 
         // trap中各个CPU共享的初始化: PLIC和系统时钟
