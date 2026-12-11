@@ -8,7 +8,7 @@
 
 void main(int argc, char *argv[])
 {
-	static char *state_name[] = {"-", "r", "R", "S", "Z"};
+	static char *state_name[] = {"-", "r", "R", "S", "Z", "T"}; /* T: 被停止 (作业控制) */
 	procinfo_t info;
 
 	fprintf(STDOUT, "  PID  PPID  PGID S PRI   TIME      VSZ NAME\n");
@@ -18,7 +18,7 @@ void main(int argc, char *argv[])
 		put_num(STDOUT, info.pid, 5);
 		put_num(STDOUT, info.ppid, 6);
 		put_num(STDOUT, info.pgid, 6);
-		fprintf(STDOUT, " %s", info.state >= 0 && info.state <= 4 ? state_name[info.state] : "?");
+		fprintf(STDOUT, " %s", info.state >= 0 && info.state <= 5 ? state_name[info.state] : "?");
 		put_num(STDOUT, info.prio, 4);
 		// 1个滴答 = 0.1秒
 		put_num(STDOUT, (int)(info.cpu_ticks / 10), 5);

@@ -6,9 +6,11 @@
  *   - 重定向 < file, > file (覆盖), >> file (追加)
  *   - 行编辑: 方向键、历史(上下键)、Tab补全 (控制台原始模式, 由shell自己处理, 见下面的行编辑器)
  *   - 后台任务: 命令行以 & 结尾时不等待它结束; 每次显示提示符前报告已经结束的后台任务
- *   - 内置命令 cd、pwd、exit、jobs; 提示符显示当前工作目录; clear是独立的用户程序
+ *   - 内置命令 cd、pwd、exit、jobs、fg、bg; 提示符显示当前工作目录; clear是独立的用户程序
  *   - Ctrl-C中断前台任务: 每个命令行(包括管道的各阶段)放进一个新的进程组, 前台任务运行期间
  *     把控制台的前台进程组设为它, Ctrl-C的SIGINT只发给这个组; shell自己忽略SIGINT, 后台任务不在前台组里
+ *   - 作业控制 (Astra拓展十一): Ctrl-Z让前台任务停止(SIGTSTP), 它进入任务表; fg把任务放回前台并让它继续,
+ *     bg让它在后台继续; 后台任务读控制台时被SIGTTIN停止; jobs显示Running/Stopped, +表示当前任务
  *   - 从标准输入逐行读取命令 (Ctrl-D退出), 所以也可以用 sh < script 批量执行
  */
 #include "help.h"
@@ -30,7 +32,7 @@ static cmd_t cmds[MAX_STAGE];
 static int background;      // 这一行以 & 结尾 (parse设置)
 
 /*
-	后台任务表: 一个任务就是一条以&结尾的命令行(可能是多个阶段的管道)
+	任务表: 一个任务就是一条命令行(可能是多个阶段的管道), 以&结尾启动的, 或者在前台被Ctrl-Z停止的
 	任务编号是 槽位下标+1, 和bash一样优先使用最小的空闲编号
 	所有阶段都被回收后, 任务才算结束
 */
@@ -42,11 +44,14 @@ typedef struct job {
 	int npid;
 	int left;               // 还没有回收的阶段数
 	int status;             // 最后一个阶段的退出码 (管道的退出码以最后一个阶段为准)
+	int pgid;               // 进程组 (= 第一个阶段的pid), fg/bg向整个组发SIGCONT
+	int stopped;            // 被停止了 (作业控制)
 	char text[JOB_TEXT];    // 命令行原文 (显示用)
 } job_t;
 static job_t jobs[MAX_JOBS];
+static int cur_job = -1;          // 当前任务 (jobs中标+, fg/bg不带参数时的对象): 最近一个被停止或放到后台的
 static char line_text[JOB_TEXT];  // parse会切开line, 所以先保存一份原文
-static void reap_jobs(void);
+static void reap_jobs(int notify);
 static int shell_pgid;            // shell自己的进程组 (前台任务结束后把前台交还给它)
 
 static int is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
@@ -468,6 +473,102 @@ static void run_child(cmd_t *c)
 	sys_exit(127);
 }
 
+static job_t *job_alloc(void)
+{
+	for (int j = 0; j < MAX_JOBS; j++)
+		if (!jobs[j].used) {
+			memset(&jobs[j], 0, sizeof(job_t));
+			jobs[j].used = 1;
+			return &jobs[j];
+		}
+	return NULL;
+}
+
+static void job_print(job_t *job, char *what)
+{
+	int id = (int)(job - jobs);
+	fprintf(STDOUT, "[%d]%s  %s %s\n", id + 1, id == cur_job ? "+" : " ", what, job->text);
+}
+
+/* 任务结束: 释放槽位; 当前任务结束时, 改用编号最大的另一个任务 */
+static void job_free(job_t *job)
+{
+	job->used = 0;
+	if (cur_job == (int)(job - jobs)) {
+		cur_job = -1;
+		for (int j = MAX_JOBS - 1; j >= 0 && cur_job < 0; j--)
+			if (jobs[j].used)
+				cur_job = j;
+	}
+}
+
+/*
+	在前台等待一个任务 (各阶段的pid在job->pids中, 已经回收的为0)
+	把控制台的前台进程组交给它, Ctrl-C/Ctrl-Z只会发给它; 逐个等待各阶段 (只等指定的pid, 不会误收别的任务)
+	WAIT_UNTRACED: 有一个阶段被停止(Ctrl-Z), 整个任务就算停止 (Ctrl-Z发给了整个组, 其余阶段也会停止)
+	返回1表示任务被停止, 0表示全部结束; 结束后把前台交还给shell
+*/
+static int wait_fg(job_t *job)
+{
+	int stopped = 0;
+	sys_tcsetpgrp(job->pgid);
+	for (int i = 0; i < job->npid && !stopped; i++) {
+		if (job->pids[i] == 0)
+			continue;
+		uint32 status = 0;
+		int r = sys_waitpid(job->pids[i], &status, WAIT_UNTRACED);
+		if (r == job->pids[i] && WIFSTOPPED(status)) {
+			stopped = 1;
+			break;
+		}
+		job->pids[i] = 0;
+		job->left--;
+		if (i == job->npid - 1)
+			job->status = (int)status;
+	}
+	sys_tcsetpgrp(shell_pgid);
+	job->stopped = stopped;
+	return stopped;
+}
+
+/* 前台任务结束后的报告: 和bash一样, 被Ctrl-C打断时内核已经回显了^C, 不再多说; 被kill的报告一下 */
+static void report_fg_end(int status)
+{
+	if (status == 128 + SIGKILL)
+		fprintf(STDOUT, "Killed\n");
+	else if (status == 128 + SIGTERM)
+		fprintf(STDOUT, "Terminated\n");
+	else if (status == 128 + SIGHUP)
+		fprintf(STDOUT, "Hangup\n");
+}
+
+/* fg/bg的参数: 没有参数是当前任务, 否则是 %n 或 n; 找不到返回NULL */
+static job_t *job_arg(int argc, char **argv, char *cmd)
+{
+	int id = cur_job;
+	if (argc >= 2) {
+		char *s = argv[1];
+		if (*s == '%')
+			s++;
+		id = atoi(s) - 1;
+	}
+	if (id < 0 || id >= MAX_JOBS || !jobs[id].used) {
+		fprintf(STDERR, "sh: %s: no such job\n", cmd);
+		return NULL;
+	}
+	return &jobs[id];
+}
+
+/* 任务被停止: 记为当前任务并报告 */
+static void job_stopped(job_t *job)
+{
+	job->stopped = 1;
+	cur_job = (int)(job - jobs);
+	job_print(job, "Stopped   ");
+}
+
+static int exit_warned;  // 有被停止的任务时, 第一次exit只提醒
+
 static void run_line(int ncmd)
 {
 	/* 内置命令只在单条命令时生效 (cd必须改变shell自己的状态) */
@@ -484,22 +585,61 @@ static void run_line(int ncmd)
 				fprintf(STDOUT, "%s\n", buf);
 			return;
 		}
-		if (strcmp(a0, "exit") == 0)
+		if (strcmp(a0, "exit") == 0) {
+			/* 和bash一样提醒一次; 再exit时退出, 被停止的任务收到SIGHUP+SIGCONT后结束 (内核的孤儿进程规则) */
+			for (int j = 0; j < MAX_JOBS && !exit_warned; j++)
+				if (jobs[j].used && jobs[j].stopped) {
+					fprintf(STDERR, "There are stopped jobs.\n");
+					exit_warned = 1;
+					return;
+				}
 			sys_exit(0);
+		}
 		if (strcmp(a0, "jobs") == 0) {
-			reap_jobs(); // 先回收已经结束的, 剩下的才是还在运行的
+			reap_jobs(0); // 先回收已经结束的, 剩下的才是还在运行或者被停止的
 			for (int j = 0; j < MAX_JOBS; j++)
 				if (jobs[j].used)
-					fprintf(STDOUT, "[%d]  Running   %s\n", j + 1, jobs[j].text);
+					job_print(&jobs[j], jobs[j].stopped ? "Stopped   " : "Running   ");
+			return;
+		}
+		if (strcmp(a0, "fg") == 0) {
+			reap_jobs(1);
+			job_t *job = job_arg(cmds[0].argc, cmds[0].argv, "fg");
+			if (job == NULL)
+				return;
+			fprintf(STDOUT, "%s\n", job->text);
+			/* 先把前台交给它再让它继续: 它继续以后马上读控制台, 也不会被当成后台进程 */
+			sys_tcsetpgrp(job->pgid);
+			sys_kill(-job->pgid, SIGCONT);
+			if (wait_fg(job))
+				job_stopped(job);
+			else {
+				report_fg_end(job->status);
+				job_free(job);
+			}
+			return;
+		}
+		if (strcmp(a0, "bg") == 0) {
+			reap_jobs(1);
+			job_t *job = job_arg(cmds[0].argc, cmds[0].argv, "bg");
+			if (job == NULL)
+				return;
+			if (!job->stopped) {
+				fprintf(STDERR, "sh: bg: job %d is already running\n", (int)(job - jobs) + 1);
+				return;
+			}
+			job->stopped = 0;
+			cur_job = (int)(job - jobs);
+			sys_kill(-job->pgid, SIGCONT);
+			fprintf(STDOUT, "[%d]+ %s &\n", cur_job + 1, job->text);
 			return;
 		}
 	}
+	exit_warned = 0;
 
 	job_t *job = NULL;
 	if (background) {
-		for (int j = 0; j < MAX_JOBS && job == NULL; j++)
-			if (!jobs[j].used)
-				job = &jobs[j];
+		job = job_alloc();
 		if (job == NULL) {
 			fprintf(STDERR, "sh: too many background jobs\n");
 			return;
@@ -529,10 +669,13 @@ static void run_line(int ncmd)
 			/*
 				加入这一行命令的进程组 (第一个阶段新建组); 父进程也会对它调用一次setpgid,
 				谁先运行都一样, 保证exec之前已经在组里
-				shell忽略SIGINT, 而忽略会被fork和exec继承, 所以子进程要恢复默认动作, 否则Ctrl-C中断不了它
+				shell忽略SIGINT、SIGTSTP、SIGTTIN, 而忽略会被fork和exec继承, 所以子进程要恢复默认动作,
+				否则Ctrl-C中断不了它、Ctrl-Z停不下它
 			*/
 			sys_setpgid(0, pgid);
 			signal(SIGINT, SIG_DFL);
+			signal(SIGTSTP, SIG_DFL);
+			signal(SIGTTIN, SIG_DFL);
 			/* 后台任务不能和shell抢键盘输入: 第一个阶段的标准输入改为/dev/null */
 			if (background && i == 0 && cmds[0].in_file == NULL) {
 				uint32 fd = sys_open("/dev/null", OPEN_READ);
@@ -566,34 +709,46 @@ static void run_line(int ncmd)
 	if (prev_read != (uint32)-1)
 		sys_close(prev_read);
 
-	if (started == 0)
-		return;
-
-	if (job != NULL) { // 后台: 登记任务, 不等待
-		memset(job, 0, sizeof(job_t));
-		job->used = 1;
-		for (int i = 0; i < started; i++)
-			job->pids[i] = pids[i];
-		job->npid = job->left = started;
-		strcpy(job->text, line_text);
-		fprintf(STDOUT, "[%d] %d\n", (int)(job - jobs) + 1, pids[started - 1]);
+	if (started == 0) {
+		if (job != NULL)
+			job_free(job);
 		return;
 	}
 
-	/*
-		前台: 把控制台的前台进程组交给这一行命令, Ctrl-C只会打断它们;
-		逐个等待本行启动的进程 (只等指定的pid, 不会误收后台任务), 结束后把前台交还给shell
-	*/
-	sys_tcsetpgrp(pgid);
-	uint32 status = 0;
+	job_t fg_job;              // 前台任务先放在这里, 被Ctrl-Z停止时才进入任务表
+	if (job == NULL) {
+		memset(&fg_job, 0, sizeof(fg_job));
+		job = &fg_job;
+	}
 	for (int i = 0; i < started; i++)
-		sys_waitpid(pids[i], &status, 0);
-	sys_tcsetpgrp(shell_pgid);
-	/* 和bash一样: 被Ctrl-C打断时内核已经回显了^C, 不再多说; 被kill的报告一下 */
-	if ((int)status == 128 + SIGKILL)
-		fprintf(STDOUT, "Killed\n");
-	else if ((int)status == 128 + SIGTERM)
-		fprintf(STDOUT, "Terminated\n");
+		job->pids[i] = pids[i];
+	job->npid = job->left = started;
+	job->pgid = pgid;
+	strcpy(job->text, line_text);
+
+	if (job != &fg_job) { // 后台: 已经登记在任务表里, 不等待
+		cur_job = (int)(job - jobs);
+		fprintf(STDOUT, "[%d] %d\n", cur_job + 1, pids[started - 1]);
+		return;
+	}
+
+	if (!wait_fg(job)) {
+		report_fg_end(job->status);
+		return;
+	}
+	/* 被Ctrl-Z停止: 登记到任务表 */
+	job_t *slot = job_alloc();
+	if (slot == NULL) { /* 任务表满了, 没法管理它: 让它继续并在前台等它结束 */
+		fprintf(STDERR, "sh: too many jobs, continuing it\n");
+		sys_tcsetpgrp(pgid);
+		sys_kill(-pgid, SIGCONT);
+		while (wait_fg(job))
+			sys_kill(-pgid, SIGCONT);
+		return;
+	}
+	memmove(slot, job, sizeof(job_t));
+	slot->used = 1;
+	job_stopped(slot);
 }
 
 /* 后台任务结束时的状态文字 */
@@ -608,6 +763,8 @@ static void print_job_end(int id, int status, char *text)
 		what = "Killed    ";
 	else if (status == 128 + SIGTERM)
 		what = "Terminated";
+	else if (status == 128 + SIGHUP)
+		what = "Hangup    ";
 	else if (status == -1)
 		what = "Fault     "; /* 非法访问等异常, 被内核终止 */
 	if (what != NULL)
@@ -616,12 +773,16 @@ static void print_job_end(int id, int status, char *text)
 		fprintf(STDOUT, "[%d]  Exit %d    %s\n", id, status, text);
 }
 
-/* 不阻塞地回收已经结束的后台进程; 整个任务结束时报告一次 */
-static void reap_jobs(void)
+/*
+	不阻塞地回收已经结束的后台进程; 整个任务结束时报告一次
+	WAIT_UNTRACED: 后台任务被停止(读控制台收到SIGTTIN, 或者被kill -STOP)时也报告, 标记为Stopped
+	notify为0时不报告停止 (jobs紧接着会列出它, 不必说两遍)
+*/
+static void reap_jobs(int notify)
 {
 	uint32 status;
 	int pid;
-	while ((pid = sys_waitpid(-1, &status, WAIT_NOHANG)) > 0) {
+	while ((pid = sys_waitpid(-1, &status, WAIT_NOHANG | WAIT_UNTRACED)) > 0) {
 		for (int j = 0; j < MAX_JOBS; j++) {
 			job_t *job = &jobs[j];
 			if (!job->used)
@@ -629,14 +790,23 @@ static void reap_jobs(void)
 			for (int i = 0; i < job->npid; i++) {
 				if (job->pids[i] != pid)
 					continue;
+				if (WIFSTOPPED(status)) {
+					if (!job->stopped) {
+						job->stopped = 1;
+						cur_job = j;
+						if (notify)
+							job_print(job, "Stopped   ");
+					}
+					continue;
+				}
 				job->pids[i] = 0;
 				job->left--;
 				if (i == job->npid - 1)
 					job->status = (int)status;
 			}
-			if (job->left == 0) {
+			if (job->used && job->left == 0) {
 				print_job_end(j + 1, job->status, job->text);
-				job->used = 0;
+				job_free(job);
 			}
 		}
 	}
@@ -646,12 +816,15 @@ void main(int argc, char *argv[])
 {
 	/* shell自成一个进程组并占据控制台前台; 自己忽略Ctrl-C (读命令行时Ctrl-C由行编辑器处理) */
 	signal(SIGINT, SIG_IGN);
+	/* 作业控制: shell自己不能被Ctrl-Z或者SIGTTIN停住 (和bash一样), 子进程在exec之前恢复默认动作 */
+	signal(SIGTSTP, SIG_IGN);
+	signal(SIGTTIN, SIG_IGN);
 	sys_setpgid(0, 0);
 	shell_pgid = (int)sys_getpid();
 	sys_tcsetpgrp(shell_pgid);
 
 	while (1) {
-		reap_jobs();
+		reap_jobs(1);
 		/* 提示符: 当前工作目录 + " $ " (每次重新查询, cd之后立即生效) */
 		if (sys_getcwd(prompt, MAXLEN_STR + 1) < 0)
 			strcpy(prompt, "?");

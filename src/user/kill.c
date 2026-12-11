@@ -1,14 +1,15 @@
 /*
  * kill: 向进程发送信号
  *   kill pid...                 发送SIGKILL (与引入信号机制之前的行为一致)
- *   kill -INT pid...            发送指定的信号, 名字: INT KILL TERM USR1 USR2, 也可以写编号 (kill -2 pid)
+ *   kill -INT pid...            发送指定的信号, 名字: HUP INT KILL TERM USR1 USR2 CONT STOP TSTP TTIN, 也可以写编号 (kill -2 pid)
  *   kill -TERM -pgid            pid为负数时发给整个进程组 (ps的PGID列)
- * 内核只在目标进程上标记信号并唤醒它, 目标进程在返回用户态之前处理 (默认动作是终止, 退出码128+信号号)
+ * 内核只在目标进程上标记信号并唤醒它, 目标进程在返回用户态之前处理 (默认动作: CONT继续, STOP TSTP TTIN停止, 其余终止, 退出码128+信号号)
  */
 #include "help.h"
 
 static struct { char *name; int sig; } sig_names[] = {
-	{"INT", SIGINT}, {"KILL", SIGKILL}, {"TERM", SIGTERM}, {"USR1", SIGUSR1}, {"USR2", SIGUSR2},
+	{"HUP", SIGHUP}, {"INT", SIGINT}, {"KILL", SIGKILL}, {"TERM", SIGTERM}, {"USR1", SIGUSR1}, {"USR2", SIGUSR2},
+	{"CONT", SIGCONT}, {"STOP", SIGSTOP}, {"TSTP", SIGTSTP}, {"TTIN", SIGTTIN},
 };
 
 /* 解析 "-INT" / "-SIGINT" / "-2", 失败返回-1 */

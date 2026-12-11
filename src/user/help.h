@@ -92,11 +92,16 @@ typedef struct procinfo {
 } procinfo_t;
 
 /* 信号 (编号与Linux一致); 被信号终止的进程退出码为 128 + 信号号 */
+#define SIGHUP  1               // 挂断 (shell退出后, 被停止的孤儿进程收到它)
 #define SIGINT  2               // 键盘中断 (Ctrl-C)
 #define SIGKILL 9               // 强制终止, 不能捕获或忽略
 #define SIGUSR1 10
 #define SIGUSR2 12
 #define SIGTERM 15
+#define SIGCONT 18              // 继续运行被停止的进程 (作业控制)
+#define SIGSTOP 19              // 停止, 不能捕获或忽略
+#define SIGTSTP 20              // 键盘停止 (Ctrl-Z)
+#define SIGTTIN 21              // 后台进程读控制台, 默认动作是停止
 typedef void (*sighandler_t)(int);
 #define SIG_DFL ((sighandler_t)0)   // 默认动作 (终止)
 #define SIG_IGN ((sighandler_t)1)   // 忽略
@@ -171,6 +176,9 @@ uint32 sys_statfs(statfs_t *st);
 int    sys_kill(int pid, int sig);
 uint64 sys_uptime();
 #define WAIT_NOHANG 1
+#define WAIT_UNTRACED 2                                   // 也报告被停止的子进程 (作业控制)
+#define WIFSTOPPED(s) (((s) & 0xffffff00u) == 0x7f000000u) // waitpid得到的状态表示"被停止"
+#define WSTOPSIG(s)   ((int)((s) & 0xff))                 // 让它停止的信号
 int sys_waitpid(int pid, uint32 *exit_state, uint32 options);
 sighandler_t signal(int sig, sighandler_t handler);
 int    sys_setpgid(int pid, int pgid);
