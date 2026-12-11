@@ -1,0 +1,55 @@
+# Astra 的持续集成: 每次推送 contest 分支或提交 PR 时, 在 GitHub 的 Ubuntu 机器上构建并在 QEMU 中运行全部测试
+# 各项测试互不依赖, 分成并行的几个任务; 每个任务的 QEMU 输出作为 artifact 上传, 失败时可以下载查看
+name: test
+
+on:
+  push:
+    branches: [contest]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: regress (RUST=1)
+            cmd: make test
+          - name: regress (RUST=0)
+            cmd: make test RUST=0
+          - name: regress (FSLOG=0)
+            cmd: make test FSLOG=0
+          - name: lab7/lab8 tests
+            cmd: make labtest
+          - name: crash test (sample)
+            cmd: make crashtest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu qemu-system-misc opensbi
+          command -v xxd || sudo apt-get install -y vim-common
+          qemu-system-riscv64 --version
+          riscv64-linux-gnu-gcc --version | head -1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: riscv64gc-unknown-none-elf
+
+      - name: Run
+        run: ${{ matrix.cmd }}
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ strategy.job-index }}
+          path: test-logs/
+          if-no-files-found: ignore
