@@ -1,0 +1,23 @@
+
+disk layout information:
+1. super block:  block[0]
+2. inode bitmap: block[1 - 2]
+3. inode region: block[3 - 1026]
+4. data bitmap:  block[1027 - 1066]
+5. data region:  block[1067 - 1311786]
+block size = 4096 Byte, total size = 5124 MB, total inode = 65536
+
+data bitmap alloced bits:
+1067 1068 1069 1070 1071 1072 1073 1074 1075 1076 1077 1078 1079 1080 1081 1082 1083 1084 1085 1086 1087 1088 1089 1090 1091 1092 1093 over!
+
+data bitmap alloced bits:
+1067 1068 1069 1070 1071 1072 1073 1075 1077 1079 1081 1083 1085 1087 1089 1091 1093 over!
+
+data bitmap alloced bits:
+1067 1068 1069 1070 1071 1072 1073 over!
+
+inode bitmap alloced bits:
+0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 over!
+
+inode bitmap alloced bits:
+0 1 2 over!

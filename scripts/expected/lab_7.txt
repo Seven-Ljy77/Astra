@@ -1,0 +1,27 @@
+
+disk layout information:
+1. super block:  block[0]
+2. inode bitmap: block[1 - 2]
+3. inode region: block[3 - 1026]
+4. data bitmap:  block[1027 - 1066]
+5. data region:  block[1067 - 1311786]
+block size = 4096 Byte, total size = 5124 MB, total inode = 65536
+
+============= test begin =============
+
+get a name = file.txt
+
+inode file.txt:
+ref = 1, inode_num = 5, valid_info = 1
+type = DATA, major = 1, minor = 1, nlink = 1, size = 22
+index_list = [ 1076 0 0 0 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+inode aaabb:
+ref = 1, inode_num = 4, valid_info = 1
+type = DIR, major = 1, minor = 1, nlink = 1, size = 64
+index_list = [ 1075 0 0 0 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+read data: This is file context!
+
+path error cases: ok
+============= test end =============

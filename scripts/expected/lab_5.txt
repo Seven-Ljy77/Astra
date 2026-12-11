@@ -1,0 +1,39 @@
+
+disk layout information:
+1. super block:  block[0]
+2. inode bitmap: block[1 - 2]
+3. inode region: block[3 - 1026]
+4. data bitmap:  block[1027 - 1066]
+5. data region:  block[1067 - 1311786]
+block size = 4096 Byte, total size = 5124 MB, total inode = 65536
+
+============= test begin =============
+
+inode small_data:
+ref = 1, inode_num = 3, valid_info = 1
+type = DATA, major = 1, minor = 1, nlink = 1, size = 0
+index_list = [ 0 0 0 0 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+writing data...
+
+inode small_data:
+ref = 1, inode_num = 3, valid_info = 1
+type = DATA, major = 1, minor = 1, nlink = 1, size = 16000
+index_list = [ 1074 1075 1076 1077 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+read data: 1 2 3 4 5 6 7 8 9 0
+
+inode big_data:
+ref = 1, inode_num = 3, valid_info = 1
+type = DATA, major = 1, minor = 1, nlink = 1, size = 0
+index_list = [ 0 0 0 0 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+writing data...
+
+inode big_data:
+ref = 1, inode_num = 3, valid_info = 1
+type = DATA, major = 1, minor = 1, nlink = 1, size = 174940000
+index_list = [ 1074 1075 1076 1077 1078 1079 1080 1081 1082 1083 ] [ 1084 2109 ] [ 3134 ]
+
+read data: GHABCDEF
+============= test end =============

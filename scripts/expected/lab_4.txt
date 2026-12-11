@@ -1,0 +1,39 @@
+
+disk layout information:
+1. super block:  block[0]
+2. inode bitmap: block[1 - 2]
+3. inode region: block[3 - 1026]
+4. data bitmap:  block[1027 - 1066]
+5. data region:  block[1067 - 1311786]
+block size = 4096 Byte, total size = 5124 MB, total inode = 65536
+
+============= test begin =============
+
+inode root:
+ref = 1, inode_num = 0, valid_info = 1
+type = DIR, major = 1, minor = 1, nlink = 1, size = 256
+index_list = [ 1067 0 0 0 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+inode bitmap alloced bits:
+0 1 2 over!
+
+inode dir:
+ref = 1, inode_num = 3, valid_info = 1
+type = DIR, major = 1, minor = 1, nlink = 1, size = 0
+index_list = [ 0 0 0 0 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+inode data:
+ref = 2, inode_num = 4, valid_info = 1
+type = DATA, major = 1, minor = 1, nlink = 1, size = 0
+index_list = [ 0 0 0 0 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+inode bitmap alloced bits:
+0 1 2 3 4 over!
+
+inode bitmap alloced bits:
+0 1 2 4 over!
+
+inode bitmap alloced bits:
+0 1 2 over!
+
+============= test end =============

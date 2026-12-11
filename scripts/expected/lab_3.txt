@@ -1,0 +1,96 @@
+
+disk layout information:
+1. super block:  block[0]
+2. inode bitmap: block[1 - 2]
+3. inode region: block[3 - 1026]
+4. data bitmap:  block[1027 - 1066]
+5. data region:  block[1067 - 1311786]
+block size = 4096 Byte, total size = 5124 MB, total inode = 65536
+
+
+state-1 buffer_cache information:
+1.active list:
+over!
+2.inactive list:
+buffer 0(ref = 0): page(pa = P1) -> block[0]
+buffer 7(ref = 0): page(pa = NULL) -> block[-1]
+buffer 6(ref = 0): page(pa = NULL) -> block[-1]
+buffer 5(ref = 0): page(pa = NULL) -> block[-1]
+buffer 4(ref = 0): page(pa = NULL) -> block[-1]
+buffer 3(ref = 0): page(pa = NULL) -> block[-1]
+buffer 2(ref = 0): page(pa = NULL) -> block[-1]
+buffer 1(ref = 0): page(pa = NULL) -> block[-1]
+over!
+
+state-2 buffer_cache information:
+1.active list:
+over!
+2.inactive list:
+buffer 1(ref = 0): page(pa = P2) -> block[5000]
+buffer 0(ref = 0): page(pa = P1) -> block[0]
+buffer 7(ref = 0): page(pa = NULL) -> block[-1]
+buffer 6(ref = 0): page(pa = NULL) -> block[-1]
+buffer 5(ref = 0): page(pa = NULL) -> block[-1]
+buffer 4(ref = 0): page(pa = NULL) -> block[-1]
+buffer 3(ref = 0): page(pa = NULL) -> block[-1]
+buffer 2(ref = 0): page(pa = NULL) -> block[-1]
+over!
+
+write data: ABCDEFGH
+read data: ABCDEFGH
+
+state-3 buffer_cache information:
+1.active list:
+over!
+2.inactive list:
+buffer 2(ref = 0): page(pa = P1) -> block[5000]
+buffer 1(ref = 0): page(pa = NULL) -> block[-1]
+buffer 0(ref = 0): page(pa = NULL) -> block[-1]
+buffer 7(ref = 0): page(pa = NULL) -> block[-1]
+buffer 6(ref = 0): page(pa = NULL) -> block[-1]
+buffer 5(ref = 0): page(pa = NULL) -> block[-1]
+buffer 4(ref = 0): page(pa = NULL) -> block[-1]
+buffer 3(ref = 0): page(pa = NULL) -> block[-1]
+over!
+
+state-4 buffer_cache information:
+1.active list:
+buffer 2(ref = 1): page(pa = P1) -> block[5000]
+buffer 3(ref = 1): page(pa = P2) -> block[5003]
+buffer 4(ref = 1): page(pa = P3) -> block[5007]
+buffer 5(ref = 1): page(pa = P4) -> block[5002]
+buffer 6(ref = 1): page(pa = P5) -> block[5004]
+over!
+2.inactive list:
+buffer 1(ref = 0): page(pa = NULL) -> block[-1]
+buffer 0(ref = 0): page(pa = NULL) -> block[-1]
+buffer 7(ref = 0): page(pa = NULL) -> block[-1]
+over!
+
+state-5 buffer_cache information:
+1.active list:
+buffer 3(ref = 1): page(pa = P2) -> block[5003]
+buffer 5(ref = 1): page(pa = P4) -> block[5002]
+over!
+2.inactive list:
+buffer 6(ref = 0): page(pa = P5) -> block[5004]
+buffer 2(ref = 0): page(pa = P1) -> block[5000]
+buffer 4(ref = 0): page(pa = P3) -> block[5007]
+buffer 1(ref = 0): page(pa = NULL) -> block[-1]
+buffer 0(ref = 0): page(pa = NULL) -> block[-1]
+buffer 7(ref = 0): page(pa = NULL) -> block[-1]
+over!
+
+state-6 buffer_cache information:
+1.active list:
+buffer 3(ref = 1): page(pa = P2) -> block[5003]
+buffer 5(ref = 1): page(pa = P4) -> block[5002]
+over!
+2.inactive list:
+buffer 6(ref = 0): page(pa = NULL) -> block[-1]
+buffer 2(ref = 0): page(pa = NULL) -> block[-1]
+buffer 4(ref = 0): page(pa = NULL) -> block[-1]
+buffer 1(ref = 0): page(pa = NULL) -> block[-1]
+buffer 0(ref = 0): page(pa = NULL) -> block[-1]
+buffer 7(ref = 0): page(pa = NULL) -> block[-1]
+over!

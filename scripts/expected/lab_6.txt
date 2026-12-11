@@ -1,0 +1,53 @@
+
+disk layout information:
+1. super block:  block[0]
+2. inode bitmap: block[1 - 2]
+3. inode region: block[3 - 1026]
+4. data bitmap:  block[1027 - 1066]
+5. data region:  block[1067 - 1311786]
+block size = 4096 Byte, total size = 5124 MB, total inode = 65536
+
+============= test begin =============
+
+inode_num = 0, dentries:
+dentry: offset = 0, inode_num = 0, name = .
+dentry: offset = 64, inode_num = 0, name = ..
+dentry: offset = 128, inode_num = 1, name = ABCD.txt
+dentry: offset = 192, inode_num = 2, name = abcd.txt
+
+inode ABCD.txt:
+ref = 1, inode_num = 1, valid_info = 1
+type = DATA, major = 1, minor = 1, nlink = 1, size = 5200
+index_list = [ 1068 1069 0 0 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+inode abcd.txt:
+ref = 1, inode_num = 2, valid_info = 1
+type = DATA, major = 1, minor = 1, nlink = 1, size = 13000
+index_list = [ 1070 1071 1072 1073 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+inode root:
+ref = 2, inode_num = 0, valid_info = 1
+type = DIR, major = 1, minor = 1, nlink = 1, size = 256
+index_list = [ 1067 0 0 0 0 0 0 0 0 0 ] [ 0 0 ] [ 0 ]
+
+
+read data: ABCDEFGHI
+read data: abcdefghi
+
+new dentry offset = 256
+new dentry inode_num = 3
+
+inode_num = 0, dentries:
+dentry: offset = 0, inode_num = 0, name = .
+dentry: offset = 64, inode_num = 0, name = ..
+dentry: offset = 128, inode_num = 1, name = ABCD.txt
+dentry: offset = 192, inode_num = 2, name = abcd.txt
+dentry: offset = 256, inode_num = 3, name = new_dir
+
+inode_num = 0, dentries:
+dentry: offset = 0, inode_num = 0, name = .
+dentry: offset = 64, inode_num = 0, name = ..
+dentry: offset = 128, inode_num = 1, name = ABCD.txt
+dentry: offset = 192, inode_num = 2, name = abcd.txt
+
+============= test end =============
