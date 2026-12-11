@@ -1,4 +1,7 @@
 /*
+ * 来源: 本项目原创，拓展八的测试。GPL v2。
+ */
+/*
 	测试十二 (Astra拓展) gcc的汇编器与ELF输出
 	用/bin/gcc汇编/cctest下的汇编程序 (gcc -nostdlib x.s -o /t12), 再运行生成的程序, 检查输出和退出码:
 	  - asm_hello.s    ecall输出一行

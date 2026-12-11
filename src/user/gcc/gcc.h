@@ -1,4 +1,8 @@
 /*
+ * 来源: 本项目原创，拓展八（C 编译器 gcc）。GPL v2。
+ * 参考: 整体结构参考 Rui Ueyama 的 chibicc（MIT License）的设计思路，没有复制其代码；指令编码依据 RISC-V 指令集手册与 psABI。
+ */
+/*
  * Astra gcc: 运行在Astra里的简易C编译器 (Astra拓展, 本项目自行编写)
  *
  * 整体流程 (一次调用完成从源码到可执行ELF的全部工作, 没有单独的链接器):

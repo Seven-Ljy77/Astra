@@ -1,4 +1,7 @@
 /*
+ * 来源: 本项目原创，拓展二/拓展四（用户态工具）。GPL v2。
+ */
+/*
  * kill: 向进程发送信号
  *   kill pid...                 发送SIGKILL (与引入信号机制之前的行为一致)
  *   kill -INT pid...            发送指定的信号, 名字: HUP INT KILL TERM USR1 USR2 CONT STOP TSTP TTIN, 也可以写编号 (kill -2 pid)

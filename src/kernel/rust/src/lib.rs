@@ -1,3 +1,6 @@
+// 来源: 本项目原创，拓展五（Rust 模块接入）。GPL v2。
+// 参考: no_std 静态库与 C 混合链接的通用做法，参考《The Embedonomicon》。
+
 //! Astra 内核的 Rust 部分 (Astra 拓展)
 //!
 //! 构建方式: cargo 把本 crate 编译成 no_std 静态库 libastra_rs.a,

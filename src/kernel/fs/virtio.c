@@ -1,3 +1,9 @@
+/*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab7 引入），GPL v2。
+ * 框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，
+ * 之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。
+ * virtio 块设备驱动的结构（描述符环、alloc_desc、中断完成）与 MIT xv6 的 virtio_disk.c 相同（MIT License）。
+ */
 #include "mod.h"
 #include "../trap/mod.h"
 #include "../proc/mod.h"

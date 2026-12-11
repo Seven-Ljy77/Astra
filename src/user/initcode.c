@@ -1,4 +1,9 @@
 /*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab4 引入），GPL v2。
+ * 框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，
+ * 之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。
+ */
+/*
     proczero: 系统中第一个用户进程, 整个程序必须能放进一个页面 (见user.ld)
 
     make run                  默认(TEST=0): initcode -> fork + exec + wait -> /bin/sh

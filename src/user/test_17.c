@@ -1,4 +1,7 @@
 /*
+ * 来源: 本项目原创，拓展十一的测试。GPL v2。
+ */
+/*
 	测试十七 (Astra拓展十一) 作业控制
 	停止信号与SIGCONT、waitpid(WAIT_UNTRACED)、被停止打断的系统调用在继续后重新执行、
 	SIGKILL叫醒被停止的进程、停止信号可以被捕获(SIGSTOP除外)、孤儿进程收到SIGHUP、后台进程读控制台收到SIGTTIN

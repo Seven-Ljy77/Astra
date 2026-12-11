@@ -64,4 +64,6 @@ docs/                                                      设计文档
 
 ## 许可
 
-源码使用 [MIT License](LICENSE)；文档（`docs/` 与本 README）使用 CC-BY-SA 4.0。
+- 源码使用 [GNU GPL v2](LICENSE)。Astra 在 ECNU-OSLAB-2026 课程框架的基础上开发，课程框架以 GPL v2 发布，因此本项目沿用同一许可证。本项目新增部分的版权归 Seven-Ljy77（2026），同样以 GPL v2 发布。
+- 文档（`docs/` 与本 README）使用 CC-BY-SA 4.0。
+- 每个源码文件开头注明了它的来源（课程框架 / 本项目原创）以及参考资料，汇总见 [docs/design.md 第 3 节](docs/design.md#3-引用来源与授权)。

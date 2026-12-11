@@ -1,4 +1,8 @@
 /*
+ * 来源: 本项目原创，拓展八（C 编译器 gcc）。GPL v2。
+ * 参考: 整体结构参考 Rui Ueyama 的 chibicc（MIT License）的设计思路，没有复制其代码；指令编码依据 RISC-V 指令集手册与 psABI。
+ */
+/*
  * sys.c: 平台层, 编译器只通过这里的几个函数与外界打交道
  *   Astra版: 使用Astra用户库的系统调用 (内存用brk扩展堆, 文件用open/read/write)
  *   宿主机版 (GCC_HOST): 使用标准C库, 方便在Linux上开发和测试

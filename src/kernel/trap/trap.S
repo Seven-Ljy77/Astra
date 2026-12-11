@@ -1,3 +1,7 @@
+/*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab3 引入），GPL v2。
+ * 本项目基本保持原样。
+ */
 # 外部函数声明 in trap_kernel.c
 .globl trap_kernel_handler
 

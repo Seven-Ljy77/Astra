@@ -1,4 +1,7 @@
 /*
+ * 来源: 本项目原创，拓展九（断电实验）。GPL v2。
+ */
+/*
  * crash: 断电实验用的工作负载 (Astra 拓展九, 配合 scripts/crashtest.sh)
  *
  *   crash N      让内核在之后第 N+1 次写磁盘之前"断电" (内核需要用 CRASH=1 构建),

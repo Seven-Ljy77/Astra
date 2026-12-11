@@ -1,3 +1,7 @@
+/*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab1 引入），GPL v2。
+ * 本项目基本保持原样。
+ */
 /* low-level driver routines for 16550a UART. */
 
 #include "mod.h"

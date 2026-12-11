@@ -1,4 +1,7 @@
 /*
+ * 来源: 本项目原创，拓展二/拓展四（用户态工具）。GPL v2。
+ */
+/*
  * ps: 列出所有进程
  *   PID   进程号        PPID  父进程号      PGID 进程组号     S  状态(R运行 r就绪 S睡眠 Z僵尸)
  *   PRI   MLFQ当前级别  TIME  累计CPU时间(秒)  VSZ  地址空间大小(KB)  NAME 程序名

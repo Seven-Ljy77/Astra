@@ -1,3 +1,9 @@
+/*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab1 引入），GPL v2。
+ * 框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，
+ * 之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。
+ * 自旋锁与嵌套关中断（push_off/pop_off）的做法沿用 MIT xv6（MIT License）。
+ */
 #include "mod.h"
 
 /*

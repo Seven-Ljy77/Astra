@@ -1,4 +1,8 @@
 /*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab9 引入），GPL v2。
+ * 教师提供的测试程序，原样保留。
+ */
+/*
 	测试三 普通文件与目录文件的操作 (2)
 	1. mkdir chdir print_cwd
 	2. link unlink

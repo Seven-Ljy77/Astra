@@ -1,3 +1,5 @@
+// 来源: 本项目原创，拓展五（Rust 模块接入）。GPL v2。
+
 //! Rust 调用 C 的接口声明 (C -> Rust 方向见 lib.rs 里的 #[no_mangle] 函数)
 //!
 //! 这里只声明真正用到的 C 函数, 签名必须与 src/kernel/lib/method.h 保持一致。

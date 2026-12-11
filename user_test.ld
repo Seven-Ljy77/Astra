@@ -1,3 +1,7 @@
+/*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab9 引入），GPL v2。
+ * 本项目基本保持原样。
+ */
 OUTPUT_ARCH( "riscv" )
 ENTRY( main )
 

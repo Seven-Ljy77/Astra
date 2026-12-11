@@ -62,17 +62,113 @@
 
 | 来源 | 用途 | 授权 |
 | --- | --- | --- |
-| ECNU-OSLAB-2026 课程框架（教师提供的实验仓库） | 目录结构、数据结构定义、`virtio.c`、`sdio.c`（VisionFive2 SD 卡驱动，参考 Ailen 的实现）、`mkfs`、`console.c`、`device.c` 中的读写函数、`exec.c` 中的 `load_segment / prepare_heap / prepare_stack`、用户态 `help.c / syscall.c / test_1~4.c` 与链接脚本 | 课程资料，按教师要求使用 |
-| MIT xv6 | 整体架构思想（trampoline/trapframe、睡眠锁、buffer cache、inode 层次、管道等）；文件系统日志的基本做法（拓展九：`begin_op/end_op`、`log_write`、"写日志 → 写提交记录 → 写回 → 清空"、启动时重放） | MIT License |
+| ECNU-OSLAB-2026 课程框架（教师提供的实验仓库，lab1~lab9） | 74 个源码文件：目录结构、头文件与数据结构定义、汇编（启动、trampoline、上下文切换）、`virtio.c`、`sdio.c`、`mkfs`、`console.c`、`device.c` 中的读写函数、`exec.c` 中的 `load_segment / prepare_heap / prepare_stack`、用户态 `help.c / syscall.c / test_1~4.c` 与链接脚本；逐个文件见 3.2 节 | **GPL v2**。本项目在其基础上开发，因此整体以 GPL v2 发布（见 `LICENSE`） |
+| MIT xv6 | 整体架构思想（trampoline/trapframe、睡眠锁、buffer cache、inode 层次、管道等，课程框架本身沿用了这些设计）；文件系统日志的基本做法（拓展九：`begin_op/end_op`、`log_write`、"写日志 → 写提交记录 → 写回 → 清空"、启动时重放） | MIT License，与 GPL v2 兼容 |
+| Ailen 的 VisionFive2 SD 卡驱动（`github.com/os-module/visionfive2-sd`） | 课程框架中的 `sdio.c` 参考了它（框架自带的说明） | 见原仓库 |
 | 《Operating Systems: Three Easy Pieces》第 8 章 | MLFQ 调度的规则（拓展三） | 教材思想，代码自行编写 |
-| Unix/POSIX 与 Linux 公开文档 | 信号、进程组与前台进程组的语义（拓展七） | 公开文档，代码自行编写 |
+| Unix/POSIX 与 Linux 公开文档 | 信号、进程组与前台进程组（拓展七）；作业控制（拓展十一）；线程组、`clone`、`futex`、`mm_struct/files_struct` 的拆分思路（拓展十二） | 公开文档，代码自行编写 |
+| Ulrich Drepper《Futexes Are Tricky》 | 用户态互斥锁的 mutex2 算法（拓展十二） | 论文中的算法，代码自行编写 |
+| RISC-V SBI 规范 | IPI 与远程 TLB 刷新（RFENCE 扩展）的调用接口（拓展三、拓展十二） | 公开规范 |
 | Rust 工具链与 `core` 库 | 编译 `src/kernel/rust`；内核中链接了 `core` 的格式化等代码 | MIT / Apache-2.0 双许可 |
 | chibicc（Rui Ueyama） | C 编译器（拓展八）的设计思路：预处理 token 与 hideset 宏展开、递归下降分析与 AST、栈式代码生成、初始化器的处理方式 | MIT License，代码自行编写 |
 | RISC-V 指令集手册、RISC-V ELF psABI、System V ELF 规范 | 汇编器的指令编码、调用约定、ELF 文件格式；ELF 校验（拓展六） | 公开规范 |
 | K&R《The C Programming Language》8.7 节 | C 库 `malloc` 的空闲链表算法（重新实现） | 书中算法 |
 
-- 源码中借鉴或直接来自上述来源的文件，在文件头或函数处注明来源。
 - 每一项具体借鉴了什么，见[第 13 章"引用说明"](extensions/13-references.md)。
+
+### 3.1 源码中的标注
+
+每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 138 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
+
+| 种类 | 文件头写法 | 文件 |
+| --- | --- | --- |
+| 课程框架，基本保持原样 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。本项目基本保持原样。` | 下表中与框架相同的行 ≥ 90% 的文件；`test_1~4.c` 注明"教师提供的测试程序，原样保留" |
+| 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
+| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 64 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_18` |
+
+设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile` 以课程框架的为基础，增加了 Rust 链接、回归测试、对照开关等目标。
+
+### 3.2 课程框架文件逐个对照
+
+方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-11。
+
+| 文件 | 引入 | 有效行数 | 与框架相同的行 |
+| --- | --- | --- | --- |
+| `kernel.ld` | lab1 | 48 | 100% |
+| `src/kernel/arch/method.h` | lab1 | 114 | 96% |
+| `src/kernel/arch/mod.h` | lab1 | 3 | 100% |
+| `src/kernel/arch/type.h` | lab1 | 61 | 95% |
+| `src/kernel/boot/entry.S` | lab1 | 57 | 100% |
+| `src/kernel/boot/start.c` | lab1 | 15 | 46% |
+| `src/kernel/lib/cpu.c` | lab1 | 11 | 100% |
+| `src/kernel/lib/method.h` | lab1 | 32 | 71% |
+| `src/kernel/lib/mod.h` | lab1 | 5 | 100% |
+| `src/kernel/lib/print.c` | lab1 | 98 | 50% |
+| `src/kernel/lib/type.h` | lab1 | 62 | 85% |
+| `src/kernel/lib/uart.c` | lab1 | 49 | 97% |
+| `src/kernel/lock/method.h` | lab1 | 13 | 100% |
+| `src/kernel/lock/mod.h` | lab1 | 6 | 83% |
+| `src/kernel/lock/spinlock.c` | lab1 | 46 | 63% |
+| `src/kernel/lock/type.h` | lab1 | 15 | 100% |
+| `src/kernel/main.c` | lab1 | 50 | 74% |
+| `src/kernel/arch/sbi.c` | lab2 | 42 | 90% |
+| `src/kernel/lib/utils.c` | lab2 | 64 | 32% |
+| `src/kernel/mem/kvm.c` | lab2 | 149 | 34% |
+| `src/kernel/mem/method.h` | lab2 | 47 | 46% |
+| `src/kernel/mem/mod.h` | lab2 | 7 | 85% |
+| `src/kernel/mem/pmem.c` | lab2 | 152 | 11% |
+| `src/kernel/mem/type.h` | lab2 | 146 | 84% |
+| `src/kernel/trap/method.h` | lab2 | 21 | 100% |
+| `src/kernel/trap/mod.h` | lab2 | 10 | 90% |
+| `src/kernel/trap/type.h` | lab2 | 33 | 100% |
+| `src/kernel/trap/plic.c` | lab3 | 30 | 50% |
+| `src/kernel/trap/timer.c` | lab3 | 41 | 46% |
+| `src/kernel/trap/trap.S` | lab3 | 81 | 97% |
+| `src/kernel/trap/trap_kernel.c` | lab3 | 126 | 69% |
+| `src/kernel/proc/method.h` | lab4 | 56 | 25% |
+| `src/kernel/proc/mod.h` | lab4 | 7 | 71% |
+| `src/kernel/proc/proc.c` | lab4 | 718 | 9% |
+| `src/kernel/proc/swtch.S` | lab4 | 34 | 100% |
+| `src/kernel/proc/type.h` | lab4 | 247 | 57% |
+| `src/kernel/trap/trampoline.S` | lab4 | 112 | 100% |
+| `src/kernel/trap/trap_user.c` | lab4 | 109 | 14% |
+| `src/user/initcode.c` | lab4 | 167 | 10% |
+| `src/user/sys.h` | lab4 | 24 | 100% |
+| `src/user/syscall_arch.h` | lab4 | 56 | 100% |
+| `src/user/syscall_num.h` | lab4 | 60 | 36% |
+| `user.ld` | lab4 | 28 | 100% |
+| `src/kernel/mem/mmap.c` | lab5 | 44 | 61% |
+| `src/kernel/mem/uvm.c` | lab5 | 557 | 11% |
+| `src/kernel/syscall/method.h` | lab5 | 70 | 40% |
+| `src/kernel/syscall/mod.h` | lab5 | 7 | 85% |
+| `src/kernel/syscall/syscall.c` | lab5 | 175 | 36% |
+| `src/kernel/syscall/sysfunc.c` | lab5 | 726 | 21% |
+| `src/kernel/syscall/type.h` | lab5 | 97 | 27% |
+| `src/kernel/lock/sleeplock.c` | lab6 | 33 | 27% |
+| `src/kernel/fs/bitmap.c` | lab7 | 138 | 42% |
+| `src/kernel/fs/buffer.c` | lab7 | 223 | 32% |
+| `src/kernel/fs/fs.c` | lab7 | 234 | 14% |
+| `src/kernel/fs/method.h` | lab7 | 88 | 73% |
+| `src/kernel/fs/mod.h` | lab7 | 4 | 100% |
+| `src/kernel/fs/sdio.c` | lab7 | 355 | 100% |
+| `src/kernel/fs/type.h` | lab7 | 442 | 83% |
+| `src/kernel/fs/virtio.c` | lab7 | 205 | 82% |
+| `src/mkfs/mkfs.c` | lab7 | 334 | 52% |
+| `src/mkfs/mkfs.h` | lab7 | 111 | 69% |
+| `src/kernel/fs/dentry.c` | lab8 | 399 | 29% |
+| `src/kernel/fs/inode.c` | lab8 | 318 | 31% |
+| `src/kernel/fs/device.c` | lab9 | 121 | 48% |
+| `src/kernel/lib/console.c` | lab9 | 182 | 51% |
+| `src/kernel/proc/exec.c` | lab9 | 235 | 34% |
+| `src/user/help.c` | lab9 | 177 | 60% |
+| `src/user/help.h` | lab9 | 204 | 40% |
+| `src/user/syscall.c` | lab9 | 176 | 52% |
+| `src/user/test_1.c` | lab9 | 19 | 100% |
+| `src/user/test_2.c` | lab9 | 45 | 100% |
+| `src/user/test_3.c` | lab9 | 54 | 100% |
+| `src/user/test_4.c` | lab9 | 48 | 100% |
+| `user_test.ld` | lab9 | 22 | 100% |
+
 
 ## 4 AI 工具使用说明
 

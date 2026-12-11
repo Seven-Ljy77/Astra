@@ -1,4 +1,9 @@
 /*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab9 引入），GPL v2。
+ * 框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，
+ * 之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。
+ */
+/*
  * 设备文件: /dev/stdin, /dev/stdout, /dev/stderr, /dev/zero, /dev/null, /dev/gpt0
  * 来源: ECNU-OSLAB-2026 lab9框架 (读写函数由教师给出, device_init等由本项目实现)
  */

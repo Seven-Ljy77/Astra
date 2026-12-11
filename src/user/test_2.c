@@ -1,4 +1,8 @@
 /*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab9 引入），GPL v2。
+ * 教师提供的测试程序，原样保留。
+ */
+/*
 	测试二 普通文件与目录文件的操作 (1)
 	1. open close dup fstat
 	2. read write lseek get_dentries

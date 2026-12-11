@@ -1,4 +1,8 @@
 /*
+ * 来源: 本项目原创，拓展三（MLFQ 调度器）。GPL v2。
+ * 参考: MLFQ 规则来自《Operating Systems: Three Easy Pieces》第 8 章。
+ */
+/*
  * 调度器策略: 多级反馈队列 MLFQ (Astra拓展)
  *
  * 基础版本的调度器每次从proc_list[0]扫到proc_list[N_PROC-1], 遇到RUNNABLE就运行, 时间片固定, 没有优先级。

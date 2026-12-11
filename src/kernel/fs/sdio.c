@@ -1,4 +1,9 @@
 /*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab7 引入），GPL v2。
+ * 本项目基本保持原样。
+ * 课程框架注明：参考 Ailen 的 VisionFive2 SD 卡驱动（https://github.com/os-module/visionfive2-sd）。本项目没有硬件，此文件未经验证。
+ */
+/*
     以下内容参考Ailen实现的SD卡驱动, 有一些小的修改
     https://github.com/os-module/visionfive2-sd/tree/main
 

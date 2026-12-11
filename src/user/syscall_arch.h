@@ -1,3 +1,7 @@
+/*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab4 引入），GPL v2。
+ * 本项目基本保持原样。
+ */
 #define __SYSCALL_LL_E(x) (x)
 #define __SYSCALL_LL_O(x) (x)
 

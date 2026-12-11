@@ -1,3 +1,7 @@
+/*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab2 引入），GPL v2。
+ * 本项目基本保持原样。
+ */
 #include "mod.h"
 // 通过opensbi与底层硬件交互
 sbi_ret_t sbi_ecall(uint64 eid, uint64 fid,

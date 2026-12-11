@@ -1,4 +1,9 @@
 /*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab4 引入），GPL v2。
+ * 本项目基本保持原样。
+ * 上下文切换 swtch 的做法沿用 MIT xv6（MIT License）。
+ */
+/*
     context上下文切换
     void swtch(context_t *old, context_t *new);
 */

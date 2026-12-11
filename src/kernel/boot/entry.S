@@ -1,3 +1,7 @@
+/*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab1 引入），GPL v2。
+ * 本项目基本保持原样。
+ */
 # OpenSBI在S-mode进入该入口：a0=hartid，a1=DTB地址。
 # 本实验不使用DTB，因此忽略a1。
 #include "../arch/type.h"

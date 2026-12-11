@@ -1,4 +1,7 @@
 /*
+ * 来源: 本项目原创，拓展四的测试。GPL v2。
+ */
+/*
 	测试九 (Astra拓展) 系统信息系统调用与kill
 	uname / memstat总量 / statfs / procinfo / uptime / waitpid, 以及kill对不同状态进程的效果:
 	死循环的进程(在时钟中断返回用户态前退出)、sleep中的进程、阻塞在管道读上的进程

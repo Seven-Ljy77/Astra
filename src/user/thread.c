@@ -1,4 +1,8 @@
 /*
+ * 来源: 本项目原创，拓展十二（线程）。GPL v2。
+ * 参考: 互斥锁算法来自 Ulrich Drepper《Futexes Are Tricky》中的 mutex2。
+ */
+/*
  * 用户态线程库 (Astra拓展十二)
  *
  * 内核只提供 clone / thread_exit / thread_join / gettid 几个系统调用, 这里在它们之上包装出:

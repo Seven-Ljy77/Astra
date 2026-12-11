@@ -1,4 +1,8 @@
 /*
+ * 来源: 本项目原创，拓展八（C 编译器 gcc）。GPL v2。
+ * 参考: 整体结构参考 Rui Ueyama 的 chibicc（MIT License）的设计思路，没有复制其代码；指令编码依据 RISC-V 指令集手册与 psABI。
+ */
+/*
  * asm.c: RISC-V (RV64IM + Zicsr) 两遍汇编器
  *
  * 输入: 若干个汇编源文件 (编译器生成的, 以及/lib/crt0.s、用户手写的.s), 依次处理, 共用一张符号表

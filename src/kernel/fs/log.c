@@ -1,4 +1,8 @@
 /*
+ * 来源: 本项目原创，拓展九（文件系统日志）。GPL v2。
+ * 参考: begin_op/end_op、log_write、提交与重放的基本做法沿用 MIT xv6 kernel/log.c 的设计（MIT License），代码自行编写；提交记录的校验和借鉴 Linux ext4/jbd2 的思想，算法为 FNV-1a。
+ */
+/*
     文件系统日志 (Astra 拓展九): 让一组磁盘修改"要么全部生效, 要么全部不生效"
 
     来源说明: 事务的基本做法 —— begin_op/end_op 界定一个系统调用的修改、log_write 代替直接写盘、

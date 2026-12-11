@@ -1,4 +1,8 @@
 /*
+ * 来源: 本项目原创，拓展八（C 编译器 gcc）。GPL v2。
+ * 参考: 宏展开使用 Dave Prosser 的 C 预处理器算法（hideset），结构参考 chibicc（MIT License）的设计思路，没有复制其代码。
+ */
+/*
  * cpp.c: 预处理器 (直接在token链表上工作)
  *
  * 支持: #include "x" / <x>, #define (对象宏、函数宏、# 字符串化、## 拼接、可变参数 __VA_ARGS__),

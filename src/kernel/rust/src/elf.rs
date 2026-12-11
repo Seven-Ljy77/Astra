@@ -1,3 +1,6 @@
+// 来源: 本项目原创，拓展六（Rust ELF 解析）。GPL v2。
+// 参考: 字段含义依据 System V ELF 规范与 RISC-V ELF psABI。
+
 //! ELF 可执行文件的校验与解析 (Astra 拓展, 供 proc/exec.c 使用)
 //!
 //! 分工: C 负责文件 I/O 和页表 (读 inode、映射页面、拷贝段内容),

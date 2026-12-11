@@ -1,4 +1,9 @@
 /*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab9 引入），GPL v2。
+ * 框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，
+ * 之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。
+ */
+/*
  * exec: 用ELF文件的内容替换当前进程的用户地址空间
  * 来源: ECNU-OSLAB-2026 lab9框架 (load_segment/prepare_heap/prepare_stack由教师给出, 本项目做了权限和合法性检查的补充, proc_exec由本项目实现)
  */

@@ -1,4 +1,8 @@
 /*
+ * 来源: 本项目原创，拓展八（C 编译器 gcc）。GPL v2。
+ * 参考: 整体结构参考 Rui Ueyama 的 chibicc（MIT License）的设计思路，没有复制其代码；指令编码依据 RISC-V 指令集手册与 psABI。
+ */
+/*
  * codegen.c: 由AST生成RISC-V汇编文本
  *
  * 采用"栈式"代码生成, 正确性容易保证, 生成的代码也容易读懂:

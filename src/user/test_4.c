@@ -1,4 +1,8 @@
 /*
+ * 来源: ECNU-OSLAB-2026 课程框架（lab9 引入），GPL v2。
+ * 教师提供的测试程序，原样保留。
+ */
+/*
 	测试四 设备文件的操作
 	/dev/null /dev/zero /dev/gpt0
 */
