@@ -126,6 +126,43 @@ void main(int argc, char *argv[])
 	check(sys_waitpid(-1, &st, 0) == fast && st == 3, "the other child is still there for waitpid(-1)");
 	check(sys_waitpid(-1, &st, WAIT_NOHANG) == -1, "waitpid with no children left returns -1");
 
+	/*
+		孤儿进程: 子进程A fork出孙进程G后立即退出, G被1号进程收养;
+		G退出后应当由1号进程回收, 不能一直停在ZOMBIE状态。
+		做两轮: 原来的1号进程只wait一次, 第一个孤儿恰好会被那次wait回收, 第二个才会留下僵尸
+	*/
+	for (int round = 1; round <= 2; round++) {
+		uint32 pp[2];
+		sys_pipe(pp);
+		int a = sys_fork();
+		if (a == 0) {
+			int g = sys_fork();
+			if (g == 0) {
+				sys_sleep(5);
+				sys_exit(0);
+			}
+			sys_write(pp[1], sizeof(g), &g);
+			sys_exit(0);
+		}
+		int g = 0;
+		sys_read(pp[0], sizeof(g), &g);
+		sys_close(pp[0]);
+		sys_close(pp[1]);
+		int ok = sys_waitpid(a, &st, 0) == a;
+		ok = ok && find_proc(g, &c) && c.ppid == 1;
+		sys_sleep(10);
+		ok = ok && !find_proc(g, &c);
+		check(ok, round == 1 ? "orphan #1 is adopted by pid 1 and reaped after it exits"
+				     : "orphan #2 is adopted by pid 1 and reaped after it exits");
+	}
+
+	/* 1号进程在wait中睡眠, 不应空转占用CPU */
+	procinfo_t i0, i1;
+	find_proc(1, &i0);
+	sys_sleep(10);
+	find_proc(1, &i1);
+	check(i1.state == 3 && i1.cpu_ticks - i0.cpu_ticks <= 1, "pid 1 sleeps in wait instead of spinning");
+
 	fprintf(STDOUT, fails == 0 ? "all checks passed\n" : "%d checks failed\n", fails);
 	sys_exit(fails == 0 ? 0 : 1);
 }

@@ -59,18 +59,26 @@ int main()
             print("initcode: exec fail!\n");
             syscall(SYS_exit, 1);
         }
-    } else {
-        // 父进程: 等待测试程序结束, 根据退出状态判断成败
-        unsigned int exit_state = 0;
-        syscall(SYS_wait, &exit_state);
-        if (exit_state == 0)
-            print("\n======== test sucess ========\n");
-        else
-            print("\n======== test fail   ========\n");
     }
 
-    while (1)
-        ;
+    /*
+        proczero是所有孤儿进程的收养者 (proc.c的proc_reparent), 所以要一直wait下去:
+        - 回收到自己启动的程序时, 根据它的退出状态打印测试结论;
+        - 回收到被收养的孤儿时直接丢弃, 否则它们会永远停在ZOMBIE状态, 占着进程槽位和内存;
+        - 没有任何子进程时wait立即返回-1, 此时睡眠1秒再试, 不空转占用CPU。
+    */
+    while (1) {
+        unsigned int exit_state = 0;
+        int ret = syscall(SYS_wait, &exit_state);
+        if (ret < 0) {
+            syscall(SYS_sleep, 10);
+        } else if (ret == pid) {
+            if (exit_state == 0)
+                print("\n======== test sucess ========\n");
+            else
+                print("\n======== test fail   ========\n");
+        }
+    }
     return 0;
 }
 

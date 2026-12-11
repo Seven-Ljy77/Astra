@@ -78,7 +78,7 @@ OpenSBI (M-mode)
 ```
 
 第一个进程（proczero）第一次返回用户态之前，在 `proc_return()` 里调用 `fs_init()`：读超级块、初始化各级缓存、确保 `/dev` 下的设备文件存在，再为自己打开 fd 0/1/2 并把根目录设为工作目录。文件系统初始化要读磁盘、会睡眠，所以只能放在进程上下文中做。
-之后它运行 `initcode`：`fork` 出子进程 `exec` 启动 shell（或 `make run PROG=...` 指定的程序），自己 `wait` 它结束后打印 `test sucess / test fail`，然后空转。
+之后它运行 `initcode`：`fork` 出子进程 `exec` 启动 shell（或 `make run PROG=...` 指定的程序），自己循环调用 `wait`：回收到这个程序时打印 `test sucess / test fail`，回收到过继给它的孤儿进程时直接丢弃，没有子进程时睡眠（[拓展四 4.7 节](extensions/04-proc-mgmt.md)）。
 
 ## 3 地址空间
 
