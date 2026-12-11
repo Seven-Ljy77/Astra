@@ -145,6 +145,9 @@ typedef pte_t *pgtbl_t;
 // 用户空间基地址 (用户页表)
 #define USER_BASE (PGSIZE)
 
+// uvm_fault的返回值: 缺页本身合法, 但是内存不足 (用户页或者页表需要的内核页耗尽), Astra拓展十
+#define UVM_NOMEM (-2)
+
 /* mmap_region 描述了一个 mmap区域 */
 typedef struct mmap_region
 {

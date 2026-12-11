@@ -69,8 +69,15 @@ void trap_user_handler()
             case 15 : {
                 // 懒分配 / 写时复制 / 用户栈增长: 处理完以后返回用户态重新执行出错的指令
                 // 无法处理说明是非法访问, 按用户异常处理
-                if (uvm_fault(proc , stval , trap_id == 15) == 0)
+                int ret = uvm_fault(proc , stval , trap_id == 15);
+                if (ret == 0)
                     break;
+                if (ret == UVM_NOMEM) {
+                    // 内存不足: 与非法访问一样只终止这个进程, 但要说清楚原因 (Astra拓展十)
+                    printf("\nprocess %d killed: out of memory (page fault at %p)\n", proc->pid, stval);
+                    proc_exit(-1);
+                    break;
+                }
                 goto user_fault;
             }
 

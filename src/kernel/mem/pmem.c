@@ -3,6 +3,7 @@
 // 内核空间和用户空间的可分配物理页分开描述
 static alloc_region_t kern_region, user_region;
 static uint32 total_kern_pages, total_user_pages; // 初始化时的页数 (free命令显示总量)
+static void *pmem_try_alloc(bool in_kernel, uint32 reserve);
 
 /*
     用户物理页的引用计数 (写时复制fork会让多个页表共享同一个物理页)
@@ -54,9 +55,37 @@ void pmem_init(void)
     ptr->next = NULL;
 }
 
+/*
+    内核页的回收函数 (Astra拓展十): 内核页耗尽时, 先请磁盘缓冲区交还一些不活跃的页面, 再重试一次。
+    磁盘缓冲区平时可以用到只剩BUFFER_KERN_RESERVE个空闲内核页为止, 这些页面里的内容随时可以丢掉
+    (日志事务中的块被钉住, 不在不活跃链表里), 不应该因为它们而让fork、缺页失败。
+    回收函数由文件系统注册 (mem模块不直接调用fs模块), 返回实际交还的页面数。
+*/
+#define RECLAIM_BATCH 32
+static uint32 (*kern_reclaim)(uint32 npages);
+
+void pmem_set_reclaim(uint32 (*fn)(uint32 npages))
+{
+    kern_reclaim = fn;
+}
+
 // 尝试返回一个可分配的清零后的物理页
 // 如果区域内空闲页面数不超过reserve, 说明余量不足, 返回NULL (用于"可以失败"的场合, 例如磁盘缓冲)
 void *pmem_alloc_reserve(bool in_kernel, uint32 reserve) // true : 从 kern_region 分配      false : 从 user_region 分配
+{
+    for (int attempt = 0; ; attempt++) {
+        void *page = pmem_try_alloc(in_kernel, reserve);
+        /*
+            只有reserve == 0的内核页申请(页表、trapframe等)才触发回收:
+            磁盘缓冲区自己申请时reserve是BUFFER_KERN_RESERVE, 并且持有缓冲区的锁, 不能回调回收函数
+        */
+        if (page != NULL || !in_kernel || reserve != 0 || attempt > 0 ||
+            kern_reclaim == NULL || kern_reclaim(RECLAIM_BATCH) == 0)
+            return page;
+    }
+}
+
+static void *pmem_try_alloc(bool in_kernel, uint32 reserve)
 {
     alloc_region_t *region = in_kernel ? &kern_region : &user_region;
     spinlock_acquire(&region->lk);  // 必须放在读取 *page 前，否则多个核会同时拿到同一个 page 地址

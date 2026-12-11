@@ -19,16 +19,22 @@ static proc_t *proczero;
 
 // 获得一个初始化过的用户页表
 // 完成trapframe和trampoline的映射
+// 内核页耗尽时返回NULL (Astra拓展十)
 pgtbl_t proc_pgtbl_init(uint64 trapframe)
 {
     // 每个进程有自己独立的页表，例如 proczero.pgtbl
     // 这样不同进程可以访问相同的虚拟地址但是不同的物理地址
     // 这个函数只返回一个初始化后的页表首地址，不直接修改 proczero.pgtbl
 
-    pgtbl_t pgtbl = pmem_alloc(true);
+    pgtbl_t pgtbl = pmem_alloc_reserve(true, 0);
+    if (pgtbl == NULL)
+        return NULL;
 
-    vm_mappages(pgtbl , TRAMPOLINE , (uint64)trampoline , PGSIZE , PTE_R | PTE_X);
-    vm_mappages(pgtbl , TRAPFRAME , trapframe , PGSIZE , PTE_R | PTE_W);
+    if (vm_mappages(pgtbl , TRAMPOLINE , (uint64)trampoline , PGSIZE , PTE_R | PTE_X) < 0 ||
+        vm_mappages(pgtbl , TRAPFRAME , trapframe , PGSIZE , PTE_R | PTE_W) < 0) {
+        uvm_destroy_pgtbl(pgtbl); /* 只撤销映射, 不释放trampoline和trapframe */
+        return NULL;
+    }
 
     return pgtbl;
 }
@@ -54,13 +60,16 @@ void proc_make_first()
     assert(proczero != NULL , "proczero init failed");
 
     // proczero 的特有初始化
+    // 启动时内存一定够用, 失败就是配置错误
     void *ustack = pmem_alloc(false);
-    vm_mappages(proczero->pgtbl , (VA_MAX - 3 * PGSIZE) , (uint64)ustack , PGSIZE , PTE_R | PTE_W | PTE_U);
+    int ret = vm_mappages(proczero->pgtbl , (VA_MAX - 3 * PGSIZE) , (uint64)ustack , PGSIZE , PTE_R | PTE_W | PTE_U);
+    assert(ret == 0, "proc_make_first: out of memory");
     proczero->ustack_npage = 1;
     proczero->heap_top = 0x2000;
     proczero->heap_base = 0x2000;
     void *elf_data_pg = pmem_alloc(false);
-    vm_mappages(proczero->pgtbl , 0x1000 , (uint64)elf_data_pg , PGSIZE , PTE_R | PTE_X | PTE_U);
+    ret = vm_mappages(proczero->pgtbl , 0x1000 , (uint64)elf_data_pg , PGSIZE , PTE_R | PTE_X | PTE_U);
+    assert(ret == 0, "proc_make_first: out of memory");
     assert(initcode_len <= PGSIZE, "initcode too large");
     memmove(elf_data_pg , initcode , initcode_len);
     proczero->tf->sp = VA_MAX - 2 * PGSIZE;
@@ -177,8 +186,17 @@ proc_t *proc_alloc()
         p->cpu_ticks = 0;
         p->nsched = 0;
 
-        p->tf = pmem_alloc(true);
-        p->pgtbl = proc_pgtbl_init((uint64)p->tf);
+        // 内核页耗尽时不panic: 放回这个槽位, 返回NULL (fork失败) (Astra拓展十)
+        p->tf = pmem_alloc_reserve(true, 0);
+        p->pgtbl = p->tf != NULL ? proc_pgtbl_init((uint64)p->tf) : NULL;
+        if (p->pgtbl == NULL) {
+            if (p->tf != NULL)
+                pmem_free((uint64)p->tf, true);
+            p->tf = NULL;
+            p->pid = 0;
+            spinlock_release(&p->lk);
+            return NULL;
+        }
         p->heap_top = 0;
         p->heap_base = 0;
         p->ustack_npage = 0;
@@ -244,9 +262,13 @@ int proc_fork()
     if (child == NULL)
         return -1;
 
-    // 写时复制: 只复制页表, 不复制数据页面
-    uvm_copy_pgtbl(parent->pgtbl, child->pgtbl, parent->heap_top,
-                   parent->ustack_npage, parent->mmap);
+    // 写时复制: 只复制页表, 不复制数据页面; 页表需要的内核页不够时fork失败
+    if (uvm_copy_pgtbl(parent->pgtbl, child->pgtbl, parent->heap_top,
+                       parent->ustack_npage, parent->mmap) < 0) {
+        proc_free(child); // 销毁子进程的页表, 共享页面的引用数随之恢复
+        spinlock_release(&child->lk);
+        return -1;
+    }
     child->heap_top = parent->heap_top;
     child->heap_base = parent->heap_base;
     child->ustack_npage = parent->ustack_npage;

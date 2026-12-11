@@ -170,7 +170,10 @@ static uint64 prepare_stack(pgtbl_t new_pgtbl, char **argv, int *arg_count)
 	ustack_page = (uint64)pmem_alloc_reserve(false, 0);
 	if (ustack_page == 0)
 		return -1;
-	vm_mappages(new_pgtbl, sp_base, ustack_page, PGSIZE, PTE_R | PTE_W | PTE_U);
+	if (vm_mappages(new_pgtbl, sp_base, ustack_page, PGSIZE, PTE_R | PTE_W | PTE_U) < 0) {
+		pmem_free(ustack_page, false);
+		return -1;
+	}
 	
 	for (argc = 0; argv[argc] != NULL; argc++)
 	{
@@ -246,6 +249,11 @@ int proc_exec(char *path, char **argv)
 
 	/* step-0: 全新的页表; trapframe这一页仍然使用进程现有的 (用户程序之间不需要区分它) */
 	pgtbl_t new_pgtbl = proc_pgtbl_init((uint64)p->tf);
+	if (new_pgtbl == NULL) { /* 内核页耗尽 */
+		inode_unlock(ip);
+		inode_put(ip);
+		return -1;
+	}
 
 	/* step-3: 将各个segment载入用户堆区域, step-4: 随后释放ELF的inode */
 #ifdef ASTRA_RUST

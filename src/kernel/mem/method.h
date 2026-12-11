@@ -7,6 +7,7 @@ typedef struct proc proc_t;
 void pmem_init(void);
 void *pmem_alloc(bool in_kernel);
 void *pmem_alloc_reserve(bool in_kernel, uint32 reserve);
+void pmem_set_reclaim(uint32 (*fn)(uint32 npages));
 void pmem_free(uint64 page, bool in_kernel);
 void pmem_ref_inc(uint64 pa);
 uint32 pmem_ref_get(uint64 pa);
@@ -16,7 +17,7 @@ void pmem_stat(uint32 *free_pages_in_kernel, uint32 *free_pages_in_user);
 /* kvm.c: 内核态虚拟内存管理 + 页表通用函数 */
 
 pte_t *vm_getpte(pgtbl_t pgtbl, uint64 va, bool alloc);
-void vm_mappages(pgtbl_t pgtbl, uint64 va, uint64 pa, uint64 len, int perm);
+int vm_mappages(pgtbl_t pgtbl, uint64 va, uint64 pa, uint64 len, int perm) __attribute__((warn_unused_result));
 void vm_unmappages(pgtbl_t pgtbl, uint64 va, uint64 len, bool freeit);
 void vm_print(pgtbl_t pgtbl);
 void kvm_init();
@@ -36,7 +37,7 @@ uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr
 int uvm_fault(proc_t *p, uint64 va, bool write);
 void uvm_fault_stat(uint64 *cow_faults, uint64 *lazy_faults);
 void uvm_destroy_pgtbl(pgtbl_t pgtbl);
-void uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap);
+int uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap);
 
 /* mmap.c: mmap_node仓库管理 */
 

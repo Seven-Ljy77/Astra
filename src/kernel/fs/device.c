@@ -32,7 +32,9 @@ static uint32 device_zero_read(uint32 len, uint64 dst, bool is_user_dst)
 {
 	uint32 write_len = 0, cut_len = 0;
 
-	uint64 src = (uint64)pmem_alloc(true);
+	uint64 src = (uint64)pmem_alloc_reserve(true, 0);
+	if (src == 0)
+		return 0; /* 内核页耗尽 */
 	proc_t *p = myproc();
 
 	while (write_len < len)

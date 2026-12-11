@@ -8,6 +8,8 @@ static pgtbl_t kernel_pgtbl;
 // 根据pagetable,找到va对应的pte
 // 若设置alloc=true 则在PTE无效时尝试申请一个物理页
 // 成功返回PTE, 失败返回NULL
+// Astra拓展十: 申请页表页使用可以失败的pmem_alloc_reserve, 内核页耗尽时返回NULL而不是panic,
+// 由调用者把错误传回去 (见vm_mappages)
 // 提示：使用 VA_TO_VPN + PTE_TO_PA + PA_TO_PTE
 pte_t *vm_getpte(pgtbl_t pgtbl, uint64 va, bool alloc)
 {
@@ -31,7 +33,10 @@ pte_t *vm_getpte(pgtbl_t pgtbl, uint64 va, bool alloc)
     if (((*pte_2) & PTE_V) == 0) {   // 下级页表内存未分配
         if (!alloc)
             return NULL;
-        *pte_2 = PA_TO_PTE(pmem_alloc(true)) | PTE_V;
+        void *page = pmem_alloc_reserve(true, 0);
+        if (page == NULL)
+            return NULL;
+        *pte_2 = PA_TO_PTE(page) | PTE_V;
     }
     else if (!PTE_CHECK((uint64)*pte_2)){
         return NULL;
@@ -42,7 +47,10 @@ pte_t *vm_getpte(pgtbl_t pgtbl, uint64 va, bool alloc)
     if ((*pte_1 & PTE_V) == 0) {
         if (!alloc)
             return NULL;
-        *pte_1 = PA_TO_PTE(pmem_alloc(true)) | PTE_V;
+        void *page = pmem_alloc_reserve(true, 0);
+        if (page == NULL)
+            return NULL; /* 刚分配的上一级页表页留在页表里, 销毁页表时一起回收 */
+        *pte_1 = PA_TO_PTE(page) | PTE_V;
     }
     else if (!PTE_CHECK((uint64)*pte_1)){
         return NULL;
@@ -58,7 +66,10 @@ pte_t *vm_getpte(pgtbl_t pgtbl, uint64 va, bool alloc)
 // 本质是找到va在页表对应位置的pte并修改它
 // 检查: va pa 应当是 page-aligned, len(字节数) > 0, va + len <= VA_MAX
 // 注意: perm 应该如何使用
-void vm_mappages(pgtbl_t pgtbl, uint64 va, uint64 pa, uint64 len, int perm)
+// 成功返回0; 页表页申请失败(内核页耗尽)返回-1, 此时本次调用已经建立的映射全部撤销 (不释放物理页),
+// 页表恢复调用前的样子, 由调用者决定如何处理物理页
+// 参数错误、覆盖已有映射是内核自身的bug, 仍然assert
+int vm_mappages(pgtbl_t pgtbl, uint64 va, uint64 pa, uint64 len, int perm)
 {
     // 本质就是将虚拟地址 va 对应的末级 PTE 的值设为 PA_TO_PTE(pa) 然后再根据 perm 修改 XRW 权限
     // v bit 的值显示设置为 1
@@ -70,7 +81,11 @@ void vm_mappages(pgtbl_t pgtbl, uint64 va, uint64 pa, uint64 len, int perm)
     for (uint64 i = va ; i <= (uint64)((va + len - 1) - (va + len - 1) % (uint64)PGSIZE) ; i+=(uint64)PGSIZE) {
         pte_t *pte = vm_getpte(pgtbl , i , true);
 
-        assert((pte != NULL) , "Getpte Failed");
+        if (pte == NULL) {
+            if (i > va)
+                vm_unmappages(pgtbl, va, i - va, false);
+            return -1;
+        }
         assert(((*pte) & PTE_V) == 0 , "vm_mappages: remap"); // 覆盖有效映射会泄漏原来的物理页
 
         *pte = PA_TO_PTE(pa + i - va) | PTE_MACHINE;
@@ -81,6 +96,7 @@ void vm_mappages(pgtbl_t pgtbl, uint64 va, uint64 pa, uint64 len, int perm)
         *pte = ((*pte) & (~PTE_U)) | (perm & PTE_U);
         *pte = ((*pte) & (~PTE_V)) | (1 & PTE_V);
     }
+    return 0;
 }
 
 // 解除pgtbl中[va, va+len)区域的映射
@@ -108,6 +124,13 @@ void vm_unmappages(pgtbl_t pgtbl, uint64 va, uint64 len, bool freeit)
     }
 }
 
+// 启动时建立内核页表的映射: 这时内存一定够用, 失败就是配置错误
+static void kvm_map(pgtbl_t pgtbl, uint64 va, uint64 pa, uint64 len, int perm)
+{
+    int ret = vm_mappages(pgtbl, va, pa, len, perm);
+    assert(ret == 0, "kvm_init: out of memory");
+}
+
 // 完成UART、PLIC、内核代码区、内核数据区、可分配区域的页表映射
 // CLINT属于M-mode资源，OpenSBI版内核通过SBI管理timer/IPI，不直接映射。
 // 相当于部分填充kernel_pgtbl
@@ -125,19 +148,19 @@ void kvm_init()
 
     kernel_pgtbl = pmem_alloc(true);
 
-    vm_mappages(kernel_pgtbl , (uint64)UART_BASE , (uint64)UART_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
-    vm_mappages(kernel_pgtbl , (uint64)VIRTIO_BASE , (uint64)VIRTIO_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
-    vm_mappages(kernel_pgtbl , (uint64)PLIC_BASE , (uint64)PLIC_BASE , (uint64)PLIC_SIZE , PTE_R | PTE_W);
-    vm_mappages(kernel_pgtbl , (uint64)KERNEL_BASE , (uint64)KERNEL_BASE , (uint64)KERNEL_DATA - (uint64)KERNEL_BASE , PTE_R | PTE_X);
-    vm_mappages(kernel_pgtbl , (uint64)KERNEL_DATA , (uint64)KERNEL_DATA , (uint64)ALLOC_END - (uint64)KERNEL_DATA , PTE_R | PTE_W);
+    kvm_map(kernel_pgtbl , (uint64)UART_BASE , (uint64)UART_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
+    kvm_map(kernel_pgtbl , (uint64)VIRTIO_BASE , (uint64)VIRTIO_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
+    kvm_map(kernel_pgtbl , (uint64)PLIC_BASE , (uint64)PLIC_BASE , (uint64)PLIC_SIZE , PTE_R | PTE_W);
+    kvm_map(kernel_pgtbl , (uint64)KERNEL_BASE , (uint64)KERNEL_BASE , (uint64)KERNEL_DATA - (uint64)KERNEL_BASE , PTE_R | PTE_X);
+    kvm_map(kernel_pgtbl , (uint64)KERNEL_DATA , (uint64)KERNEL_DATA , (uint64)ALLOC_END - (uint64)KERNEL_DATA , PTE_R | PTE_W);
 
     // 还要映射 trampoline 和 KSTACK(0)
-    vm_mappages(kernel_pgtbl , (uint64)TRAMPOLINE , (uint64)trampoline , (uint64)PGSIZE , PTE_R | PTE_X);
+    kvm_map(kernel_pgtbl , (uint64)TRAMPOLINE , (uint64)trampoline , (uint64)PGSIZE , PTE_R | PTE_X);
 
     // 为每个进程创建独立的内核栈映射
     for (int i = 0; i < N_PROC; i++) {
         void *kstack = pmem_alloc(true);
-        vm_mappages(kernel_pgtbl , (uint64)KSTACK(i) , (uint64)kstack , (uint64)PGSIZE , PTE_R | PTE_W);
+        kvm_map(kernel_pgtbl , (uint64)KSTACK(i) , (uint64)kstack , (uint64)PGSIZE , PTE_R | PTE_W);
     }
 
 }

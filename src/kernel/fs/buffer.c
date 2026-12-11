@@ -111,6 +111,10 @@ void buffer_init()
 		sleeplock_init(&node->buf.slk, "buffer");
 		insert_node(node, false, true);
 	}
+#ifndef LAB_SELFTEST
+	/* 内核页耗尽时, 不活跃buffer持有的页面可以交还 (Astra拓展十, 见mem/pmem.c) */
+	pmem_set_reclaim(buffer_freemem);
+#endif
 }
 
 /* 磁盘读取: block -> buf */

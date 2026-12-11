@@ -113,7 +113,7 @@ void uvm_fault_stat(uint64 *cow_faults, uint64 *lazy_faults)
 /*
     写时复制: 打破页面共享, 让进程独占一个可写的页面
     如果自己是唯一的使用者(其他共享者已经复制走或者退出了), 直接把页面改成可写
-    内存不足返回-1
+    内存不足返回UVM_NOMEM
 */
 static int cow_break(pte_t *pte)
 {
@@ -124,7 +124,7 @@ static int cow_break(pte_t *pte)
     } else {
         void *copy = pmem_alloc_reserve(false, 0);
         if (copy == NULL)
-            return -1;
+            return UVM_NOMEM;
         memmove(copy, (const void *)pa, PGSIZE);
         uint64 flags = (PTE_FLAGS(*pte) & ~(uint64)PTE_COW) | PTE_W;
         *pte = PA_TO_PTE(copy) | flags;
@@ -150,7 +150,7 @@ static bool in_mmap_region(proc_t *p, uint64 va)
     1. 页面存在, 是写时复制页, 且访问方式是写: 复制页面 (cow_break)
     2. 页面不存在, 地址落在合法区域(堆/mmap区/栈增长范围): 分配一个清零的页面 (懒分配)
     其他情况(访问了没有映射的地址, 或者写了只读页)都是非法访问
-    成功返回0, 非法访问或者内存不足返回-1
+    成功返回0, 非法访问返回-1, 内存不足(用户页或者页表需要的内核页耗尽)返回UVM_NOMEM
 */
 int uvm_fault(proc_t *p, uint64 va, bool write)
 {
@@ -169,7 +169,7 @@ int uvm_fault(proc_t *p, uint64 va, bool write)
     if (va >= MMAP_END && va < TRAPFRAME - PGSIZE * p->ustack_npage) {
         uint64 n = uvm_ustack_grow(p->pgtbl, p->ustack_npage, va);
         if (n == (uint64)-1)
-            return -1;
+            return UVM_NOMEM; /* 地址范围已经检查过, 失败只可能是内存不足 */
         p->ustack_npage = n;
         __sync_fetch_and_add(&stat_lazy_faults, 1);
         return 0;
@@ -178,8 +178,11 @@ int uvm_fault(proc_t *p, uint64 va, bool write)
     if (va < p->heap_top || in_mmap_region(p, va)) {
         void *page = pmem_alloc_reserve(false, 0);
         if (page == NULL)
-            return -1;
-        vm_mappages(p->pgtbl, base, (uint64)page, PGSIZE, PTE_R | PTE_W | PTE_U);
+            return UVM_NOMEM;
+        if (vm_mappages(p->pgtbl, base, (uint64)page, PGSIZE, PTE_R | PTE_W | PTE_U) < 0) {
+            pmem_free((uint64)page, false); /* 页表页申请不到 */
+            return UVM_NOMEM;
+        }
         __sync_fetch_and_add(&stat_lazy_faults, 1);
         return 0;
     }
@@ -529,7 +532,11 @@ uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len, int flag)
 
         if (!mapped) {
             void *pa = pmem_alloc_reserve(false , 0);
-            if (pa == NULL) { // 用户物理内存耗尽: 撤销本次新增的页面, 堆保持原样
+            if (pa != NULL && vm_mappages(pgtbl , pte , (uint64)pa , PGSIZE , flag | PTE_U) < 0) {
+                pmem_free((uint64)pa , false); // 页表页申请不到, 与用户页耗尽一样处理
+                pa = NULL;
+            }
+            if (pa == NULL) { // 用户物理内存或者页表需要的内核页耗尽: 撤销本次新增的页面, 堆保持原样
                 uint64 undo_begin = start_va;
                 if (cur_heap_top % PGSIZE != 0) // 堆顶所在页原本就已映射, 不属于本次新增
                     undo_begin += PGSIZE;
@@ -537,7 +544,6 @@ uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len, int flag)
                     vm_unmappages(pgtbl , undo_begin , pte - undo_begin , true);
                 return -1;
             }
-            vm_mappages(pgtbl , pte , (uint64)pa , PGSIZE , flag | PTE_U);
         }
     }
 
@@ -562,6 +568,7 @@ uint64 uvm_heap_ungrow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len)
 
 // 处理函数栈增长导致的page fault事件
 // 成功返回new_ustack_npage，失败返回-1
+// 内存不足时撤销本次新增的页面, 栈保持原样 (原来没有撤销, 下一次增长会映射到已有映射的页上而触发assert)
 uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr)
 {
     if (fault_addr < MMAP_END || fault_addr >= TRAPFRAME - PGSIZE * old_ustack_npage)
@@ -570,9 +577,17 @@ uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr
     uint64 new_ustack_npage = old_ustack_npage;
     while (TRAPFRAME - PGSIZE * new_ustack_npage > fault_addr) {
         void *new_page = pmem_alloc_reserve(false , 0);
-        if (new_page == NULL)
+        if (new_page != NULL &&
+            vm_mappages(pgtbl , TRAPFRAME - PGSIZE * new_ustack_npage - PGSIZE , (uint64)new_page , PGSIZE , PTE_R | PTE_W | PTE_U) < 0) {
+            pmem_free((uint64)new_page , false);
+            new_page = NULL;
+        }
+        if (new_page == NULL) {
+            if (new_ustack_npage > old_ustack_npage)
+                vm_unmappages(pgtbl , TRAPFRAME - PGSIZE * new_ustack_npage ,
+                              PGSIZE * (new_ustack_npage - old_ustack_npage) , true);
             return -1;
-        vm_mappages(pgtbl , TRAPFRAME - PGSIZE * new_ustack_npage - PGSIZE , (uint64)new_page , PGSIZE , PTE_R | PTE_W | PTE_U);
+        }
         new_ustack_npage ++;
     }
 
@@ -612,8 +627,9 @@ void uvm_destroy_pgtbl(pgtbl_t pgtbl)
     - 原本可写的页面: old和new的PTE都去掉PTE_W, 并标记PTE_COW, 任何一方第一次写入时才复制 (见uvm_fault)
     - 只读页面(代码段)和已经是COW的页面: 直接共享
     - 还没有分配的页面(懒分配): 跳过, 子进程第一次访问时同样会按需分配
+    成功返回0; 内存不足返回-1, 已经建立的映射留在new里, 由调用者销毁new (引用数随之恢复)
 */
-static void copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
+static int copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
 {
     for (uint64 va = begin; va < end; va += PGSIZE)
     {
@@ -624,9 +640,14 @@ static void copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
         uint64 pa = PTE_TO_PA(*pte);
 #ifdef EAGER_FORK
         // 对照实验: 回到基础版本的做法, fork时立即复制每一个页面 (make run EAGER_FORK=1)
-        void *copy = pmem_alloc(false);
+        void *copy = pmem_alloc_reserve(false, 0);
+        if (copy == NULL)
+            return -1;
         memmove(copy, (const void *)pa, PGSIZE);
-        vm_mappages(new, va, (uint64)copy, PGSIZE, (int)(PTE_FLAGS(*pte) & (PTE_R | PTE_W | PTE_X | PTE_U)));
+        if (vm_mappages(new, va, (uint64)copy, PGSIZE, (int)(PTE_FLAGS(*pte) & (PTE_R | PTE_W | PTE_X | PTE_U))) < 0) {
+            pmem_free((uint64)copy, false);
+            return -1;
+        }
         continue;
 #endif
         if (*pte & PTE_W)
@@ -634,21 +655,28 @@ static void copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
         uint64 flags = PTE_FLAGS(*pte);
 
         pmem_ref_inc(pa);
-        vm_mappages(new, va, pa, PGSIZE, (int)(flags & (PTE_R | PTE_W | PTE_X | PTE_U)));
+        if (vm_mappages(new, va, pa, PGSIZE, (int)(flags & (PTE_R | PTE_W | PTE_X | PTE_U))) < 0) {
+            pmem_free(pa, false); /* 放弃刚加上的引用; old里已经改成COW的PTE不受影响, 写入时cow_break会发现只有一个使用者 */
+            return -1;
+        }
         *vm_getpte(new, va, false) |= (flags & PTE_COW);
     }
+    return 0;
 }
 
 // 拷贝页表 (拷贝并不包括 trapframe 和 trampoline)
 // 拷贝的页表管理的物理页是原来页表的复制品
 // 拷贝页表采用写时复制: 只复制页表本身, 数据页面由父子进程共享 (见copy_range)
-void uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap)
+// 成功返回0; 内存不足返回-1, 调用者负责销毁new
+int uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap)
 {
-    copy_range(old , new , USER_BASE , heap_top % PGSIZE == 0 ? heap_top : (heap_top / PGSIZE + 1) * PGSIZE);
-    copy_range(old , new , TRAPFRAME - ustack_npage * PGSIZE , TRAPFRAME);
+    int ret = copy_range(old , new , USER_BASE , heap_top % PGSIZE == 0 ? heap_top : (heap_top / PGSIZE + 1) * PGSIZE);
+    if (ret == 0)
+        ret = copy_range(old , new , TRAPFRAME - ustack_npage * PGSIZE , TRAPFRAME);
 
-    for (mmap_region_t *ptr = mmap; ptr != NULL; ptr = ptr->next)
-        copy_range(old , new , ptr->begin , ptr->begin + (uint64)ptr->npages * PGSIZE);
+    for (mmap_region_t *ptr = mmap; ptr != NULL && ret == 0; ptr = ptr->next)
+        ret = copy_range(old , new , ptr->begin , ptr->begin + (uint64)ptr->npages * PGSIZE);
 
-    sfence_vma(); // old里的PTE被去掉了写权限, 本核的TLB必须刷新
+    sfence_vma(); // old里的PTE被去掉了写权限, 本核的TLB必须刷新 (失败时也可能已经改了一部分)
+    return ret;
 }
