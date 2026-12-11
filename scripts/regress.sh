@@ -57,7 +57,7 @@ for n in $TESTS; do
     else
         qemu_start "$log" run PROG=$t "${ARGS[@]}"
         feed_input $t
-        if qemu_wait 'test sucess|test fail|panic' "$TIMEOUT"; then
+        if qemu_wait 'test sucess|test fail|panic!' "$TIMEOUT"; then
             if grep -qa 'test sucess' "$log"; then res=PASS
             elif grep -qa 'test fail' "$log"; then res=FAIL
             else res=PANIC; fi

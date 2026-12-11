@@ -26,7 +26,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 | 文件 | 作用 |
 | --- | --- |
 | `scripts/lib.sh` | 公共函数：用命名管道代替键盘启动 QEMU（`qemu_start`），等待串口输出出现某个模式（`qemu_wait`），输入文字（`qemu_send`），发送 Ctrl-A x 退出并清理进程（`qemu_stop`） |
-| `scripts/regress.sh` | 回归测试。`test_1` 等到出现 `INPUT:` 再输入一行，`test_4` 等到 `Q1:` ~ `Q4:` 再依次回答，其余测试不需要输入；看到 `test sucess` / `test fail` / `panic`，或者超时（默认 600 秒）就结束 |
+| `scripts/regress.sh` | 回归测试。`test_1` 等到出现 `INPUT:` 再输入一行，`test_4` 等到 `Q1:` ~ `Q4:` 再依次回答，其余测试不需要输入；看到 `test sucess` / `test fail` / 内核的 `panic!`（只匹配带感叹号的形式，避免把测试输出中的 "panicking" 误判为崩溃），或者超时（默认 600 秒）就结束 |
 | `scripts/labtest.sh` | lab7/lab8 测试的输出比对，`--update` 重新生成标准输出 |
 | `scripts/crashtest.sh` | 断电实验，见[第 9 章 9.8 节](extensions/09-fs-log.md) |
 | `scripts/jobctl.sh` | 作业控制的按键测试，见[第 11 章 11.7 节](extensions/11-job-control.md) |

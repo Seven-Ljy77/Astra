@@ -81,23 +81,23 @@ pmem_alloc_reserve(in_kernel, reserve):
 
 ## 10.5 测试：`test_16`
 
-运行：`make run PROG=test_16`。实际输出（去掉了 19 行 `process N killed: out of memory` 和空行）：
+运行：`make run PROG=test_16`。实际输出（去掉了 10 行 `process N killed: out of memory` 和空行）：
 
 ```
-free kernel pages 814 of 1024, free user pages 31289 of 31299
-after reading a 2MB file: free kernel pages 301
+free kernel pages 813 of 1024, free user pages 31284 of 31295
+after reading a 2MB file: free kernel pages 300
 [ ok ] the buffer cache holds at least 200 kernel pages
 [ ok ] parent touches its heap every 2MB (60MB)
 parent page tables: about 29 kernel pages
 fork failed after 22 children, free kernel pages 30
 [ ok ] fork returns -1 when kernel pages run out (not the process limit)
 [ ok ] the buffer cache gave back pages under memory pressure
-children: 3 finished, 19 killed (out of memory), 0 other
+children: 14 finished, 8 killed (out of memory), 0 other
 [ ok ] children that cannot get page tables are killed, the kernel keeps running
 [ ok ] the other children finish normally
 two children touching 73 MB each: 0 finished, 2 killed
 [ ok ] a child that runs out of user pages is killed, the kernel keeps running
-afterwards: free kernel pages 799, free user pages 31260
+afterwards: free kernel pages 799, free user pages 31255
 [ ok ] all user pages are returned
 [ ok ] all kernel pages used by the children are returned
 fork and exec still work
@@ -109,11 +109,13 @@ all checks passed
 | --- | --- | --- |
 | 1 | 写入并读回一个 2MB 的文件 | 磁盘缓冲区占住约 500 个内核页 |
 | 2 | 父进程每隔 2MB 访问一次堆（共 60MB），页表约 29 页；然后不断 fork | 每个子进程要复制一份页表。fork 在第 22 个子进程之后返回 -1，此时远没有达到进程数上限（32）。22 个子进程共用掉 600 多个内核页，fork 之前空闲的只有约 270 个，其余的来自磁盘缓冲区交还的页面 |
-| 3 | 让这 22 个子进程各自再稀疏地访问 40MB 新的堆 | 内核页已经耗尽：申请不到页表页的子进程被终止（退出码 -1），它们退出时释放的页表让其余的子进程得以完成 |
+| 3 | 让这 22 个子进程各自再稀疏地访问 40MB 新的堆，访问完先睡 0.5 秒再退出 | 内核页已经耗尽：申请不到页表页的子进程被终止（退出码 -1），它们退出时释放的页表让其余的子进程得以完成 |
 | 4 | 两个子进程各自访问 60% 的空闲用户页 | 用户页耗尽，进程被终止 |
 | 5 | 全部结束后 | 空闲用户页与第 2 步之后完全相同（没有泄漏）；空闲内核页不少于第 2 步之后（磁盘缓冲区交还的页面没有再被占满）；fork + exec 正常 |
 
-连续运行 5 次全部通过。第 3 步中被终止的子进程数每次不同（15~19 个），取决于子进程在两个核上的执行顺序。第 4 步中两个子进程同时在抢用户页，各自都在中途耗尽，实测 5 次都是两个都被终止；测试只要求至少一个被终止、内核继续运行。
+连续运行 6 次全部通过，第 3 步每次都是 14 个完成、8 个被终止。
+
+第 3 步的子进程访问完内存后先睡 0.5 秒再退出，是后来加的。最初的版本访问完立即退出：先完成的子进程退出时归还页表，后面的子进程又够用了，被终止的个数取决于子进程的执行顺序（当时 5 次运行为 15~19 个）。调度器改为按实际运行时间记账（[第 3 章 3.11 节](03-mlfq.md)）以后，被唤醒的子进程常常能在一个时间片内跑完，几乎是依次执行，三轮回归中被终止的个数分别为 2、1、0，为 0 的那一次检查失败。现在所有子进程同时持有页表，结果不再取决于调度。第 4 步中两个子进程同时在抢用户页，各自都在中途耗尽，实测 5 次都是两个都被终止；测试只要求至少一个被终止、内核继续运行。
 
 ## 10.6 代码位置
 

@@ -53,7 +53,7 @@ for t in $LABS; do
         want=$(grep -cxF "$last" "$EXP/lab_$t.txt")
         for ((i = 0; i < 1200 * 4; i++)); do
             [ "$(tr -d '\r' < "$raw" | grep -cxF "$last")" -ge "$want" ] && break
-            grep -qa 'panic' "$raw" && break
+            grep -qa 'panic!' "$raw" && break
             sleep 0.25
         done
         sleep 1
