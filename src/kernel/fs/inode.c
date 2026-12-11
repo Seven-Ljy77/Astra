@@ -21,9 +21,8 @@ static uint32 alloc_zeroed_block()
 	if (block_num == (uint32)-1)
 		return block_num;
 
-	buffer_t *buf = buffer_get(block_num);
-	memset(buf->data, 0, BLOCK_SIZE);
-	buffer_write(buf);
+	buffer_t *buf = buffer_get_zeroed(block_num); /* 不需要先从磁盘读出旧内容 */
+	log_write(buf);
 	buffer_put(buf);
 	return block_num;
 }
@@ -146,7 +145,7 @@ static uint32 locate_indirect(uint32 *slot, uint32 level, uint32 off, bool alloc
 	}
 
 	if (child_dirty)
-		buffer_write(buf);
+		log_write(buf);
 	buffer_put(buf);
 	return result;
 }
@@ -213,7 +212,7 @@ void inode_rw(inode_t *ip, bool write)
 
 	if (write) {
 		*dp = ip->disk_info;
-		buffer_write(buf);
+		log_write(buf);
 	} else {
 		ip->disk_info = *dp;
 		ip->valid_info = true;
@@ -434,7 +433,7 @@ uint32 inode_write_data(inode_t *ip, uint32 offset, uint32 len, void *src, bool 
 			}
 		} else
 			memmove(buf->data + block_off, (uint8 *)src + total, cut_len);
-		buffer_write(buf);
+		log_write(buf);
 		buffer_put(buf);
 
 		total += cut_len;

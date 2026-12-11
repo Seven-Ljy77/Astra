@@ -127,10 +127,60 @@ static int alloc3_desc(int *idx)
     return 0;
 }
 
+/* 请求计数 (sys_fsstat使用, Astra拓展九) */
+static uint64 stat_reads, stat_writes;
+
+void virtio_get_stat(uint64 *reads, uint64 *writes)
+{
+    *reads = __atomic_load_n(&stat_reads, __ATOMIC_RELAXED);
+    *writes = __atomic_load_n(&stat_writes, __ATOMIC_RELAXED);
+}
+
+/*
+    断电实验 (Astra拓展九, 只在CRASH=1时编译): 再允许nwrites次写盘, 之后的写请求全部"丢失",
+    发出写请求的进程永远停在这里, 相当于在这一刻断电。磁盘映像里留下的就是断电时的状态,
+    由宿主机上的fsck检查, 或者用make run-keep重启后由内核重放日志。
+*/
+#ifdef FS_CRASH
+static volatile int crash_left = -1;   // -1: 没有设置断电点
+
+int virtio_crash_arm(int nwrites)
+{
+    crash_left = nwrites;
+    return 0;
+}
+
+static void crash_point(void)
+{
+    if (crash_left < 0)
+        return;
+    if (__atomic_fetch_sub(&crash_left, 1, __ATOMIC_SEQ_CST) > 0)
+        return;
+    crash_left = 0;
+    static int reported = 0;
+    if (__atomic_exchange_n(&reported, 1, __ATOMIC_SEQ_CST) == 0)
+        printf("crash: simulated power loss (no more disk writes)\n");
+    while (1)
+        ;
+}
+#else
+int virtio_crash_arm(int nwrites)
+{
+    (void)nwrites;
+    return -1;
+}
+#endif
+
 /* 基于buffer的block读写操作 */
 void virtio_disk_rw(buffer_t *b, bool write)
 {
     uint64 sector = b->block_num * (BLOCK_SIZE / 512);
+
+#ifdef FS_CRASH
+    if (write)
+        crash_point();
+#endif
+    __atomic_fetch_add(write ? &stat_writes : &stat_reads, 1, __ATOMIC_RELAXED);
 
     spinlock_acquire(&disk.vdisk_lock);
 

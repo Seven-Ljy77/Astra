@@ -25,7 +25,11 @@ static uint64 (*syscalls[])(void) = {
     [SYS_link] sys_link,
     [SYS_unlink] sys_unlink,
 
-    // Lab7 磁盘/缓冲系统的测试调用
+#ifdef LAB_SELFTEST
+    /*
+        Lab7 磁盘/缓冲系统的测试调用: 直接分配/释放块和inode、拿到内核buffer、绕过日志写盘,
+        任何用户程序都可以用它们破坏文件系统或让内核panic, 所以只在lab7/lab8的测试(TEST!=0)中提供
+    */
     [SYS_alloc_block] sys_alloc_block,
     [SYS_free_block] sys_free_block,
     [SYS_alloc_inode] sys_alloc_inode,
@@ -38,6 +42,7 @@ static uint64 (*syscalls[])(void) = {
     [SYS_show_buffer] sys_show_buffer,
     [SYS_flush_buffer] sys_flush_buffer,
     [SYS_print_str] sys_print_str,
+#endif
     [SYS_memstat] sys_memstat,
     [SYS_pipe] sys_pipe,
     [SYS_dup2] sys_dup2,
@@ -56,6 +61,28 @@ static uint64 (*syscalls[])(void) = {
     [SYS_sigreturn] sys_sigreturn,
     [SYS_setpgid] sys_setpgid,
     [SYS_tcsetpgrp] sys_tcsetpgrp,
+    [SYS_sync] sys_sync,
+    [SYS_fsstat] sys_fsstat,
+    [SYS_crash] sys_crash,
+};
+
+/*
+    这些系统调用整个放在一个文件系统操作(事务)里 (Astra拓展九, 见fs/log.c):
+    它们会修改磁盘, 或者会放下inode的引用 —— 最后一个引用消失时可能删除文件。
+    read/write不在这里: 读不修改磁盘, 并且可能长时间阻塞(等键盘、等管道);
+    写数据文件时由file_write自己按段开始和结束操作。exit在proc_exit里处理。
+*/
+static const bool in_fs_op[SYS_MAX_NUM + 1] = {
+    [SYS_exec] true,
+    [SYS_open] true,
+    [SYS_close] true,
+    [SYS_mkdir] true,
+    [SYS_chdir] true,
+    [SYS_print_cwd] true,
+    [SYS_link] true,
+    [SYS_unlink] true,
+    [SYS_dup2] true,
+    [SYS_getcwd] true,
 };
 
 // 基于系统调用表的请求跳转
@@ -72,7 +99,12 @@ void syscall()
     }
     else
     {
+        bool op = in_fs_op[sys_num];
+        if (op)
+            begin_op();
         p->tf->a0 = syscalls[sys_num]();
+        if (op)
+            end_op();
     }
 }
 

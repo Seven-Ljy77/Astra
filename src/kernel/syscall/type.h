@@ -63,8 +63,11 @@
 #define SYS_sigreturn 50        // 信号处理函数返回 (只由用户库的__sigreturn调用)
 #define SYS_setpgid 51          // 设置进程组
 #define SYS_tcsetpgrp 52        // 设置控制台的前台进程组
+#define SYS_sync 53             // 让文件系统的当前事务立即提交 (Astra拓展九)
+#define SYS_fsstat 54           // 文件系统统计: 读写盘次数、事务数等 (Astra拓展九)
+#define SYS_crash 55            // 断电实验: 再写n次磁盘后停止写盘 (只在CRASH=1时有效)
 
-#define SYS_MAX_NUM 52
+#define SYS_MAX_NUM 55
 
 #define WAIT_NOHANG 1           // sys_waitpid的选项: 没有已退出的子进程时立即返回0
 

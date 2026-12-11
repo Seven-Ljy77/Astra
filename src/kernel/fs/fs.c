@@ -141,9 +141,24 @@ uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src)
 	inode_lock(ip);
 	uint16 type = ip->disk_info.type;
 	if (type == INODE_TYPE_DATA) {
-		write_len = inode_write_data(ip, file->offset, len, (void*)src, is_user_src);
-		file->offset += write_len;
 		inode_unlock(ip);
+		/*
+			一个事务能容纳的修改有限(见log.c), 所以把大的写入拆成每次最多WRITE_CHUNK字节,
+			每一段是一个独立的文件系统操作: 断电时最多丢掉最后几段, 已经写完的段不受影响。
+			begin_op必须在锁inode之前调用 (否则可能与等待提交的进程互相等待)
+		*/
+		while (write_len < len) {
+			uint32 chunk = MIN(len - write_len, (uint32)WRITE_CHUNK);
+			begin_op();
+			inode_lock(ip);
+			uint32 n = inode_write_data(ip, file->offset, chunk, (void*)(src + write_len), is_user_src);
+			file->offset += n;
+			inode_unlock(ip);
+			end_op();
+			write_len += n;
+			if (n < chunk)
+				break; /* 磁盘满、文件达到上限或者用户地址非法 */
+		}
 	} else if (type == INODE_TYPE_DIVICE) {
 		uint16 major = ip->disk_info.major;
 		inode_unlock(ip);
@@ -266,9 +281,13 @@ void fs_init()
 #ifdef FS_SELFTEST
 	fs_selftest(); /* Lab8的自测依赖干净的磁盘布局, 所以这种情况下不创建设备文件 */
 #elif !defined(LAB_SELFTEST)
-	/* 5. 保证/dev下的设备文件存在 */
+	/* 5. 日志: 重放上次断电前已经提交的事务 (要在读位图、创建设备文件之前) */
+	log_init();
+	/* 6. 保证/dev下的设备文件存在 */
+	begin_op();
 	device_init();
-	/* 6. 统计空闲数据块和inode (df使用; lab7/lab8的测试不扫描, 以免改变缓冲区的使用情况) */
+	end_op();
+	/* 7. 统计空闲数据块和inode (df使用; lab7/lab8的测试不扫描, 以免改变缓冲区的使用情况) */
 	bitmap_count_init();
 #endif
 }

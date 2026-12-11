@@ -953,3 +953,42 @@ uint64 sys_tcsetpgrp()
     cons_set_fg((int)pgid);
     return 0;
 }
+
+/*
+    让文件系统的当前事务立即提交, 写完再返回 (Astra拓展九)
+    不使用日志时每次修改都已经写盘, 直接返回
+    成功返回0
+*/
+uint64 sys_sync()
+{
+    log_sync();
+    return 0;
+}
+
+/*
+    读取文件系统统计 (Astra拓展九)
+    fsstat_t *st (用户地址)
+    成功返回0, 地址非法返回-1
+*/
+uint64 sys_fsstat()
+{
+    uint64 addr;
+    arg_uint64(0, &addr);
+    fsstat_t st;
+    log_get_stat(&st);
+    if (uvm_copyout(myproc()->pgtbl, addr, (uint64)&st, sizeof(st)) < 0)
+        return -1;
+    return 0;
+}
+
+/*
+    断电实验 (Astra拓展九): 再允许n次写盘, 之后停止一切写盘, 模拟断电
+    uint32 n
+    内核用CRASH=1构建时返回0, 否则不做任何事, 返回-1
+*/
+uint64 sys_crash()
+{
+    uint32 n;
+    arg_uint32(0, &n);
+    return (uint64)(int64)virtio_crash_arm((int)n);
+}

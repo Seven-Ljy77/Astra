@@ -191,6 +191,8 @@ typedef struct proc
     uint64 cpu_ticks;   // 累计占用CPU的滴答数
     uint64 nsched;      // 被调度运行的次数
 
+    int fs_op_depth;                         // 文件系统操作(begin_op)的嵌套深度 (Astra拓展九, 见fs/log.c)
+
     inode_t *cwd;                            // 工作目录 (进程私有, 不需要锁)
     file_t *open_file[N_OPEN_FILE_PER_PROC]; // 打开文件表: fd -> file (进程私有, 不需要锁)
 } proc_t;

@@ -65,3 +65,6 @@ uint64 sys_signal();
 uint64 sys_sigreturn();
 uint64 sys_setpgid();
 uint64 sys_tcsetpgrp();
+uint64 sys_sync();
+uint64 sys_fsstat();
+uint64 sys_crash();

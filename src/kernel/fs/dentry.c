@@ -93,9 +93,8 @@ uint32 dentry_create(inode_t *ip, uint32 inode_num, char *name)
 		uint32 block_num = bitmap_alloc_block();
 		if (block_num == (uint32)-1)
 			return (uint32)-1;
-		buffer_t *zero = buffer_get(block_num);
-		memset(zero->data, 0, BLOCK_SIZE); /* 旧数据会被当成有效目录项, 必须清零 */
-		buffer_write(zero);
+		buffer_t *zero = buffer_get_zeroed(block_num); /* 旧数据会被当成有效目录项, 必须清零 (不必先读盘) */
+		log_write(zero);
 		buffer_put(zero);
 		ip->disk_info.index[0] = block_num;
 	}
@@ -124,7 +123,7 @@ uint32 dentry_create(inode_t *ip, uint32 inode_num, char *name)
 	memset(slot, 0, sizeof(dentry_t));
 	memmove(slot->name, name, name_len);
 	slot->inode_num = inode_num;
-	buffer_write(buf);
+	log_write(buf);
 	buffer_put(buf);
 
 	/* size是目录里已经使用的空间范围, index[0]/size可能变化了, 写回inode */
@@ -153,7 +152,7 @@ uint32 dentry_delete(inode_t *ip, char *name)
 		if (de->name[0] != 0 && strncmp(de->name, name, MAXLEN_FILENAME) == 0) {
 			inode_num = de->inode_num;
 			memset(de, 0, sizeof(dentry_t)); /* 整个槽位清零, name[0] == 0 即空闲 */
-			buffer_write(buf);
+			log_write(buf);
 			break;
 		}
 	}

@@ -73,7 +73,7 @@ static uint32 bitmap_search_and_set(uint32 bitmap_block_num, uint32 valid_count)
 			uint8 mask = (uint8)(1U << shift);
 			if ((buf->data[byte] & mask) == 0) {
 				buf->data[byte] |= mask;
-				buffer_write(buf); /* 修改立刻落盘 */
+				log_write(buf); /* 登记到当前事务, 提交时写盘 */
 				buffer_put(buf);
 				return index;
 			}
@@ -95,7 +95,7 @@ static void bitmap_clear(uint32 bitmap_block_num, uint32 index)
 	/* 释放一个本来就没有分配的资源, 说明上层逻辑有bug */
 	assert((buf->data[index / BIT_PER_BYTE] & mask) != 0, "bitmap_clear: bit not allocated");
 	buf->data[index / BIT_PER_BYTE] &= (uint8)~mask;
-	buffer_write(buf);
+	log_write(buf);
 	buffer_put(buf);
 }
 

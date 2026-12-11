@@ -140,7 +140,67 @@ typedef struct super_block {
 	unsigned int data_bitmap_blocks;         // data_bitmap区域的块数量
 	unsigned int data_firstblock;            // data区域的起始块号
     unsigned int data_blocks;                // data区域的块数量
+    unsigned int log_firstblock;             // 日志区域的起始块号 (Astra拓展九, 在数据区之后; 0表示没有日志)
+    unsigned int log_blocks;                 // 日志区域的块数量 (日志头 + 数据块)
 } super_block_t;
+
+/*----------------------关于日志 (Astra拓展九, 见log.c)----------------------*/
+/* 磁盘上的格式与src/mkfs/mkfs.h中的定义保持一致 */
+
+#define LOG_BLOCKS   128            // 日志区域的块数: 1个日志头 + 127个数据块
+#define LOG_MAGIC    0x21474F4C     // "LOG!"
+#define MAXOPBLOCKS  16             // 一个操作最多修改的非位图块数 (位图块在日志里单独预留, 见log.c)
+#define WRITE_CHUNK  (8 * BLOCK_SIZE) // file_write把大的写入拆成多个事务, 每个最多写这么多数据
+#define COMMIT_TICKS 5              // 事务最多延迟这么多个滴答(0.5秒)提交
+
+/* 日志头 (日志区域的第一个块) */
+typedef struct log_header {
+    uint32 magic;                   // LOG_MAGIC
+    uint32 n;                       // 已提交事务中的块数, 0表示日志为空
+    uint64 seq;                     // 事务序号
+    uint32 checksum;                // 校验和: 覆盖seq、n、块号和n个块的内容
+    uint32 pad;
+    uint32 block[LOG_BLOCKS - 1];   // 每个块写回的原位置
+} log_header_t;
+
+/* 校验和: 以32位字为单位的FNV-1a; 先覆盖日志头里的元数据, 再依次加入每个块的内容 */
+static inline uint32 log_fnv(uint32 h, uint32 w)
+{
+    return (h ^ w) * 16777619u;
+}
+
+static inline uint32 log_checksum_begin(const log_header_t *lh)
+{
+    uint32 h = 2166136261u;
+    h = log_fnv(h, (uint32)lh->seq);
+    h = log_fnv(h, (uint32)(lh->seq >> 32));
+    h = log_fnv(h, lh->n);
+    for (uint32 i = 0; i < lh->n && i < LOG_BLOCKS - 1; i++)
+        h = log_fnv(h, lh->block[i]);
+    return h;
+}
+
+static inline uint32 log_checksum_add(uint32 h, const void *block)
+{
+    const uint32 *w = (const uint32 *)block;
+    for (uint32 i = 0; i < BLOCK_SIZE / 4; i++)
+        h = log_fnv(h, w[i]);
+    return h;
+}
+
+/* sys_fsstat返回的文件系统统计 (用户态help.h中有同样的定义) */
+typedef struct fsstat {
+    uint64 disk_reads;          // 磁盘读请求数 (块)
+    uint64 disk_writes;         // 磁盘写请求数 (块, 包括日志区)
+    uint64 log_writes;          // log_write调用次数
+    uint64 absorbed;            // 其中已经在事务里的块 (不增加写盘)
+    uint64 commits;             // 提交的事务数
+    uint64 committed_blocks;    // 提交的块数之和
+    uint32 replayed;            // 启动时重放的块数
+    uint32 log_enabled;         // 是否使用日志
+    uint32 log_size;            // 日志区域的块数
+    uint32 pending;             // 当前事务中还没有提交的块数
+} fsstat_t;
 
 /* type的可能取值 */
 #define INODE_TYPE_DATA      0               // inode管理无结构的流式数据

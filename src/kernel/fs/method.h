@@ -5,6 +5,8 @@
 void virtio_disk_init();
 void virtio_disk_rw(buffer_t *b, bool write);
 void virtio_disk_intr();
+void virtio_get_stat(uint64 *reads, uint64 *writes);
+int virtio_crash_arm(int nwrites);
 
 /* sdio.c: 以block为单位的SD卡读写能力 */
 
@@ -17,11 +19,24 @@ void sdio_disk_intr();
 
 void buffer_init();
 buffer_t* buffer_get(uint32 block_num);
+buffer_t* buffer_get_zeroed(uint32 block_num);
 void buffer_put(buffer_t *buf);
 void buffer_write(buffer_t *buf);
+void buffer_write_page(uint8 *data, uint32 block_num);
+void buffer_pin(buffer_t *buf);
+void buffer_unpin(buffer_t *buf);
 uint32 buffer_freemem(uint32 buffer_count);
 void buffer_print_info();
 bool buffer_check(buffer_t *buf);
+
+/* log.c: 文件系统日志 (Astra拓展九) */
+
+void log_init(void);
+void begin_op(void);
+void end_op(void);
+void log_write(buffer_t *b);
+void log_sync(void);
+void log_get_stat(fsstat_t *st);
 
 /* bitmap.c: data_bitmap和inode_bitmap的管理 */
 

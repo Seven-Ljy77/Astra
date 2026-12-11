@@ -107,12 +107,14 @@ static void proc_return()
 #ifndef LAB_SELFTEST // lab7/lab8的测试需要保持磁盘布局不变, 不创建/dev, 也就没有标准文件
         // proczero的标准输入/输出/错误输出依次占用fd 0/1/2, 工作目录是根目录
         // 之后创建的进程都通过fork继承它们
+        begin_op();
         p->open_file[0] = file_open("/dev/stdin", FILE_OPEN_READ);
         p->open_file[1] = file_open("/dev/stdout", FILE_OPEN_WRITE);
         p->open_file[2] = file_open("/dev/stderr", FILE_OPEN_WRITE);
         assert(p->open_file[0] != NULL && p->open_file[1] != NULL && p->open_file[2] != NULL,
                "proc_return: open std files fail");
         p->cwd = inode_get(ROOT_INODE);
+        end_op();
 #endif
     }
 
@@ -135,6 +137,7 @@ void proc_init()
         p->exit_code = 0;
         p->sleep_space = NULL;
         p->cwd = NULL;
+        p->fs_op_depth = 0;
         for (int j = 0; j < N_OPEN_FILE_PER_PROC; j++)
             p->open_file[j] = NULL;
     }
@@ -354,6 +357,8 @@ void proc_exit(int exit_code)
     cons_proc_exit(p->pid); // 如果它把控制台设成了原始模式, 恢复行模式
 
     // 关闭所有打开的文件, 放弃工作目录
+    // 最后一个引用消失时可能删除文件(写磁盘), 所以放在一个文件系统操作里 (Astra拓展九, 见fs/log.c)
+    begin_op();
     for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {
         if (p->open_file[i] != NULL) {
             file_close(p->open_file[i]);
@@ -364,6 +369,7 @@ void proc_exit(int exit_code)
         inode_put(p->cwd);
         p->cwd = NULL;
     }
+    end_op();
 
     proc_reparent(p);
 

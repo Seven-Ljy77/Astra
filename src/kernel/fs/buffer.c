@@ -127,8 +127,45 @@ void buffer_write(buffer_t *buf)
 	virtio_disk_rw(buf, true);
 }
 
-/* 从buf_cache中获取一个buf */
-buffer_t* buffer_get(uint32 block_num)
+/*
+	把一页数据写到指定的块, 不经过缓存 (日志使用: 写日志区时不需要把日志块也放进缓存)
+	借用一个栈上的临时buffer_t把请求交给驱动; 驱动只用到block_num、data和disk
+*/
+void buffer_write_page(uint8 *data, uint32 block_num)
+{
+	buffer_t tmp;
+	tmp.block_num = block_num;
+	tmp.data = data;
+	tmp.disk = false;
+	virtio_disk_rw(&tmp, true);
+}
+
+/*
+	钉住/解除钉住 (日志使用): 被事务修改过、还没写回磁盘的块必须留在缓存里。
+	钉住就是多持有一个引用 (ref > 0 的buffer在活跃链表里, 不会被淘汰, 也不会被buffer_freemem回收)
+*/
+void buffer_pin(buffer_t *buf)
+{
+	spinlock_acquire(&lk_buf_cache);
+	buf->ref++;
+	spinlock_release(&lk_buf_cache);
+}
+
+void buffer_unpin(buffer_t *buf)
+{
+	spinlock_acquire(&lk_buf_cache);
+	assert(buf->ref > 0, "buffer_unpin: ref underflow");
+	buf->ref--;
+	if (buf->ref == 0)
+		insert_node((buffer_node_t *)buf, false, true);
+	spinlock_release(&lk_buf_cache);
+}
+
+/*
+	从buf_cache中获取一个buf
+	read == false: 调用者马上要整块覆盖它(新分配的块), 缓存未命中时不必从磁盘读旧内容, 直接清零
+*/
+static buffer_t* buffer_get_internal(uint32 block_num, bool read)
 {
 	buffer_node_t *node;
 	buffer_t *buf = NULL;
@@ -185,7 +222,23 @@ buffer_t* buffer_get(uint32 block_num)
 	sleeplock_acquire(&buf->slk);
 	spinlock_release(&lk_buf_cache);
 
-	buffer_read(buf);
+	if (read)
+		buffer_read(buf);
+	else
+		memset(buf->data, 0, BLOCK_SIZE);
+	return buf;
+}
+
+buffer_t* buffer_get(uint32 block_num)
+{
+	return buffer_get_internal(block_num, true);
+}
+
+/* 获取一个内容全为0的buf, 用于刚分配的块 (不读磁盘) */
+buffer_t* buffer_get_zeroed(uint32 block_num)
+{
+	buffer_t *buf = buffer_get_internal(block_num, false);
+	memset(buf->data, 0, BLOCK_SIZE); /* 命中缓存时里面可能是这个块以前的内容 */
 	return buf;
 }
 
