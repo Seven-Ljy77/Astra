@@ -64,6 +64,10 @@ static uint64 (*syscalls[])(void) = {
     [SYS_sync] sys_sync,
     [SYS_fsstat] sys_fsstat,
     [SYS_crash] sys_crash,
+    [SYS_clone] sys_clone,
+    [SYS_thread_exit] sys_thread_exit,
+    [SYS_thread_join] sys_thread_join,
+    [SYS_gettid] sys_gettid,
 };
 
 /*

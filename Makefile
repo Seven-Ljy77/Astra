@@ -60,7 +60,7 @@ KernelSourceFile = $(wildcard $(KernelPath)/*.c) $(wildcard $(KernelPath)/*.S)
 KernelSourceFile += $(wildcard $(KernelPath)/*/*.c) $(wildcard $(KernelPath)/*/*.S)
 # 用户程序分为: 启动程序(initcode.c), 通用库(syscall.c/help.c), 测试程序(test_*.c)
 USER_INIT_C = $(UserPath)/initcode.c
-USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c
+USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c $(UserPath)/thread.c
 USER_TEST_C = $(filter-out $(USER_INIT_C) $(USER_LIB_C), $(wildcard $(UserPath)/*.c))
 
 # 生成目标文件（.o）路径列表

@@ -120,7 +120,7 @@ typedef struct procinfo {
     uint64 cpu_ticks;           // 累计占用CPU的滴答数
     uint64 vsz_pages;           // 用户地址空间大小 (页数, 包括还没有分配的懒分配页)
     int pgid;                   // 进程组号
-    int _pad;
+    int tgid;                   // 所属进程的进程号 (组长的pid; 主线程tgid == pid, Astra拓展十二)
 } procinfo_t;
 
 /*
@@ -210,6 +210,15 @@ typedef struct proc
     uint64 sys_a0;               // 系统调用的第一个参数 (返回值会覆盖a0, 重新执行时要恢复)
     bool sys_intr;               // 这次系统调用中, 某个可中断的等待因为信号而提前放弃了 (还没有做任何事)
     bool sys_restart;            // 上一次系统调用可以在进程继续运行后重新执行
+
+    /*
+        线程 (Astra拓展十二, 见proc/thread.c): 同一进程的线程组成线程组, 组长是主线程, 进程号就是组长的pid
+        pid是每个线程自己的编号(tid); 其他线程的parent为NULL (父子关系只记在组长上, waitpid自然跳过线程)
+        下面两个字段只在组长上有意义, 由组长的lk保护
+    */
+    struct proc *leader;         // 组长; 主线程指向自己
+    int nlive;                   // 还没有退出的线程数 (组长)
+    bool group_exiting;          // 进程正在退出 (exit或致命信号), 其他线程收到SIGKILL (组长)
 
     mm_t *mm;            // 用户地址空间: 页表、堆、栈、mmap (同一进程的线程共用, Astra拓展十二, 见mem/mm.c)
     trapframe_t *tf;     // 用户态内核态切换时的运行环境暂存空间 (每个线程一个)

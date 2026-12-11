@@ -15,6 +15,9 @@ extern void swtch(context_t *old, context_t *new);
 extern void trap_user_return();
 
 proc_t proc_list[N_PROC]; // sched.c也要遍历它
+
+static bool group_all_zombie(proc_t *leader);
+static void group_free_threads(proc_t *leader);
 static proc_t *proczero;
 
 /*
@@ -56,7 +59,7 @@ inode_t *proc_cwd_get(void)
     return ip;
 }
 
-static __attribute__((unused)) void files_get(files_t *f) /* 创建线程时使用 */
+void files_get(files_t *f)
 {
     spinlock_acquire(&files_lk);
     f->ref++;
@@ -67,7 +70,7 @@ static __attribute__((unused)) void files_get(files_t *f) /* 创建线程时使�
     一个线程不再使用f; 最后一个使用者负责关闭文件
     关闭文件可能删除文件(写磁盘、睡眠), 所以不能持有自旋锁调用, 并且放在一个文件系统操作里 (见fs/log.c)
 */
-static void files_put(files_t *f)
+void files_put(files_t *f)
 {
     spinlock_acquire(&files_lk);
     int left = --f->ref;
@@ -270,6 +273,9 @@ proc_t *proc_alloc(mm_t *share_mm)
             return NULL;
         }
         p->files = NULL;
+        p->leader = p; // 默认自成一个线程组 (fork、第一个进程); 创建线程时由proc_clone改成创建者的组长
+        p->nlive = 1;
+        p->group_exiting = false;
         p->kstack = KSTACK(i);
         memset(&p->ctx, 0, sizeof(p->ctx));
         p->ctx.sp = p->kstack + PGSIZE;
@@ -300,6 +306,7 @@ void proc_free(proc_t *p)
 
     p->pid = 0;
     p->name[0] = '\0';
+    p->leader = NULL;
     p->parent = NULL;
     p->exit_code = 0;
     p->sleep_space = NULL;
@@ -321,12 +328,21 @@ int proc_fork()
         return -1;
 
     // 写时复制: 只复制页表, 不复制数据页面; 页表需要的内核页不够时fork失败
-    if (uvm_copy_pgtbl(parent->mm->pgtbl, child->mm->pgtbl, parent->mm->heap_top,
-                       parent->mm->ustack_npage, parent->mm->mmap) < 0) {
+    /*
+        多线程 (Astra拓展十二): 复制期间父进程的其他线程不能修改地址空间; 复制把父进程可写的页面改成只读的
+        写时复制页, 其他核上的线程可能还缓存着可写的TLB项, 必须让它们刷新, 否则它们的写入会被子进程看到
+    */
+    spinlock_acquire(&parent->mm->lk);
+    int copy_ret = uvm_copy_pgtbl(parent->mm->pgtbl, child->mm->pgtbl, parent->mm->heap_top,
+                                  parent->mm->ustack_npage, parent->mm->mmap);
+    mm_tlb_shootdown(parent->mm);
+    spinlock_release(&parent->mm->lk);
+    if (copy_ret < 0) {
         proc_free(child); // 销毁子进程的页表, 共享页面的引用数随之恢复
         spinlock_release(&child->lk);
         return -1;
     }
+    spinlock_acquire(&parent->mm->lk);
     child->mm->heap_top = parent->mm->heap_top;
     child->mm->heap_base = parent->mm->heap_base;
     child->mm->ustack_npage = parent->mm->ustack_npage;
@@ -336,6 +352,7 @@ int proc_fork()
     for (mmap_region_t *src = parent->mm->mmap; src != NULL; src = src->next) {
         mmap_region_t *node = mmap_region_alloc();
         if (node == NULL) { // mmap节点耗尽: 回收已经构建好的部分, fork失败
+            spinlock_release(&parent->mm->lk);
             proc_free(child);
             spinlock_release(&child->lk);
             return -1;
@@ -346,6 +363,7 @@ int proc_fork()
         *list = node;
         list = &(node->next);
     }
+    spinlock_release(&parent->mm->lk);
 
     // 子进程继承父进程的打开文件(共享file, 引用数+1)和工作目录: 新建一个文件表, 复制父进程的
     child->files = files_alloc();
@@ -368,7 +386,7 @@ int proc_fork()
 
     signal_fork(parent, child); // 继承信号处理方式和进程组
 
-    child->parent = parent;
+    child->parent = parent->leader; // 父子关系记在组长上: 任何一个线程fork出的子进程都属于整个进程
     int pid = child->pid;
     child->base_prio = parent->base_prio; // 子进程继承父进程的基础优先级
     child->state = RUNNABLE;
@@ -397,16 +415,34 @@ void proc_yield()
 }
 
 /*
-    唤醒等待呼叫的进程
-    由proc_exit调用
-    tips: 调用者需要持有p的进程锁
+    叫醒线程组(组长leader)中所有睡在chan上的线程 (Astra拓展十二)
+    调用者持有leader->lk; 其他线程的锁在这里获取 (加锁顺序: 组长 -> 组内线程), 跳过当前线程
+*/
+void group_wakeup(proc_t *leader, void *chan)
+{
+    for (int i = 0; i < N_PROC; i++) {
+        proc_t *q = &proc_list[i];
+        if (q->leader != leader || q == myproc())
+            continue;
+        if (q != leader)
+            spinlock_acquire(&q->lk);
+        if (q->state == SLEEPING && q->sleep_space == chan) {
+            q->state = RUNNABLE;
+            sched_make_runnable(q, SCHED_WAKEUP);
+        }
+        if (q != leader)
+            spinlock_release(&q->lk);
+    }
+}
+
+/*
+    唤醒在waitpid中等待子进程的父进程
+    由proc_exit调用; p是父进程的组长 (调用者持有p->lk)
+    有了线程以后, 等待子进程的可能是组里的任何一个线程, 它们都睡在组长上 (见proc_waitpid)
 */
 static void proc_try_wakeup(proc_t *p)
 {
-    if (p->state == SLEEPING && p->sleep_space == p) {
-        p->state = RUNNABLE;
-        sched_make_runnable(p, SCHED_WAKEUP);
-    }
+    group_wakeup(p, p);
 }
 
 /*
@@ -437,8 +473,9 @@ static void proc_reparent(proc_t *parent) // 传入父指针
 }
 
 /*
-    进程退出
-    RUNNING -> ZOMBIE
+    进程退出 (exit系统调用、致命信号、非法访问)
+    整个进程(线程组)都要退出: 第一个调用者决定退出码, 并给组里其他线程发SIGKILL;
+    然后和普通的线程退出一样离开 (thread_finish), 最后一个离开的线程让进程成为僵尸
 */
 void proc_exit(int exit_code)
 {
@@ -448,6 +485,47 @@ void proc_exit(int exit_code)
     if (p == proczero)
         panic("proc_exit: proczero exiting");
 
+    proc_t *leader = p->leader;
+    spinlock_acquire(&leader->lk);
+    bool first = !leader->group_exiting;
+    if (first) {
+        leader->group_exiting = true;
+        leader->exit_code = exit_code;
+    }
+    bool others = leader->nlive > 1;
+    spinlock_release(&leader->lk);
+    if (first && others)
+        group_kill_others(p);
+
+    thread_finish(p, exit_code);
+}
+
+/*
+    组里除p以外的线程都收到SIGKILL (exit、exec时)
+    线程在返回用户态之前处理它, 走proc_exit -> thread_finish离开
+*/
+void group_kill_others(proc_t *p)
+{
+    for (int i = 0; i < N_PROC; i++) {
+        proc_t *q = &proc_list[i];
+        if (q == p || q->leader != p->leader)
+            continue;
+        spinlock_acquire(&q->lk);
+        if (q->leader == p->leader && q->state != UNUSED && q->state != ZOMBIE)
+            signal_send_locked(q, SIGKILL);
+        spinlock_release(&q->lk);
+    }
+}
+
+/*
+    一个线程离开 (Astra拓展十二)
+    RUNNING -> ZOMBIE
+    - 还有别的线程活着: 只有这个线程成为僵尸, code留给thread_join; 叫醒在join中等待的线程
+    - 最后一个线程: 进程结束 -- 子进程过继给proczero, 进程的退出码记在组长上, 叫醒父进程;
+      父进程在waitpid中回收组长和组里剩下的僵尸线程
+*/
+void thread_finish(proc_t *p, int code)
+{
     cons_proc_exit(p->pid); // 如果它把控制台设成了原始模式, 恢复行模式
 
     // 放弃打开文件表; 最后一个使用它的线程关闭所有文件、放弃工作目录 (见files_put)
@@ -455,31 +533,58 @@ void proc_exit(int exit_code)
     p->files = NULL;
     files_put(files);
 
-    proc_reparent(p);
+    proc_t *leader = p->leader;
+    spinlock_acquire(&leader->lk);
+    bool last = --leader->nlive == 0;
+    if (!last) {
+        if (p != leader) {
+            spinlock_acquire(&p->lk);
+            p->exit_code = code; // 组长的exit_code是整个进程的, 不能被覆盖; 组长不能被join
+        }
+        p->state = ZOMBIE;
+        group_wakeup(leader, &leader->nlive); // 在thread_join中等待的线程
+        if (p != leader)
+            spinlock_release(&leader->lk);
+        proc_sched();
+        panic("thread_finish: zombie thread scheduled");
+    }
+    if (!leader->group_exiting)
+        leader->exit_code = code; // 没有人调用exit, 最后一个线程的退出码就是进程的
+    spinlock_release(&leader->lk);
 
-    // 读取父指针时持孩子锁，但必须在取得父锁前放开孩子锁。
+    proc_reparent(leader);
+
+    // 读取父指针时持组长的锁，但必须在取得父锁前放开它 (加锁顺序: 父 -> 组长 -> 组内线程)
     for (;;) {
-        spinlock_acquire(&p->lk);
-        proc_t *parent = p->parent;
-        spinlock_release(&p->lk);
+        spinlock_acquire(&leader->lk);
+        proc_t *parent = leader->parent;
+        spinlock_release(&leader->lk);
 
         spinlock_acquire(&parent->lk);
-        spinlock_acquire(&p->lk);
+        spinlock_acquire(&leader->lk);
+        if (p != leader)
+            spinlock_acquire(&p->lk);
 
-        if (p->parent != parent) {
+        if (leader->parent != parent) {
             // 等锁期间可能被过继，按新的父子关系重试。
-            spinlock_release(&p->lk);
+            if (p != leader)
+                spinlock_release(&p->lk);
+            spinlock_release(&leader->lk);
             spinlock_release(&parent->lk);
             continue;
         }
 
-        p->exit_code = exit_code;
+        if (p != leader)
+            p->exit_code = code;
         p->state = ZOMBIE;
 
         proc_try_wakeup(parent);
+        if (p != leader)
+            spinlock_release(&leader->lk);
         spinlock_release(&parent->lk);
-        
+
         proc_sched();
+        panic("thread_finish: zombie scheduled");
     }
 }
 
@@ -492,14 +597,15 @@ void proc_stop(int sig)
 {
     proc_t *p = myproc();
 
+    proc_t *leader = p->leader;
     for (;;) {
-        spinlock_acquire(&p->lk);
-        proc_t *parent = p->parent;
-        spinlock_release(&p->lk);
+        spinlock_acquire(&leader->lk);
+        proc_t *parent = leader->parent; // 线程自己没有parent, 父进程记在组长上
+        spinlock_release(&leader->lk);
 
         spinlock_acquire(&parent->lk);
         spinlock_acquire(&p->lk);
-        if (p->parent != parent) { // 等锁期间被过继了, 重试
+        if (leader->parent != parent) { // 等锁期间被过继了, 重试
             spinlock_release(&p->lk);
             spinlock_release(&parent->lk);
             continue;
@@ -543,7 +649,8 @@ int proc_wait(uint64 user_addr)
 */
 int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
 {
-    proc_t *parent = myproc();
+    proc_t *me = myproc();
+    proc_t *parent = me->leader; // 子进程属于整个进程: 任何线程都可以等待, 都睡在组长上
 
     spinlock_acquire(&parent->lk);
     while (1) {
@@ -570,7 +677,7 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
                 spinlock_release(&parent->lk);
                 return cpid;
             }
-            if (child->state == ZOMBIE) {
+            if (child->state == ZOMBIE && group_all_zombie(child)) {
                 int pid = child->pid;
                 // 把退出状态交给用户; 用户地址非法时不回收子进程, 返回-1
                 if (user_addr != 0 &&
@@ -579,6 +686,7 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
                     spinlock_release(&parent->lk);
                     return -1;
                 }
+                group_free_threads(child); // 组里没有被join的僵尸线程
                 proc_free(child);
                 spinlock_release(&child->lk);
                 spinlock_release(&parent->lk);
@@ -590,7 +698,7 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
             spinlock_release(&parent->lk);
             return -1;
         }
-        if (parent->sig_pending & ~parent->sig_blocked) { // 有信号要处理: 不再等待
+        if (me->sig_pending & ~me->sig_blocked) { // 有信号要处理: 不再等待 (读自己的信号不需要锁: 只是提前检查)
             spinlock_release(&parent->lk);
             proc_mark_interrupted();
             return -1;
@@ -601,6 +709,41 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
         }
 
         proc_sleep(parent , &parent->lk);
+    }
+}
+
+/*
+    组长是僵尸时, 进程是否已经完全结束: 所有线程都退出了, 组里没有还在运行的线程
+    (最后一个线程把nlive减到0以后, 还要拿到父进程的锁才成为僵尸) 调用者持有leader->lk
+*/
+static bool group_all_zombie(proc_t *leader)
+{
+    if (leader->nlive != 0)
+        return false;
+    for (int i = 0; i < N_PROC; i++) {
+        proc_t *q = &proc_list[i];
+        if (q == leader || q->leader != leader)
+            continue;
+        spinlock_acquire(&q->lk);
+        bool alive = q->leader == leader && q->state != UNUSED && q->state != ZOMBIE;
+        spinlock_release(&q->lk);
+        if (alive)
+            return false;
+    }
+    return true;
+}
+
+/* 回收组里剩下的僵尸线程 (没有被thread_join的); 调用者持有leader->lk */
+static void group_free_threads(proc_t *leader)
+{
+    for (int i = 0; i < N_PROC; i++) {
+        proc_t *q = &proc_list[i];
+        if (q == leader || q->leader != leader)
+            continue;
+        spinlock_acquire(&q->lk);
+        if (q->leader == leader && q->state == ZOMBIE)
+            proc_free(q);
+        spinlock_release(&q->lk);
     }
 }
 
@@ -780,7 +923,10 @@ int proc_info(int slot, uint64 user_addr)
     spinlock_acquire(&p->lk);
     if (p->state != UNUSED) {
         info.pid = p->pid;
-        info.ppid = p->parent != NULL ? p->parent->pid : 0;
+        proc_t *leader = p->leader != NULL ? p->leader : p;
+        proc_t *pp = p == leader ? p->parent : leader->parent; /* 线程的父进程记在组长上 (读指针不加组长的锁, 只用于显示) */
+        info.ppid = pp != NULL ? pp->pid : 0;
+        info.tgid = leader->pid;
         info.state = p->state;
         info.pgid = p->pgid;
         for (int i = 0; i < PROC_NAME_LEN - 1 && p->name[i]; i++)

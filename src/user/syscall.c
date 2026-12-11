@@ -357,3 +357,24 @@ int sys_crash(uint32 nwrites)
 {
 	return syscall(SYS_crash, nwrites);
 }
+
+/* 线程 (Astra拓展十二): 一般通过thread.c中的thread_create / thread_join使用 */
+int sys_clone(void *entry, void *arg, void *stack)
+{
+	return (int)syscall(SYS_clone, entry, arg, stack);
+}
+
+void sys_thread_exit(int code)
+{
+	syscall(SYS_thread_exit, code);
+}
+
+int sys_thread_join(int tid, int *code)
+{
+	return (int)syscall(SYS_thread_join, tid, code);
+}
+
+int sys_gettid(void)
+{
+	return (int)syscall(SYS_gettid);
+}

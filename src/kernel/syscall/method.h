@@ -68,3 +68,7 @@ uint64 sys_tcsetpgrp();
 uint64 sys_sync();
 uint64 sys_fsstat();
 uint64 sys_crash();
+uint64 sys_clone();
+uint64 sys_thread_exit();
+uint64 sys_thread_join();
+uint64 sys_gettid();

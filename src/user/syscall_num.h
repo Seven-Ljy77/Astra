@@ -53,3 +53,7 @@
 #define SYS_sync 53             // 让文件系统的当前事务立即提交 (Astra拓展九)
 #define SYS_fsstat 54           // 文件系统统计: 读写盘次数、事务数等 (Astra拓展九)
 #define SYS_crash 55            // 断电实验: 再写n次磁盘后停止写盘 (只在CRASH=1时有效)
+#define SYS_clone 56            // 创建线程 (Astra拓展十二)
+#define SYS_thread_exit 57      // 结束当前线程
+#define SYS_thread_join 58      // 等待并回收同一进程的线程
+#define SYS_gettid 59           // 当前线程号

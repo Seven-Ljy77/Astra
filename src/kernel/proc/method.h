@@ -4,6 +4,16 @@
 
 void proc_init();          // 进程模块初始化
 inode_t *proc_cwd_get(void);        // 工作目录的一个引用 (用完inode_put)
+void files_get(files_t *f);          // 打开文件表引用数+1 (创建线程)
+void files_put(files_t *f);          // 引用数-1, 最后一个使用者关闭全部文件
+void group_wakeup(proc_t *leader, void *chan); // 叫醒线程组中睡在chan上的线程 (持有leader->lk)
+void group_kill_others(proc_t *p);   // 组里其他线程收到SIGKILL
+void thread_finish(proc_t *p, int code); // 当前线程离开; 最后一个线程让进程成为僵尸
+
+// thread.c: 线程 (Astra拓展十二)
+int proc_clone(uint64 entry, uint64 arg, uint64 stack); // 创建线程, 返回tid
+void proc_thread_exit(int code);                        // 结束当前线程
+int proc_thread_join(int tid, uint64 user_addr);        // 等待并回收同组线程
 proc_t *proc_alloc(mm_t *share_mm); // 进程申请 (share_mm非NULL时共用地址空间)
 void proc_free(proc_t *p); // 进程释放
 

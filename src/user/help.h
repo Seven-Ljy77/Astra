@@ -88,7 +88,7 @@ typedef struct procinfo {
     uint64 cpu_ticks;           // 累计占用CPU的滴答数
     uint64 vsz_pages;           // 用户地址空间大小 (页数)
     int pgid;                   // 进程组号
-    int _pad;
+    int tgid;                   // 所属进程的进程号 (线程的tgid是主线程的pid)
 } procinfo_t;
 
 /* 信号 (编号与Linux一致); 被信号终止的进程退出码为 128 + 信号号 */
@@ -186,6 +186,15 @@ int    sys_tcsetpgrp(int pgid);
 uint32 sys_sync();
 uint32 sys_fsstat(fsstat_t *st);
 int    sys_crash(uint32 nwrites);
+int    sys_clone(void *entry, void *arg, void *stack);
+void   sys_thread_exit(int code);
+int    sys_thread_join(int tid, int *code);
+int    sys_gettid(void);
+
+/* 用户态线程库 (thread.c, Astra拓展十二) */
+int thread_create(int (*fn)(void *), void *arg); // 创建线程运行fn(arg), 返回线程号, 失败返回-1
+int thread_join(int tid, int *ret);              // 等待线程结束, ret得到fn的返回值; 返回tid, 失败返回-1
+int thread_self(void);                           // 当前线程号
 
 /* 第二类: 其他辅助函数 */
 

@@ -139,6 +139,23 @@ void mm_unmap_tf(mm_t *mm, uint64 va)
     spinlock_release(&mm->lk);
 }
 
+/*
+    TLB一致性 (TLB shootdown)
+    撤销映射、去掉写权限、换掉物理页之后, 本核和其他核的TLB里可能还有旧的项。本核用sfence.vma刷新;
+    地址空间只有一个线程在用时, 其他核上不会有它的项 (返回用户态时trampoline写satp后会刷新整个TLB),
+    否则请OpenSBI让其他核执行sfence.vma (SBI RFENCE扩展; OpenSBI等其他核完成后才返回)
+    这里不区分地址, 也没有记录线程在哪些核上运行过, 直接刷新其他所有核的全部TLB: 核数少, 简单可靠
+*/
+void mm_tlb_shootdown(mm_t *mm)
+{
+    sfence_vma();
+    if (mm == NULL || mm->ref <= 1) /* 不加锁读ref: 新线程在mm_get之后才会运行, 读到旧值时它还没有缓存任何项 */
+        return;
+    uint64 mask = ((1ul << NCPU) - 1) & ~(1ul << mycpuid());
+    if (mask != 0)
+        sbi_remote_sfence_vma(mask, 0, 0, 0);
+}
+
 /* 使用mm的线程数 */
 int mm_users(mm_t *mm)
 {

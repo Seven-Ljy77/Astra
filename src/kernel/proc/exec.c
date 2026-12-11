@@ -220,6 +220,10 @@ int proc_exec(char *path, char **argv)
 	elf_header_t eh;
 #endif
 	int argc = 0;
+
+	/* 多线程的进程exec: 暂不支持 (TODO: 先结束其他线程) */
+	if (p->leader->nlive > 1)
+		return -1;
 	uint64 new_heap_top, sp, entry;
 
 	/* step-1: 解析路径, 获取ELF文件的inode */

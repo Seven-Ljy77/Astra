@@ -32,7 +32,7 @@ void uvm_show_mmaplist(mmap_region_t *mmap);
 uint64 uvm_mmap(uint64 begin, uint32 npages, int perm);
 uint64 uvm_munmap(uint64 begin, uint32 npages);
 uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len, int flag);
-uint64 uvm_heap_ungrow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len);
+uint64 uvm_heap_ungrow(mm_t *mm, uint64 cur_heap_top, uint32 len);
 uint64 uvm_ustack_grow(pgtbl_t pgtbl, uint64 old_ustack_npage, uint64 fault_addr);
 int uvm_fault(proc_t *p, uint64 va, bool write);
 void uvm_fault_stat(uint64 *cow_faults, uint64 *lazy_faults);
@@ -46,6 +46,7 @@ void mm_put(mm_t *mm);                 // 引用数-1, 为0时销毁
 uint64 mm_map_tf(mm_t *mm, void *tf);  // 给trapframe分配槽位并映射, 返回虚拟地址, 失败返回0
 void mm_unmap_tf(mm_t *mm, uint64 va); // 撤销trapframe槽位
 int mm_users(mm_t *mm);                // 使用它的线程数
+void mm_tlb_shootdown(mm_t *mm);       // 页表项被收紧或撤销后: 刷新本核的TLB, 共用的地址空间还要刷新其他核
 int uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap);
 
 /* mmap.c: mmap_node仓库管理 */

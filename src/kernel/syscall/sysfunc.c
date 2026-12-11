@@ -5,12 +5,22 @@
     uint64 new_heap_top (如果是0, 代表查询当前堆顶位置)
     成功返回new_heap_top, 失败返回-1
 */
+static uint64 brk_locked(proc_t *proc, uint64 new_heap_top);
+
+/* 同一进程的线程共用堆: 在地址空间的锁内修改堆顶 (Astra拓展十二) */
 uint64 sys_brk()
 {
     proc_t *proc = myproc();
     uint64 new_heap_top ;
     arg_uint64(0 , &new_heap_top);
+    spinlock_acquire(&proc->mm->lk);
+    uint64 r = brk_locked(proc, new_heap_top);
+    spinlock_release(&proc->mm->lk);
+    return r;
+}
 
+static uint64 brk_locked(proc_t *proc, uint64 new_heap_top)
+{
     if (new_heap_top == 0) {
         return proc->mm->heap_top;
     }
@@ -37,7 +47,7 @@ uint64 sys_brk()
             return -1;
     }
     else {
-        new_heap_top = uvm_heap_ungrow(proc->mm->pgtbl , proc->mm->heap_top , heap_top_delta_uint32);
+        new_heap_top = uvm_heap_ungrow(proc->mm , proc->mm->heap_top , heap_top_delta_uint32);
     }
 
     if (new_heap_top == -1)
@@ -153,11 +163,52 @@ uint64 sys_sleep()
 }
 
 /*
-    返回当前进程的pid
+    返回当前进程的pid: 有了线程以后是进程号, 即主线程(组长)的pid (Astra拓展十二)
 */
 uint64 sys_getpid()
 {
+    return myproc()->leader->pid;
+}
+
+/* 当前线程号 (主线程的线程号等于进程号) */
+uint64 sys_gettid()
+{
     return myproc()->pid;
+}
+
+/*
+    创建线程 (Astra拓展十二, 见proc/thread.c)
+    uint64 entry: 用户态入口; uint64 arg: 放进a0; uint64 stack: 用户栈顶 (16字节对齐)
+    返回线程号, 失败返回-1
+*/
+uint64 sys_clone()
+{
+    uint64 entry, arg, stack;
+    arg_uint64(0, &entry);
+    arg_uint64(1, &arg);
+    arg_uint64(2, &stack);
+    if (entry < USER_BASE || entry >= USTACK_TOP || stack % 16 != 0 || stack <= USER_BASE || stack > USTACK_TOP)
+        return (uint64)-1;
+    return (uint64)(int64)proc_clone(entry, arg, stack);
+}
+
+/* 结束当前线程: int code (thread_join取得它); 最后一个线程结束时整个进程以code退出 */
+uint64 sys_thread_exit()
+{
+    uint32 code;
+    arg_uint32(0, &code);
+    proc_thread_exit((int)code);
+    return 0; /* 不会到达 */
+}
+
+/* 等待同一进程的线程结束并回收: int tid, int *code; 返回tid, 失败返回-1 */
+uint64 sys_thread_join()
+{
+    uint32 tid;
+    uint64 addr;
+    arg_uint32(0, &tid);
+    arg_uint64(1, &addr);
+    return (uint64)(int64)proc_thread_join((int)tid, addr);
 }
 
 /*
