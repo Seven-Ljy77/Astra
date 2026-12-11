@@ -233,6 +233,7 @@ void dentry_print(inode_t *ip)
 	get_element("aaa", name) = "" + name = "aaa"
 	get_element("", name) = NULL + name = ""
 	get_element("//", name) = NULL + name = ""
+	get_element("<60个字节以上的名字>/x", name) = "x" + name = "" (名字放不进目录项, 调用者当作失败)
 */
 static char* get_element(char *path, char *name)
 {
@@ -253,9 +254,10 @@ static char* get_element(char *path, char *name)
 	while (*path != '/' && *path != 0)
         path++;
 
-	/* 提取到的name的长度 */
+	/* 提取到的name的长度: 放不进目录项的名字(最长MAXLEN_FILENAME-1字节)返回空名字, 由调用者当作失败 */
     int len = path - start;
-	len = MIN(len, MAXLEN_FILENAME-1);
+	if (len >= MAXLEN_FILENAME)
+		len = 0;
 	
 	/* 设置name */
 	memmove(name, start, len);
@@ -291,6 +293,10 @@ static inode_t* __path_to_inode(char *path, char *name, bool find_parent_inode)
 
 	/* 每次循环: name是当前要处理的一级名字, path指向剩余部分 */
 	while ((path = get_element(path, name)) != NULL) {
+		if (name[0] == 0) { /* 名字太长 */
+			inode_put(ip);
+			return NULL;
+		}
 		inode_lock(ip);
 
 		/* 路径中间的节点必须是目录 */
@@ -415,7 +421,8 @@ inode_t* path_create_inode(char *path, uint16 type, uint16 major, uint16 minor)
 		return NULL;
 
 	inode_lock(parent);
-	if (parent->disk_info.type != INODE_TYPE_DIR ||
+	/* nlink == 0: 目录已经被删除, 只是还有人引用它(例如是某个进程的工作目录), 不能再往里加东西 */
+	if (parent->disk_info.type != INODE_TYPE_DIR || parent->disk_info.nlink == 0 ||
 		strncmp(name, ".", MAXLEN_FILENAME) == 0 || strncmp(name, "..", MAXLEN_FILENAME) == 0 ||
 		dentry_search(parent, name) != INVALID_INODE_NUM) {
 		inode_unlock(parent);
@@ -489,7 +496,7 @@ uint32 path_link(char *old_path, char *new_path)
 	inode_t *parent = path_to_parent_inode(new_path, name);
 	if (parent != NULL) {
 		inode_lock(parent);
-		if (parent->disk_info.type == INODE_TYPE_DIR &&
+		if (parent->disk_info.type == INODE_TYPE_DIR && parent->disk_info.nlink != 0 &&
 			strncmp(name, ".", MAXLEN_FILENAME) != 0 && strncmp(name, "..", MAXLEN_FILENAME) != 0)
 			ok = dentry_create(parent, ip->inode_num, name) != (uint32)-1;
 		inode_unlock(parent);

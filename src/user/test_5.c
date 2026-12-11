@@ -68,6 +68,27 @@ void main(int argc, char *argv[])
 	check(sys_unlink("/boundary/f.txt") == 0, "unlink /boundary/f.txt");
 	check(sys_unlink("/boundary") == 0, "unlink empty /boundary");
 	check(sys_open("/boundary", OPEN_READ) == (uint32)-1, "/boundary is gone");
+
+	/* 在已经删除的目录里不能再创建任何东西 (否则新文件成为没有目录项指向的孤儿inode) */
+	check(sys_mkdir("/gone") == 0 && sys_chdir("/gone") == 0, "mkdir and chdir /gone");
+	check(sys_unlink("/gone") == 0, "unlink the current directory /gone");
+	check(sys_open("x", OPEN_CREATE | OPEN_WRITE) == (uint32)-1, "create a file in the removed directory fails");
+	check(sys_mkdir("d") == (uint32)-1, "mkdir in the removed directory fails");
+	check(sys_link("/bin/echo", "e") == (uint32)-1, "link into the removed directory fails");
+	check(sys_chdir("/") == 0, "chdir / afterwards");
+
+	/* 一级名字最长59字节 (目录项的名字字段60字节, 最后一个留给'\0'); 更长的名字拒绝, 而不是截断后使用 */
+	char longname[64];
+	longname[0] = '/';
+	for (int i = 1; i <= 60; i++)
+		longname[i] = 'a';
+	longname[61] = 0;
+	check(sys_open(longname, OPEN_CREATE | OPEN_WRITE) == (uint32)-1, "create a 60-byte name fails");
+	longname[60] = 0;
+	fd = sys_open(longname, OPEN_CREATE | OPEN_WRITE);
+	check(fd != (uint32)-1, "create a 59-byte name works");
+	sys_close(fd);
+	check(sys_unlink(longname) == 0, "unlink the 59-byte name");
 	for (int i = 0; i < 14; i++)
 		path[i] = 'a';
 	path[14] = '\0';

@@ -109,6 +109,6 @@ Astra 由 9 次循序渐进的实验构成：lab1~3 搭建基础设施，lab4~6 
 | test_2 | open/close/dup/fstat、read/write/lseek、get_dentries | 通过，输出与参考截图一致 |
 | test_3 | mkdir/chdir/print_cwd（相对路径）、link/unlink | 通过，inode 号与参考截图一致 |
 | test_4 | `/dev` 目录、`/dev/zero`、`/dev/null`、`/dev/gpt0` | 通过（free pages 数值因实现不同而不同） |
-| test_5 | （Astra 自增）非法指针、fd 耗尽、目录边界、exec 失败、非法访存只杀自己 | （基础版本时为 28 项，审查阶段扩充到 37 项，见 [design.md](design.md)）全部通过 |
+| test_5 | （Astra 自增）非法指针、fd 耗尽、目录边界、exec 失败、非法访存只杀自己 | （基础版本时为 28 项，审查阶段扩充到 37 项，提交前的第二轮审查扩充到 46 项，见 [design.md](design.md)）全部通过 |
 
 在 lab9 的整合改动之后，`TEST=1`、`TEST=3`、`TEST=4` 仍然得到与改动前相同的输出。
