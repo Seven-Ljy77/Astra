@@ -25,7 +25,7 @@ flowchart TB
             direction LR
             PROC["proc：进程、MLFQ 调度、exec、信号"]
             MEM["mem：物理页、内核/用户页表、COW 与懒分配、mmap"]
-            FS["fs：文件 → inode/目录 → buffer → virtio，管道、设备文件"]
+            FS["fs：文件 → inode/目录 → 日志 → buffer → virtio，管道、设备文件"]
         end
         LIB["lib：uart、console、printf、字符串"]
         LOCK["lock：自旋锁、睡眠锁"]
@@ -54,12 +54,12 @@ flowchart TB
 | `src/kernel/trap` | trampoline、用户/内核 trap 处理、PLIC、时钟 | `trampoline.S` `trap.S` `trap_user.c` `trap_kernel.c` `plic.c` `timer.c` | lab3、lab4 |
 | `src/kernel/proc` | 进程表、fork/exit/wait、睡眠与唤醒、调度器、exec、信号 | `proc.c` `sched.c` `exec.c` `signal.c` `swtch.S` | lab4~6、lab9、拓展三/四/七 |
 | `src/kernel/syscall` | 系统调用表与参数读取 | `syscall.c` `sysfunc.c` | lab5 起 |
-| `src/kernel/fs` | 磁盘驱动、块缓冲、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二 |
+| `src/kernel/fs` | 磁盘驱动、块缓冲、日志、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `log.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二/九 |
 | `src/kernel/rust` | Rust 部分：ELF 解析、输出与 panic 桥接 | `src/elf.rs` `src/console.rs` | 拓展五/六 |
 | `src/user` | initcode、系统调用封装、shell 与工具、测试程序 | `initcode.c` `syscall.c` `sh.c` `vim.c` `test_*.c` | lab4 起、拓展二/四/七 |
 | `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `asm.c` `elf.c` | 拓展八 |
 | `src/user/sysroot` | 磁盘上的头文件、C 库、示例与编译器测试 | `include/` `lib/libc.c` `demo/` `cctest/` | 拓展八 |
-| `src/mkfs` | 在宿主机上生成磁盘映像 | `mkfs.c` | lab7 起、拓展二/八 |
+| `src/mkfs` | 在宿主机上生成磁盘映像；检查磁盘一致性 | `mkfs.c` `fsck.c` | lab7 起、拓展二/八/九 |
 
 ## 2 启动流程
 
@@ -77,8 +77,8 @@ OpenSBI (M-mode)
                             → proc_scheduler()  (永不返回)
 ```
 
-第一个进程（proczero）第一次返回用户态之前，在 `proc_return()` 里调用 `fs_init()`：读超级块、初始化各级缓存、确保 `/dev` 下的设备文件存在，再为自己打开 fd 0/1/2 并把根目录设为工作目录。文件系统初始化要读磁盘、会睡眠，所以只能放在进程上下文中做。
-之后它运行 `initcode`：`fork` 出子进程 `exec` 启动 shell（或 `make run PROG=...` 指定的程序），自己循环调用 `wait`：回收到这个程序时打印 `test sucess / test fail`，回收到过继给它的孤儿进程时直接丢弃，没有子进程时睡眠（[拓展四 4.7 节](extensions/04-proc-mgmt.md)）。
+第一个进程（proczero）第一次返回用户态之前，在 `proc_return()` 里调用 `fs_init()`：读超级块、初始化各级缓存、重放日志中已提交的事务、确保 `/dev` 下的设备文件存在，再为自己打开 fd 0/1/2 并把根目录设为工作目录。文件系统初始化要读磁盘、会睡眠，所以只能放在进程上下文中做。
+之后它运行 `initcode`：先 `fork` 出 `/bin/update`（每 0.5 秒提交一次文件系统日志，[拓展九](extensions/09-fs-log.md)），再 `fork` 出子进程 `exec` 启动 shell（或 `make run PROG=...` 指定的程序），自己循环调用 `wait`：回收到这个程序时打印 `test sucess / test fail`，回收到过继给它的孤儿进程时直接丢弃，没有子进程时睡眠（[拓展四 4.7 节](extensions/04-proc-mgmt.md)）。
 
 ## 3 地址空间
 
@@ -135,7 +135,8 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 ```
 
 内核读写用户内存一律通过 `uvm_copyin / uvm_copyout / uvm_copyin_str`：它们逐页检查用户页表的权限，遇到懒分配页或 COW 页时先调用 `uvm_fault()`，地址非法时返回 -1，而不是让内核出错。
-系统调用号的完整列表见 `src/user/syscall_num.h`（1~52，其中 23~34 是 lab7 测试用的块/缓冲区接口）。
+系统调用号的完整列表见 `src/user/syscall_num.h`（1~55；其中 23~34 是 lab7 测试用的块/缓冲区接口，只在 `make run TEST=1~7` 时提供）。
+会修改磁盘的系统调用在分发处包在一个文件系统操作（`begin_op / end_op`）里，见[拓展九 9.5 节](extensions/09-fs-log.md)。
 
 ## 5 进程与调度
 
@@ -155,6 +156,7 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 路径与目录 path_to_inode, dentry_search/add/delete           fs/dentry.c
 inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode.c
 分配       inode 位图 / 数据块位图, 空闲计数                  fs/bitmap.c
+日志       begin_op/end_op, log_write, 提交与启动时重放       fs/log.c
 块缓冲     buffer_t (最多 16384 个), 哈希查找 + 双链表 LRU    fs/buffer.c
 驱动       virtio-blk (MMIO, 中断完成)                        fs/virtio.c
 ```
@@ -169,12 +171,13 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
             inode 区   每个 inode_disk 64 字节: type major minor nlink size index[13]
             数据块位图
             数据区
+            日志区     128 块: 日志头 (提交记录, 带校验和) + 127 个日志数据块
 ```
 
 - `index[0..9]` 直接映射（40KB），`index[10..11]` 一级间接（+8MB），`index[12]` 二级间接。
 - 目录的数据只占一个块，每项 64 字节（名字最长 60 字节），所以一个目录最多 64 项。
 - 根目录是 0 号 inode。设备文件（`/dev/stdin` 等）是 `type = DEVICE` 的 inode，用主设备号区分驱动。
-- 写入是同步的：修改位图、inode、目录项时都立即写回磁盘，没有日志。
+- 修改通过日志写入：一个系统调用的修改是一个操作，多个操作合并成一个事务，提交时先写日志、再写回原位置；断电后启动时重放已提交的事务，每个事务要么完整生效，要么完全不生效（[拓展九](extensions/09-fs-log.md)）。`make run FSLOG=0` 可以换回基础版本的直接写盘。
 
 ### 6.3 磁盘映像的内容
 
@@ -194,3 +197,5 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 | `test_10` | 18 个畸形 ELF 用例 | [拓展六](extensions/06-rust-elf.md) |
 | `test_11` | 信号、进程组 | [拓展七](extensions/07-signal.md) |
 | `test_12` ~ `test_14` | 汇编器、C 语言 450 项检查、与 GCC 编译结果对比 | [拓展八](extensions/08-gcc.md) |
+| `test_15` | 文件系统日志：合并写入、大写入拆分、并发写入、删除 | [拓展九](extensions/09-fs-log.md) |
+| `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |

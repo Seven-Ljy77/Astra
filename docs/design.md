@@ -1,7 +1,7 @@
 # 设计说明：基础版本、增量贡献、引用来源与 AI 工具
 
 本文集中说明比赛要求披露的内容：哪些是基础版本、哪些是本项目的增量贡献、借鉴了哪些来源、如何使用了 AI 工具。
-各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions/](README.md#拓展改造)（拓展一~拓展八，每章一个文件）；模块之间的整体关系见 [architecture.md](architecture.md)。
+各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions/](README.md#拓展改造)（拓展一~拓展九，每章一个文件）；模块之间的整体关系见 [architecture.md](architecture.md)。
 
 ## 1 基础版本
 
@@ -40,14 +40,15 @@
 | [六 Rust ELF 解析](extensions/06-rust-elf.md) | exec 的 ELF 校验与解析用 Rust 重写：边界检查、溢出检查、不截断。Rust 版能正确拒绝基础版本处理不当的 7 类畸形文件；C 侧同时修复了"截断的可执行文件让内核 panic"与偏移被截断成 32 位的问题 | `test_10`（18 个畸形 ELF 用例） |
 | [七 信号机制与 Ctrl-C](extensions/07-signal.md) | 信号的发送与投递、用户处理函数与 sigreturn；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `test_11`、按键脚本 |
 | [八 C 编译器 gcc](extensions/08-gcc.md) | 自行编写的 `/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；磁盘上的头文件与约 1600 行的 C 库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 9 个示例程序与宿主机 GCC 编译的版本对比输出） |
+| [九 文件系统日志](extensions/09-fs-log.md) | 事务与日志：提交记录带校验和（4KB 的块写入不是原子的）、位图块在日志里单独预留（删除大文件不会撑爆日志）、延迟提交与 `update` 进程（写回）；`CRASH=1` 断电注入、宿主机 `fsck`、自动化断电实验脚本。顺带把 lab7 的测试系统调用限制在 `TEST≠0` 的构建中 | `test_15`、`scripts/crashtest.sh`、`fsbench` |
 
-各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~8 章。
+各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~9 章。
 
 ### 2.3 回归测试
 
 每次较大的改动之后，在 `RUST=1` 与 `RUST=0` 两种构建下各跑一轮完整回归，每一项之前都先 `make clean`：
 
-- `test_1` ~ `test_14` 全部通过。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
+- `test_1` ~ `test_15` 全部通过（拓展九之后又在 `FSLOG=0` 下跑了一轮，同样全部通过）。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
 - lab7/lab8 的内核测试 `TEST=1`、`TEST=4` 的输出不变。
 
 最近一轮的结果记录在[第 8 章](extensions/08-gcc.md)的 8.9 节。
@@ -57,7 +58,7 @@
 | 来源 | 用途 | 授权 |
 | --- | --- | --- |
 | ECNU-OSLAB-2026 课程框架（教师提供的实验仓库） | 目录结构、数据结构定义、`virtio.c`、`sdio.c`（VisionFive2 SD 卡驱动，参考 Ailen 的实现）、`mkfs`、`console.c`、`device.c` 中的读写函数、`exec.c` 中的 `load_segment / prepare_heap / prepare_stack`、用户态 `help.c / syscall.c / test_1~4.c` 与链接脚本 | 课程资料，按教师要求使用 |
-| MIT xv6 | 整体架构思想（trampoline/trapframe、睡眠锁、buffer cache、inode 层次、管道等） | MIT License |
+| MIT xv6 | 整体架构思想（trampoline/trapframe、睡眠锁、buffer cache、inode 层次、管道等）；文件系统日志的基本做法（拓展九：`begin_op/end_op`、`log_write`、"写日志 → 写提交记录 → 写回 → 清空"、启动时重放） | MIT License |
 | 《Operating Systems: Three Easy Pieces》第 8 章 | MLFQ 调度的规则（拓展三） | 教材思想，代码自行编写 |
 | Unix/POSIX 与 Linux 公开文档 | 信号、进程组与前台进程组的语义（拓展七） | 公开文档，代码自行编写 |
 | Rust 工具链与 `core` 库 | 编译 `src/kernel/rust`；内核中链接了 `core` 的格式化等代码 | MIT / Apache-2.0 双许可 |
@@ -66,7 +67,7 @@
 | K&R《The C Programming Language》8.7 节 | C 库 `malloc` 的空闲链表算法（重新实现） | 书中算法 |
 
 - 源码中借鉴或直接来自上述来源的文件，在文件头或函数处注明来源。
-- 每一项具体借鉴了什么，见[第 9 章"引用说明"](extensions/09-references.md)。
+- 每一项具体借鉴了什么，见[第 10 章"引用说明"](extensions/10-references.md)。
 
 ## 4 AI 工具使用说明
 
