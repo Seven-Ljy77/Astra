@@ -57,3 +57,4 @@
 #define SYS_thread_exit 57      // 结束当前线程
 #define SYS_thread_join 58      // 等待并回收同一进程的线程
 #define SYS_gettid 59           // 当前线程号
+#define SYS_futex 60            // 在用户地址上等待/唤醒, 用户态互斥锁与条件变量的基础

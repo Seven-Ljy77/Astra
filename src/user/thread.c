@@ -105,3 +105,55 @@ int thread_self(void)
 {
 	return sys_gettid();
 }
+
+/*
+ * 互斥锁 (基于futex, 算法见 Ulrich Drepper《Futexes Are Tricky》中的 mutex2)
+ *   v = 0: 没有上锁    v = 1: 上锁, 没有人在等    v = 2: 上锁, 可能有人在等
+ * 没有竞争时加锁、解锁各只有一条原子指令, 不进内核; 只有v = 2时解锁才调用futex唤醒一个等待者
+ */
+void mutex_lock(mutex_t *m)
+{
+	int c = __sync_val_compare_and_swap(&m->v, 0, 1);
+	if (c == 0)
+		return;
+	/* 已经被别人持有: 标记为"有人在等"(2), 然后睡到它变化为止; 换回来的是0说明抢到了 */
+	if (c != 2)
+		c = __sync_lock_test_and_set(&m->v, 2);
+	while (c != 0) {
+		sys_futex(&m->v, FUTEX_WAIT, 2);
+		c = __sync_lock_test_and_set(&m->v, 2);
+	}
+}
+
+void mutex_unlock(mutex_t *m)
+{
+	if (__sync_fetch_and_sub(&m->v, 1) != 1) { /* 原来是2: 可能有人在等 */
+		__sync_synchronize();
+		m->v = 0;
+		sys_futex(&m->v, FUTEX_WAKE, 1);
+	}
+}
+
+/*
+ * 条件变量: seq是一个计数器。等待者记下seq, 释放锁后在seq上futex_wait;
+ * 如果在释放锁和睡下之间有人signal了, seq已经变化, futex_wait立即返回, 不会漏掉唤醒
+ */
+void cond_wait(cond_t *c, mutex_t *m)
+{
+	int seq = c->seq;
+	mutex_unlock(m);
+	sys_futex(&c->seq, FUTEX_WAIT, seq);
+	mutex_lock(m);
+}
+
+void cond_signal(cond_t *c)
+{
+	__sync_fetch_and_add(&c->seq, 1);
+	sys_futex(&c->seq, FUTEX_WAKE, 1);
+}
+
+void cond_broadcast(cond_t *c)
+{
+	__sync_fetch_and_add(&c->seq, 1);
+	sys_futex(&c->seq, FUTEX_WAKE, 0x7fffffff);
+}

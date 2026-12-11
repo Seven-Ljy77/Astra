@@ -219,6 +219,8 @@ typedef struct proc
     struct proc *leader;         // 组长; 主线程指向自己
     int nlive;                   // 还没有退出的线程数 (组长)
     bool group_exiting;          // 进程正在退出 (exit或致命信号), 其他线程收到SIGKILL (组长)
+    bool group_stop;             // 这个停止信号是线程组里别的线程转发来的, 不再转发 (见signal_deliver)
+    uint64 futex_addr;           // 在futex上等待时: 等待的用户地址 (由futex_lk保护, 见proc/thread.c)
 
     mm_t *mm;            // 用户地址空间: 页表、堆、栈、mmap (同一进程的线程共用, Astra拓展十二, 见mem/mm.c)
     trapframe_t *tf;     // 用户态内核态切换时的运行环境暂存空间 (每个线程一个)

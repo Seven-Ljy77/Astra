@@ -124,6 +124,11 @@ endif
 ifeq ($(EAGER_FORK),1)
 CFLAGS += -DEAGER_FORK
 endif
+
+# 对照实验: make run NO_SHOOTDOWN=1 撤销映射后不刷新其他核的TLB (Astra拓展十二, test_18第7项会失败)
+ifeq ($(NO_SHOOTDOWN),1)
+CFLAGS += -DNO_SHOOTDOWN
+endif
 ifneq ($(TEST),0)
 CFLAGS += -DLAB_SELFTEST
 MKFS_FILES =

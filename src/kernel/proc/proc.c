@@ -197,6 +197,7 @@ void proc_init()
     global_pid = 1;
     spinlock_init(&pid_lk , (char *)"pid_lk");
     spinlock_init(&files_lk , (char *)"files_lk");
+    futex_init();
     sched_init();
 
     for (int i=0 ; i < N_PROC ; i++) {
@@ -277,6 +278,8 @@ proc_t *proc_alloc(mm_t *share_mm)
         p->leader = p; // 默认自成一个线程组 (fork、第一个进程); 创建线程时由proc_clone改成创建者的组长
         p->nlive = 1;
         p->group_exiting = false;
+        p->futex_addr = 0;
+        p->group_stop = false;
         p->kstack = KSTACK(i);
         memset(&p->ctx, 0, sizeof(p->ctx));
         p->ctx.sp = p->kstack + PGSIZE;
@@ -499,6 +502,46 @@ void proc_exit(int exit_code)
         group_kill_others(p);
 
     thread_finish(p, exit_code);
+}
+
+/*
+    exec之前让当前线程成为进程里唯一的线程 (Astra拓展十二)
+    只支持主线程exec (其他线程exec时要接管组长的pid和父子关系, 没有实现)
+    其他线程收到SIGKILL; 为了不让它们的退出被当成整个进程的退出, 期间把group_exiting置位, 结束后恢复
+    在文件系统操作(begin_op)之外调用: 被杀的线程可能正在等待日志提交, 而提交要等所有进行中的操作结束
+    成功返回0; 不是主线程、进程正在退出、等待期间自己也被kill返回-1
+*/
+int thread_exec_prepare(void)
+{
+    proc_t *p = myproc();
+    proc_t *leader = p->leader;
+    if (p != leader)
+        return -1;
+
+    spinlock_acquire(&leader->lk);
+    if (leader->nlive == 1) {
+        spinlock_release(&leader->lk);
+        return 0;
+    }
+    if (leader->group_exiting) {
+        spinlock_release(&leader->lk);
+        return -1;
+    }
+    leader->group_exiting = true;
+    spinlock_release(&leader->lk);
+
+    group_kill_others(p);
+
+    spinlock_acquire(&leader->lk);
+    while (leader->nlive > 1 && !(p->sig_pending & SIG_BIT(SIGKILL)))
+        proc_sleep(&leader->nlive, &leader->lk); /* 线程结束时叫醒 (见thread_finish) */
+    int ret = leader->nlive == 1 ? 0 : -1;
+    if (ret == 0) {
+        group_free_threads(leader); /* 它们都已经是僵尸 (nlive减少与成为僵尸在同一段临界区里) */
+        leader->group_exiting = false;
+    }
+    spinlock_release(&leader->lk);
+    return ret;
 }
 
 /*

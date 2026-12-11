@@ -190,11 +190,23 @@ int    sys_clone(void *entry, void *arg, void *stack);
 void   sys_thread_exit(int code);
 int    sys_thread_join(int tid, int *code);
 int    sys_gettid(void);
+#define FUTEX_WAIT 0
+#define FUTEX_WAKE 1
+int    sys_futex(volatile int *addr, int op, int val);
 
 /* 用户态线程库 (thread.c, Astra拓展十二) */
 int thread_create(int (*fn)(void *), void *arg); // 创建线程运行fn(arg), 返回线程号, 失败返回-1
 int thread_join(int tid, int *ret);              // 等待线程结束, ret得到fn的返回值; 返回tid, 失败返回-1
 int thread_self(void);                           // 当前线程号
+
+/* 互斥锁与条件变量 (基于futex); 初始化为全0即可, 例如 static mutex_t m; */
+typedef struct { volatile int v; } mutex_t;      // 0: 没有上锁 1: 上锁 2: 上锁且可能有人在等
+typedef struct { volatile int seq; } cond_t;     // 每次signal/broadcast加1
+void mutex_lock(mutex_t *m);
+void mutex_unlock(mutex_t *m);
+void cond_wait(cond_t *c, mutex_t *m);           // 释放m并等待, 被唤醒后重新获得m (可能被无故唤醒, 调用者要在循环里检查条件)
+void cond_signal(cond_t *c);
+void cond_broadcast(cond_t *c);
 
 /* 第二类: 其他辅助函数 */
 

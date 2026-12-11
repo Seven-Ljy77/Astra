@@ -201,6 +201,28 @@ uint64 sys_thread_exit()
     return 0; /* 不会到达 */
 }
 
+/*
+    futex (Astra拓展十二, 见proc/thread.c)
+    uint64 addr (4字节对齐的用户地址), uint32 op, uint32 val
+    FUTEX_WAIT: *addr == val 时睡眠直到被唤醒, 返回0; 值已经变了返回-1; 被信号打断返回-1
+    FUTEX_WAKE: 唤醒最多val个等待者, 返回唤醒的个数
+*/
+uint64 sys_futex()
+{
+    uint64 addr;
+    uint32 op, val;
+    arg_uint64(0, &addr);
+    arg_uint32(1, &op);
+    arg_uint32(2, &val);
+    if (addr % 4 != 0)
+        return (uint64)-1;
+    if (op == FUTEX_WAIT)
+        return (uint64)(int64)futex_wait(addr, val);
+    if (op == FUTEX_WAKE)
+        return (uint64)(int64)futex_wake(addr, (int)val);
+    return (uint64)-1;
+}
+
 /* 等待同一进程的线程结束并回收: int tid, int *code; 返回tid, 失败返回-1 */
 uint64 sys_thread_join()
 {

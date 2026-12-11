@@ -70,11 +70,15 @@
 #define SYS_thread_exit 57      // 结束当前线程
 #define SYS_thread_join 58      // 等待并回收同一进程的线程
 #define SYS_gettid 59           // 当前线程号
+#define SYS_futex 60            // 在用户地址上等待/唤醒, 用户态互斥锁与条件变量的基础
 
-#define SYS_MAX_NUM 59
+#define SYS_MAX_NUM 60
 
 #define WAIT_NOHANG 1           // sys_waitpid的选项: 没有已退出的子进程时立即返回0
 #define WAIT_UNTRACED 2         // sys_waitpid的选项: 也报告被停止的子进程 (作业控制)
+
+#define FUTEX_WAIT 0            // sys_futex的操作: *addr == val 时睡眠, 直到被唤醒
+#define FUTEX_WAKE 1            // sys_futex的操作: 唤醒最多val个在addr上等待的线程
 
 /* sys_memstat返回的信息 (用户态help.h中有同样的定义) */
 typedef struct memstat {

@@ -221,7 +221,7 @@ int proc_exec(char *path, char **argv)
 #endif
 	int argc = 0;
 
-	/* 多线程的进程exec: 暂不支持 (TODO: 先结束其他线程) */
+	/* 其他线程应当已经被thread_exec_prepare结束 (见syscall.c) */
 	if (p->leader->nlive > 1)
 		return -1;
 	uint64 new_heap_top, sp, entry;

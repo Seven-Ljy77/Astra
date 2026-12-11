@@ -378,3 +378,8 @@ int sys_gettid(void)
 {
 	return (int)syscall(SYS_gettid);
 }
+
+int sys_futex(volatile int *addr, int op, int val)
+{
+	return (int)syscall(SYS_futex, addr, op, val);
+}

@@ -43,6 +43,10 @@ static bool sig_deliverable(proc_t *p)
 	return (p->sig_pending & ~p->sig_blocked) != 0;
 }
 
+static int signal_to_live_thread(proc_t *leader, int sig);
+static void group_continue(proc_t *leader);
+static void group_stop_others(proc_t *p, int sig);
+
 static bool sig_is_stop(int sig)
 {
 	return (SIG_BIT(sig) & SIG_STOP_MASK) != 0;
@@ -99,22 +103,102 @@ int proc_signal(int pid, int sig)
 	if (pid == 0 || pid == 1 || pid == -1)
 		return -1;
 
+	/*
+		多线程 (Astra拓展十二): 发给进程的信号由其中一个线程处理 -- 组长, 组长已经退出(僵尸)时是组里任意一个活着的线程;
+		进程组信号同样每个进程只发一次。SIGCONT则让进程的所有线程继续 (见group_continue)
+	*/
 	int found = 0;
+	proc_t *cont[N_PROC];
+	int ncont = 0;
 	for (int i = 0; i < N_PROC; i++) {
 		proc_t *p = &proc_list[i];
 		spinlock_acquire(&p->lk);
-		bool match = p->state != UNUSED && p->state != ZOMBIE && p->pid != 1 &&
-			     (pid > 0 ? p->pid == pid : p->pgid == -pid);
+		proc_t *leader = p->leader;
+		bool alive = p->state != UNUSED && p->state != ZOMBIE;
+		bool match = p->state != UNUSED && p->pid != 1 && (pid > 0 ? p->pid == pid : p->pgid == -pid);
+		/* 进程组信号: 组长还活着时由它代表整个进程 (读组长的状态不加它的锁: 只用来挑选接收者) */
+		if (match && pid < 0 && leader != NULL && leader != p && leader->state != ZOMBIE && leader->state != UNUSED)
+			match = false;
+		if (match && !alive) {
+			match = false;
+			/* 指定pid的是已经退出的组长, 但进程里还有线程: 交给一个活着的线程 */
+			if (pid > 0 && leader == p && p->nlive > 0) {
+				spinlock_release(&p->lk);
+				return signal_to_live_thread(p, sig);
+			}
+		}
 		if (match) {
 			found++;
 			if (sig != 0)
 				signal_send_locked(p, sig);
+			if (sig == SIGCONT && leader != NULL)
+				cont[ncont++] = leader;
 		}
 		spinlock_release(&p->lk);
 		if (match && pid > 0)
 			break;
 	}
+	for (int i = 0; i < ncont; i++)
+		group_continue(cont[i]);
 	return found > 0 ? 0 : -1;
+}
+
+/* 发给组长已经退出的进程: 找组里一个活着的线程接收 */
+static int signal_to_live_thread(proc_t *leader, int sig)
+{
+	for (int i = 0; i < N_PROC; i++) {
+		proc_t *q = &proc_list[i];
+		if (q->leader != leader || q == leader)
+			continue;
+		spinlock_acquire(&q->lk);
+		bool ok = q->leader == leader && q->state != UNUSED && q->state != ZOMBIE;
+		if (ok && sig != 0)
+			signal_send_locked(q, sig);
+		spinlock_release(&q->lk);
+		if (ok) {
+			if (sig == SIGCONT)
+				group_continue(leader);
+			return 0;
+		}
+	}
+	return -1;
+}
+
+/* SIGCONT: 进程的所有线程都继续, 还没投递的停止信号作废 */
+static void group_continue(proc_t *leader)
+{
+	for (int i = 0; i < N_PROC; i++) {
+		proc_t *q = &proc_list[i];
+		if (q->leader != leader)
+			continue;
+		spinlock_acquire(&q->lk);
+		if (q->leader == leader && q->state != UNUSED && q->state != ZOMBIE) {
+			q->sig_pending &= ~SIG_STOP_MASK;
+			q->cont_seen = true;
+			proc_continue(q);
+		}
+		spinlock_release(&q->lk);
+	}
+}
+
+/*
+	一个线程因为停止信号而停止时, 整个进程都要停止: 把同一个信号转发给组里其他线程 (Astra拓展十二)
+	转发的信号带group_stop标记, 收到的线程停止时不再转发
+*/
+static void group_stop_others(proc_t *p, int sig)
+{
+	proc_t *leader = p->leader;
+	for (int i = 0; i < N_PROC; i++) {
+		proc_t *q = &proc_list[i];
+		if (q == p || q->leader != leader)
+			continue;
+		spinlock_acquire(&q->lk);
+		if (q->leader == leader && q->state != UNUSED && q->state != ZOMBIE && q->state != STOPPED) {
+			q->group_stop = true;
+			signal_send_locked(q, sig);
+		}
+		spinlock_release(&q->lk);
+	}
 }
 
 /*
@@ -167,8 +251,12 @@ void signal_deliver(void)
 		while (!(ready & SIG_BIT(sig)))
 			sig++;
 		p->sig_pending &= ~SIG_BIT(sig);
-		if (sig_is_stop(sig))
+		bool forwarded = false;
+		if (sig_is_stop(sig)) {
 			p->cont_seen = false; /* 从这里开始到真正停止之间收到的SIGCONT会取消这次停止 */
+			forwarded = p->group_stop;
+			p->group_stop = false;
+		}
 		handler = (sig == SIGKILL || sig == SIGSTOP) ? SIG_DFL : p->sig_handler[sig];
 		restorer = p->sig_restorer;
 		old_blocked = p->sig_blocked;
@@ -189,6 +277,8 @@ void signal_deliver(void)
 			tf->user_to_kern_epc -= 4;
 			restart = false;
 		}
+		if (!forwarded && p->leader != NULL && p->leader->nlive > 1)
+			group_stop_others(p, sig); /* 整个进程停止 */
 		proc_stop(sig);
 		/* 被SIGCONT或SIGKILL叫醒: 继续检查待处理的信号 */
 	}
@@ -256,12 +346,22 @@ int64 signal_set_handler(int sig, uint64 handler, uint64 restorer)
 	proc_t *p = myproc();
 	spinlock_acquire(&p->lk);
 	uint64 old = p->sig_handler[sig];
-	p->sig_handler[sig] = handler;
-	if (handler != SIG_DFL && handler != SIG_IGN)
-		p->sig_restorer = restorer;
-	if (handler == SIG_IGN)
-		p->sig_pending &= ~SIG_BIT(sig);
 	spinlock_release(&p->lk);
+	/* 处理方式属于整个进程: 组里每个线程都改 (Astra拓展十二) */
+	for (int i = 0; i < N_PROC; i++) {
+		proc_t *q = &proc_list[i];
+		if (q->leader != p->leader)
+			continue;
+		spinlock_acquire(&q->lk);
+		if (q->leader == p->leader && q->state != UNUSED) {
+			q->sig_handler[sig] = handler;
+			if (handler != SIG_DFL && handler != SIG_IGN)
+				q->sig_restorer = restorer;
+			if (handler == SIG_IGN)
+				q->sig_pending &= ~SIG_BIT(sig);
+		}
+		spinlock_release(&q->lk);
+	}
 	return (int64)old;
 }
 
@@ -300,22 +400,32 @@ int proc_setpgid(int pid, int pgid)
 {
 	proc_t *me = myproc();
 	if (pid == 0)
-		pid = me->pid;
+		pid = me->leader->pid; /* 自己所在的进程 */
 	if (pgid == 0)
 		pgid = pid;
 	if (pid < 0 || pgid < 0)
 		return -1;
 
-	for (int i = 0; i < N_PROC; i++) {
+	proc_t *target = NULL;
+	for (int i = 0; i < N_PROC && target == NULL; i++) {
 		proc_t *p = &proc_list[i];
 		spinlock_acquire(&p->lk);
 		if (p->pid == pid && p->state != UNUSED && p->state != ZOMBIE &&
-		    (p == me || p->parent == me)) {
-			p->pgid = pgid;
-			spinlock_release(&p->lk);
-			return 0;
-		}
+		    (p->leader == me->leader || p->parent == me->leader))
+			target = p->leader;
 		spinlock_release(&p->lk);
 	}
-	return -1;
+	if (target == NULL)
+		return -1;
+	/* 进程组属于整个进程: 组里每个线程都改 (Astra拓展十二) */
+	for (int i = 0; i < N_PROC; i++) {
+		proc_t *q = &proc_list[i];
+		if (q->leader != target)
+			continue;
+		spinlock_acquire(&q->lk);
+		if (q->leader == target && q->state != UNUSED)
+			q->pgid = pgid;
+		spinlock_release(&q->lk);
+	}
+	return 0;
 }

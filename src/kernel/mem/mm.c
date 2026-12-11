@@ -151,9 +151,11 @@ void mm_tlb_shootdown(mm_t *mm)
     sfence_vma();
     if (mm == NULL || mm->ref <= 1) /* 不加锁读ref: 新线程在mm_get之后才会运行, 读到旧值时它还没有缓存任何项 */
         return;
+#ifndef NO_SHOOTDOWN
     uint64 mask = ((1ul << NCPU) - 1) & ~(1ul << mycpuid());
     if (mask != 0)
         sbi_remote_sfence_vma(mask, 0, 0, 0);
+#endif
 }
 
 /* 使用mm的线程数 */

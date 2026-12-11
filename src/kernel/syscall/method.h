@@ -72,3 +72,4 @@ uint64 sys_clone();
 uint64 sys_thread_exit();
 uint64 sys_thread_join();
 uint64 sys_gettid();
+uint64 sys_futex();

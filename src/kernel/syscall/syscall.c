@@ -68,6 +68,7 @@ static uint64 (*syscalls[])(void) = {
     [SYS_thread_exit] sys_thread_exit,
     [SYS_thread_join] sys_thread_join,
     [SYS_gettid] sys_gettid,
+    [SYS_futex] sys_futex,
 };
 
 /*
@@ -104,6 +105,11 @@ void syscall()
     else
     {
         bool op = in_fs_op[sys_num];
+        /* 多线程的进程exec: 先在文件系统操作之外结束其他线程 (Astra拓展十二, 见proc/proc.c) */
+        if (sys_num == SYS_exec && thread_exec_prepare() < 0) {
+            p->tf->a0 = (uint64)-1;
+            return;
+        }
         if (op)
             begin_op();
         /* 作业控制 (Astra拓展十一): 记下第一个参数, 等待被信号打断时可以重新执行 (见proc/signal.c) */

@@ -129,3 +129,71 @@ int proc_thread_join(int tid, uint64 user_addr)
         proc_sleep(&leader->nlive, &leader->lk);
     }
 }
+
+/*
+ * futex: 在用户地址上等待/唤醒 (Fast Userspace muTEX)
+ *
+ * 用户态的互斥锁、条件变量平时只用原子指令操作一个整数, 不进内核; 只有需要等待时才调用futex_wait,
+ * 释放锁的一方发现有人在等时调用futex_wake。内核要保证"检查值"和"睡眠"之间不会漏掉唤醒:
+ * 两者都在futex_lk下进行, futex_wake也要先拿到futex_lk, 所以它要么发生在检查之前(值已经变了, 不睡),
+ * 要么发生在睡下之后(能找到并叫醒它)。
+ *
+ * 等待者的标识是 (地址空间, 用户虚拟地址): 同一进程的线程共用地址空间, 虚拟地址相同就是同一个变量。
+ * 只有一把全局锁、唤醒时扫描进程表: 进程数只有N_PROC, 足够简单。
+ */
+static spinlock_t futex_lk;
+static char futex_chan; // 所有futex等待者都睡在这个地址上, 再用(mm, futex_addr)区分
+
+void futex_init(void)
+{
+    spinlock_init(&futex_lk, "futex");
+}
+
+int futex_wait(uint64 addr, uint32 val)
+{
+    proc_t *p = myproc();
+    uint32 cur;
+
+    spinlock_acquire(&futex_lk);
+    if (uvm_copyin(p->mm->pgtbl, (uint64)&cur, addr, sizeof(cur)) < 0) {
+        spinlock_release(&futex_lk);
+        return -1;
+    }
+    if (cur != val) { /* 值已经变了: 不睡, 让用户态重新检查 */
+        spinlock_release(&futex_lk);
+        return -1;
+    }
+    if (proc_signal_pending(p)) {
+        spinlock_release(&futex_lk);
+        proc_mark_interrupted();
+        return -1;
+    }
+    p->futex_addr = addr;
+    proc_sleep(&futex_chan, &futex_lk); /* 被futex_wake或信号叫醒 */
+    p->futex_addr = 0;
+    spinlock_release(&futex_lk);
+    return 0;
+}
+
+int futex_wake(uint64 addr, int n)
+{
+    proc_t *me = myproc();
+    int woken = 0;
+
+    spinlock_acquire(&futex_lk);
+    for (int i = 0; i < N_PROC && woken < n; i++) {
+        proc_t *q = &proc_list[i];
+        if (q == me)
+            continue;
+        spinlock_acquire(&q->lk);
+        if (q->state == SLEEPING && q->sleep_space == &futex_chan && q->mm == me->mm && q->futex_addr == addr) {
+            q->futex_addr = 0; /* 已经被叫醒, 下一次futex_wake不再算它 */
+            q->state = RUNNABLE;
+            sched_make_runnable(q, SCHED_WAKEUP);
+            woken++;
+        }
+        spinlock_release(&q->lk);
+    }
+    spinlock_release(&futex_lk);
+    return woken;
+}
