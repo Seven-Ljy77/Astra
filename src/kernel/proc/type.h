@@ -210,6 +210,7 @@ typedef struct proc
     uint64 sys_a0;               // 系统调用的第一个参数 (返回值会覆盖a0, 重新执行时要恢复)
     bool sys_intr;               // 这次系统调用中, 某个可中断的等待因为信号而提前放弃了 (还没有做任何事)
     bool sys_restart;            // 上一次系统调用可以在进程继续运行后重新执行
+    struct file *sys_file;       // 这次系统调用通过arg_fd取到的文件, 持有一个引用, 系统调用结束时放开 (Astra拓展十二)
 
     /*
         线程 (Astra拓展十二, 见proc/thread.c): 同一进程的线程组成线程组, 组长是主线程, 进程号就是组长的pid

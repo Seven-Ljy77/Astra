@@ -280,6 +280,7 @@ proc_t *proc_alloc(mm_t *share_mm)
         p->group_exiting = false;
         p->futex_addr = 0;
         p->group_stop = false;
+        p->sys_file = NULL;
         p->kstack = KSTACK(i);
         memset(&p->ctx, 0, sizeof(p->ctx));
         p->ctx.sp = p->kstack + PGSIZE;

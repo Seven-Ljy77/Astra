@@ -168,7 +168,7 @@ MMAP_END ── mmap 区域 (线程栈由用户库在这里分配)
 - **条件变量** `cond_t`：一个计数器 `seq`。等待者记下 `seq`，释放锁后在 `seq` 上 `FUTEX_WAIT`；如果在释放锁和睡下之间有人 signal，`seq` 已经变了，`FUTEX_WAIT` 立即返回，不会漏掉唤醒。
 - **`thread_create / thread_join`**：用 `mmap` 分配 64KB 的线程栈（懒分配），把用户函数和参数放在栈顶；`join` 之后由 join 的一方 `munmap` 这个栈，因为线程不能释放自己正在用的栈。
 
-## 12.8 信号、作业控制、fork 与 exec
+## 12.8 信号、作业控制、文件描述符、fork 与 exec
 
 | 情况 | 行为 |
 | --- | --- |
@@ -180,6 +180,14 @@ MMAP_END ── mmap 区域 (线程栈由用户库在这里分配)
 | 信号屏蔽字、待处理的信号 | 每个线程各自一份 |
 | `fork` | 子进程只有调用者这一个线程（与 POSIX 一致） |
 | `exec` | 只允许主线程调用；先结束其他线程，再加载新程序 |
+
+### 文件描述符被另一个线程关闭
+
+单线程时，系统调用通过 fd 取到 `file_t` 指针后可以一直用到返回，因为只有它自己能 `close`。多线程时，线程 A 阻塞在 `read(fd)` 上，线程 B 可以 `close(fd)`：如果这是最后一个引用，`file_t`（以及管道、inode）会被释放，A 醒来后使用的是已经释放的对象。
+
+做法与 Linux 相同：`arg_fd` 在文件表的锁内取出 `file_t` 并加一个引用，记在 `proc_t.sys_file` 上；系统调用返回后由 `syscall()` 统一放开。`close` 只是把 fd 从表里拿掉，阻塞在 `read` 上的线程照常完成，最后一个引用在它返回时才放开。每个系统调用最多调用一次 `arg_fd`，所以 9 个用到 fd 的系统调用都不需要修改。
+
+放开时有一个细节：最后一次释放可能要释放 inode、写磁盘，必须在文件系统操作（`begin_op`）之内。`read`、`write` 等不在文件系统操作里，所以放开时先用 `file_put_if_shared` 尝试：引用数大于 1 就直接减 1（通常情况，不需要开启事务）；只有它是最后一个引用时，才在 `begin_op/end_op` 之内调用 `file_close`。
 
 `exec` 结束其他线程（`thread_exec_prepare`）放在系统调用分发处、文件系统操作（`begin_op`）**之前**。如果放在 `proc_exec` 里，会形成死锁：`exec` 已经在一个文件系统操作中，被杀的线程可能正在 `begin_op` 里等日志提交，而提交要等所有进行中的操作（包括 `exec` 的）结束。等待期间置位 `group_exiting`：被杀的线程走 `proc_exit` 时不会把自己的退出当成整个进程的退出。
 
@@ -216,10 +224,14 @@ process 38 killed
 [ ok ] SIGCONT continues all of them
 exec from a multithreaded process
 [ ok ] fork copies only the calling thread; exec ends the other threads
+       close returned 0, write returned 2, the blocked read returned 2
+[ ok ] closing an fd another thread is reading from: the read still completes
 all checks passed
 ```
 
 中间 3 行内核输出是第 7 项预期的结果：`munmap` 之后写入的线程缺页，整个进程被终止。
+
+最后一项（第 11 项）：子进程的一个线程阻塞在管道读端的 `read` 上，主线程 `close` 读端，紧接着新建两个管道（复用刚空出的文件表项），再往原管道写入 `"hi"`，然后关闭写端。正常情况下读线程读到这 2 个字节。作为对照，临时去掉 `arg_fd` 中加引用的那一行重新运行：`close` 时读端就被真正关闭，写入失败，关闭写端后管道两端都已关闭，管道所在的页面被释放，而读线程仍睡在这个管道上。实际结果是测试卡住、200 秒后超时。卡住的具体原因推测是释放的页面被紧接着新建的管道重新使用，读线程醒来后看到的是"新管道"的状态而继续等待（没有进一步验证）。
 
 连续运行 5 次全部通过，其中每次变化的数字：
 
@@ -244,8 +256,9 @@ all checks passed
 | `src/kernel/proc/thread.c` | `proc_clone`、`thread_join`、`thread_exit`、futex |
 | `src/kernel/proc/proc.c` | `files_t`；线程组的退出（`proc_exit`、`thread_finish`、`group_kill_others`）、`waitpid` 回收线程、`thread_exec_prepare`、fork 复制页表时加锁并刷新 |
 | `src/kernel/proc/signal.c` | 发给进程的信号选一个线程、`SIGCONT` 继续全部线程、停止的转发、处理方式与进程组作用于整个进程 |
+| `src/kernel/fs/fs.c` | `file_put_if_shared`：放开一个不是最后一个的引用 |
 | `src/kernel/proc/exec.c` | 新建并换上 `mm_t` |
-| `src/kernel/syscall/` | 系统调用 56~60；`getpid` 返回组长的 pid；`brk` 加锁；`exec` 之前结束其他线程；fd 表的修改加锁 |
+| `src/kernel/syscall/` | 系统调用 56~60；`getpid` 返回组长的 pid；`brk` 加锁；`exec` 之前结束其他线程；fd 表的修改加锁；`arg_fd` 取文件时加引用、系统调用结束后放开 |
 | `src/kernel/trap/trap_user.c` | 把线程自己的 `tf_va` 交给 trampoline |
 | `src/user/thread.c` | `thread_create/join/self`、`mutex_t`、`cond_t` |
 | `src/user/test_18.c` | 测试 |
@@ -259,7 +272,6 @@ all checks passed
 - 线程栈固定 64KB，下面没有保护页：栈溢出会写到相邻的 mmap 区域，而不是缺页。没有线程局部存储（`tp` 寄存器）。
 - futex 只有一把全局锁，唤醒时扫描整个进程表；没有超时；只支持同一进程内（Astra 没有进程间共享内存）。
 - TLB 刷新不区分地址，也不记录线程在哪些核上运行过，直接刷新其他所有核的全部 TLB；没有使用 ASID。
-- 一个线程正在使用某个 fd（例如阻塞在 `read` 上），另一个线程 `close` 同一个 fd：系统调用拿到的 `file_t` 指针没有额外的引用，可能在使用期间被释放。Linux 在系统调用期间持有 file 的引用。
 - 信号：没有发给指定线程的 `tgkill`（`kill` 的目标恰好是某个线程号时，信号发给那个线程）；没有进程级的待处理信号，发给进程的信号直接挂在选中的那个线程上，即使它屏蔽了这个信号也不会改投别的线程。
 - 组长已经 `thread_exit`、其他线程还在运行时，进程被停止不会通过 `waitpid` 报告给父进程（停止状态是从组长上读的）。
 - `waitpid` 设计上允许任何线程调用：它睡在组长上，子进程退出时叫醒组长所在线程组中所有在等待的线程。但 `test_18` 只在主线程里调用过 `waitpid`，非主线程调用的情况没有测试。

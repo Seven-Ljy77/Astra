@@ -160,6 +160,15 @@ static int keep_writing(void *arg)
 	return 0;
 }
 
+/* ---------- 11. 一个线程阻塞在read上, 另一个线程close同一个fd ---------- */
+static uint32 close_fds[2];
+static char close_buf[8];
+
+static int blocked_reader(void *arg)
+{
+	return (int)sys_read(close_fds[0], sizeof(close_buf), close_buf);
+}
+
 /* ---------- 8. 并行加速 ---------- */
 static uint64 work(uint64 n)
 {
@@ -377,6 +386,27 @@ void main(int argc, char *argv[])
 	st = 1;
 	sys_waitpid(child, &st, 0);
 	check(st == 0 && nproc_used() == before, "fork copies only the calling thread; exec ends the other threads");
+
+	/* 11. close不影响正在使用这个fd的线程: 文件在系统调用期间持有引用 */
+	child = (int)sys_fork();
+	if (child == 0) {
+		sys_pipe(close_fds);
+		int t = thread_create(blocked_reader, 0);
+		sys_sleep(2); /* 读线程已经阻塞在read里 */
+		int rc = (int)sys_close(close_fds[0]);
+		uint32 other[4];
+		sys_pipe(other); /* 复用刚空出的文件表项 */
+		sys_pipe(other + 2);
+		int w = (int)sys_write(close_fds[1], 2, "hi");
+		sys_close(close_fds[1]); /* 万一读端已经没了, 让读线程读到EOF而不是一直等 */
+		int got = -1;
+		thread_join(t, &got);
+		fprintf(STDOUT, "       close returned %d, write returned %d, the blocked read returned %d\n", rc, w, got);
+		sys_exit(rc == 0 && w == 2 && got == 2 && close_buf[0] == 'h' && close_buf[1] == 'i' ? 0 : 1);
+	}
+	st = 1;
+	sys_waitpid(child, &st, 0);
+	check(st == 0, "closing an fd another thread is reading from: the read still completes");
 
 	if (fails == 0)
 		fprintf(STDOUT, "all checks passed\n");

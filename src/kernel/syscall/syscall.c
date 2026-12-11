@@ -117,6 +117,17 @@ void syscall()
         p->sys_intr = false;
         p->tf->a0 = syscalls[sys_num]();
         p->sys_restart = p->sys_intr && sys_num != SYS_sigreturn && sys_num != SYS_exec;
+        /* 放开arg_fd取文件时加的引用 (见arg_fd) */
+        file_t *held = p->sys_file;
+        p->sys_file = NULL;
+        if (held != NULL && !op && !file_put_if_shared(held)) {
+            /* 文件在这次系统调用期间被别的线程关闭了, 这是最后一个引用: 释放inode可能写磁盘, 要在文件系统操作之内 */
+            begin_op();
+            file_close(held);
+            end_op();
+        } else if (held != NULL && op) {
+            file_close(held);
+        }
         if (op)
             end_op();
     }
@@ -177,8 +188,13 @@ int arg_str(int n, char *buf, int maxlen)
     return uvm_copyin_str(p->mm->pgtbl, (uint64)buf, addr, maxlen);
 }
 
-// 读取 n 号参数作为文件描述符, 返回它对应的文件
-// 成功返回0 (pfd和pfile不为NULL时被填充), fd越界或者没有打开返回-1
+/*
+    读取 n 号参数作为文件描述符, 返回它对应的文件
+    成功返回0 (pfd和pfile不为NULL时被填充), fd越界或者没有打开返回-1
+    多线程 (Astra拓展十二): 另一个线程可能在这次系统调用期间close同一个fd。所以在文件表的锁内取出文件并加一个引用,
+    记在proc->sys_file上, 由syscall()在系统调用结束后放开; 文件因此在使用期间不会被释放 (与Linux相同,
+    close只是把fd从表里拿掉, 阻塞在read上的线程不受影响)。每个系统调用最多调用一次arg_fd
+*/
 int arg_fd(int n, uint32 *pfd, file_t **pfile)
 {
     uint32 fd;
@@ -188,7 +204,14 @@ int arg_fd(int n, uint32 *pfd, file_t **pfile)
     if (fd >= N_OPEN_FILE_PER_PROC)
         return -1;
 
-    file = myproc()->files->open_file[fd];
+    proc_t *p = myproc();
+    assert(p->sys_file == NULL, "arg_fd: called twice in one syscall");
+    files_t *f = p->files;
+    spinlock_acquire(&f->lk);
+    file = f->open_file[fd];
+    if (file != NULL)
+        p->sys_file = file_dup(file);
+    spinlock_release(&f->lk);
     if (file == NULL)
         return -1;
 

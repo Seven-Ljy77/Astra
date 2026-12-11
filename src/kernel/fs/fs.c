@@ -100,6 +100,20 @@ void file_close(file_t *file)
 		inode_put(ip); /* 可能触发inode的删除(读写磁盘), 不能持自旋锁 */
 }
 
+/*
+	放开一个引用, 但不做最后一次释放: 引用数大于1时减1并返回true; 否则什么也不做, 返回false
+	调用者在返回false时应当在文件系统操作(begin_op)之内调用file_close, 因为最后一次释放可能要写磁盘
+*/
+bool file_put_if_shared(file_t *file)
+{
+	spinlock_acquire(&lk_file_table);
+	bool shared = file->ref > 1;
+	if (shared)
+		file->ref--;
+	spinlock_release(&lk_file_table);
+	return shared;
+}
+
 /* 读取文件内容, 返回读到的字节数量 */
 uint32 file_read(file_t* file, uint32 len, uint64 dst, bool is_user_dst)
 {

@@ -88,6 +88,7 @@ uint32 file_read(file_t* file, uint32 len, uint64 dst, bool is_user_dst);
 uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src);
 uint32 file_lseek(file_t *file, uint32 lseek_offset, uint32 lseek_flag);
 file_t* file_dup(file_t* file);
+bool file_put_if_shared(file_t *file); // 放开一个不是最后一个的引用
 uint32 file_get_stat(file_t* file, uint64 user_dst);
 void fs_init();
 
