@@ -325,16 +325,19 @@ fsck: $(FSCK)
 	$(FSCK) $(DISKIMG)
 
 # 自动化测试 (日志保存在test-logs/下, 详见docs/testing.md); 它们会反复make clean, 运行时不要同时在这个目录里构建
-#   make test [RUST=0] [FSLOG=0] [TESTS="9 15"]   回归: 依次运行test_1 ~ test_15
+#   make test [RUST=0] [FSLOG=0] [TESTS="9 15"]   回归: 依次运行src/user下全部的test_N
 #   make labtest                                 lab7/lab8的测试(TEST=1~7)与scripts/expected下的标准输出比对
 #   make crashtest [ALL=1]                       断电实验 (默认每隔5次写盘取一个断电点, ALL=1时取全部)
-.PHONY: test labtest crashtest
+#   make jobtest                                 作业控制的按键测试 (Ctrl-Z、jobs、fg、bg, 拓展十一)
+.PHONY: test labtest crashtest jobtest
 test:
 	scripts/regress.sh $(if $(filter command line,$(origin RUST)),RUST=$(RUST)) $(if $(filter command line,$(origin FSLOG)),FSLOG=$(FSLOG))
 labtest:
 	scripts/labtest.sh
 crashtest:
 	STEP=$(if $(filter 1,$(ALL)),1,5) scripts/crashtest.sh 1 test-logs/crashtest
+jobtest:
+	scripts/jobctl.sh test-logs/jobctl.log
 
 # 清理目标：删除输出目录
 clean:

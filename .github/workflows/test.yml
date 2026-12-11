@@ -27,6 +27,8 @@ jobs:
             cmd: make labtest
           - name: crash test (sample)
             cmd: make crashtest
+          - name: job control keys
+            cmd: make jobtest
     steps:
       - uses: actions/checkout@v4
 
