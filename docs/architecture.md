@@ -88,12 +88,13 @@ OpenSBI (M-mode)
 0x8000_0000  OpenSBI
 0x8020_0000  KERNEL_BASE   内核代码 (.text, 只读可执行)
              KERNEL_DATA   内核数据 (.rodata .data .bss, 含 buffer 节点表、进程表等静态数组)
-             ALLOC_BEGIN   ┬ 内核页区: KERN_PAGES = 1024 页 (4MB) —— 页表、trapframe、内核栈、管道、exec 缓冲
-                           ┴ 用户页区: 其余页面 —— 用户数据页、buffer 的数据页; 每页一个引用计数 (COW 共享)
+             ALLOC_BEGIN   ┬ 内核页区: KERN_PAGES = 1024 页 (4MB) —— 页表、trapframe、内核栈、管道、exec 缓冲、buffer 的数据页
+                           ┴ 用户页区: 其余页面 —— 用户数据页; 每页一个引用计数 (COW 共享)
              ALLOC_END = KERNEL_BASE + 128MB
 ```
 
 两个区域各自用一条空闲页链表管理（`mem/pmem.c`），空闲页的前 8 字节就是链表指针。
+任何一个区域用完都不会让内核 panic：系统调用返回 -1，缺页时只终止申请不到内存的进程；内核页用完时先让 buffer 交还不活跃的页面（[拓展十](extensions/10-oom.md)）。
 
 ### 3.2 内核虚拟地址空间（`mem/kvm.c`）
 
@@ -198,4 +199,5 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 | `test_11` | 信号、进程组 | [拓展七](extensions/07-signal.md) |
 | `test_12` ~ `test_14` | 汇编器、C 语言 450 项检查、与 GCC 编译结果对比 | [拓展八](extensions/08-gcc.md) |
 | `test_15` | 文件系统日志：合并写入、大写入拆分、并发写入、删除 | [拓展九](extensions/09-fs-log.md) |
+| `test_16` | 内核页、用户页耗尽时 fork 失败、进程被终止而内核继续运行；磁盘缓冲区交还页面 | [拓展十](extensions/10-oom.md) |
 | `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |

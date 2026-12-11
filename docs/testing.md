@@ -8,7 +8,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 
 | 命令 | 内容 | 判断标准 | 本机耗时（参考） |
 | --- | --- | --- | --- |
-| `make test` | 依次构建并运行 `/test/test_1` ~ `test_15` | initcode 打印 `test sucess` | 136 秒 |
+| `make test` | 依次构建并运行 `/test/test_1` ~ `test_16`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 136 秒 |
 | `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 143 秒 |
 | `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 143 秒 |
 | `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 92 秒 |

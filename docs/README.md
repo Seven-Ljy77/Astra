@@ -31,7 +31,8 @@ docs/
     ├── 07-signal.md
     ├── 08-gcc.md
     ├── 09-fs-log.md
-    └── 10-references.md
+    ├── 10-oom.md
+    └── 11-references.md
 ```
 
 ## 拓展改造
@@ -50,7 +51,8 @@ docs/
 | [7 信号机制与 Ctrl-C](extensions/07-signal.md) | 信号的发送与投递、用户处理函数与 sigreturn、处理期间屏蔽、128+sig 退出码；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `proc/signal.c` `lib/console.c` `trap/trap_user.c` `user/sh.c` | 修改 46 `kill`，新增 49 `signal` 50 `sigreturn` 51 `setpgid` 52 `tcsetpgrp` | `test_11`、Ctrl-C 按键脚本 | — |
 | [8 C 编译器 gcc](extensions/08-gcc.md) | 在 Astra 里编译 C 程序：预处理、语法分析、栈式代码生成、两遍汇编器、ELF 输出，去掉未用到的代码；磁盘上的头文件与 libc；`mkfs` 支持一级间接映射 | `src/user/gcc/` `src/user/sysroot/` `src/mkfs/mkfs.c` | — | `test_12`（汇编器）、`test_13`（450 项语言检查与错误用例）、`test_14`（与 GCC 编译结果对比）、`make gcc-asmcheck` | — |
 | [9 文件系统日志](extensions/09-fs-log.md) | 事务与日志、带校验和的提交记录、位图块单独预留、延迟提交（写回）与 `update` 进程；断电实验与宿主机 `fsck`；lab7 测试调用只在 `TEST≠0` 时提供 | `fs/log.c` `fs/buffer.c` `fs/fs.c` `src/mkfs/fsck.c` `scripts/crashtest.sh` | 53 `sync` 54 `fsstat` 55 `crash`，23~34 改为只在 `TEST≠0` 时提供 | `test_15`、断电实验、`fsbench` | `FSLOG=0`、`CRASH=1` |
-| [10 引用说明](extensions/10-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
+| [10 内存耗尽时不 panic](extensions/10-oom.md) | 页表页申请失败时错误逐层传回：fork/exec/brk 返回 -1，缺页时只终止该进程；内核页耗尽时磁盘缓冲区交还页面；修复栈增长失败后的重复映射 | `mem/kvm.c` `mem/pmem.c` `mem/uvm.c` `proc/proc.c` `fs/buffer.c` | — | `test_16` | — |
+| [11 引用说明](extensions/11-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
 
 对照开关是编译选项，切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。
 
