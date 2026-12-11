@@ -57,6 +57,8 @@ docs/                                                      设计文档
 ## 文档
 
 - [docs/README.md](docs/README.md)：文档索引与阅读顺序
+- [docs/highlights.md](docs/highlights.md)：设计总览——整体思路、重点与创新点、功能测试与性能数据汇总
+- [docs/teaching.md](docs/teaching.md)：教学使用指南——按主题的阅读路线、课堂对照实验、练习题
 - [docs/architecture.md](docs/architecture.md)：架构总览（模块分层、启动流程、地址空间、系统调用路径、文件系统格式、测试一览）
 - [docs/labs.md](docs/labs.md)：lab1~lab9 各阶段的功能、实现要点与验证结果
 - [docs/extensions/](docs/README.md#拓展改造)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）、拓展七（信号机制与 Ctrl-C）、拓展八（C 编译器 gcc）、拓展九（文件系统日志）、拓展十（内存耗尽时不 panic）、拓展十一（作业控制）与拓展十二（线程）的设计、测试与数据，每章一个文件
