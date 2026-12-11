@@ -269,8 +269,20 @@ void virtio_disk_intr()
 {
     spinlock_acquire(&disk.vdisk_lock);
 
+    /*
+        先应答中断, 再处理已完成的请求 (与新版 xv6 相同)。
+        原来的顺序是"处理完 used 环之后再应答": 如果在两者之间又有一个请求完成, 设备为它发出的中断
+        会被这次应答一起清掉, 而它又没有被处理 —— 等待它的进程永远睡下去。
+        只有两个请求同时在途时才会发生 (两个核同时读写磁盘), 断电实验之后的回归 (test_15, FSLOG=0) 中
+        约 3/8 的概率卡在两个进程同时写文件的地方。
+        应答之后再完成的请求会触发新的中断, 不会丢失。
+    */
+    *R(VIRTIO_MMIO_INTERRUPT_ACK) = *R(VIRTIO_MMIO_INTERRUPT_STATUS) & 0x3;
+    __sync_synchronize(); /* 设备写的 used 环要在应答之后读 */
+
     while ((disk.used_idx % VIRTIO_NUM) != (disk.used->id % VIRTIO_NUM))
     {
+        __sync_synchronize();
         int id = disk.used->elems[disk.used_idx].id;
 
         if (disk.info[id].status != 0)
@@ -281,7 +293,6 @@ void virtio_disk_intr()
 
         disk.used_idx = (disk.used_idx + 1) % VIRTIO_NUM;
     }
-    *R(VIRTIO_MMIO_INTERRUPT_ACK) = *R(VIRTIO_MMIO_INTERRUPT_STATUS) & 0x3;
 
     spinlock_release(&disk.vdisk_lock);
 }
