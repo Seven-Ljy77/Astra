@@ -190,11 +190,15 @@ cr:
 	sed "s/:1234/:$(GDBPORT)/" < $^ > $@
 
 # 运行目标：先构建再启动QEMU
-.PHONY: build run run-keep debug clean fsck
+.PHONY: build run run-keep disk debug clean fsck
 ifeq ($(PLATFORM),qemu)
 run: build $(MKFS)
 	$(MKFS) $(DISKIMG) $(MKFS_FILES)
 	$(QEMU) $(QEMUOPTS)
+
+# 只生成磁盘映像, 不启动 (scripts/crashtest.sh 使用)
+disk: build $(MKFS)
+	$(MKFS) $(DISKIMG) $(MKFS_FILES)
 
 # 用上一次的磁盘映像启动 (不重新生成): 检查重启后文件是否还在、日志是否被重放
 run-keep: build
