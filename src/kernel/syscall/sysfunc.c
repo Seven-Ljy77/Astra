@@ -441,10 +441,13 @@ uint64 sys_dup()
     if (arg_fd(0, NULL, &file) < 0)
         return -1;
 
-    uint32 new_fd = alloc_fd(file);
-    if (new_fd == (uint32)-1)
-        return -1;
+    /* 先加引用再放进表: 一放进去别的线程就能关闭它, 那时引用数必须已经算上这一项 */
     file_dup(file);
+    uint32 new_fd = alloc_fd(file);
+    if (new_fd == (uint32)-1) {
+        file_close(file); /* 不会是最后一个引用: arg_fd还持有一个 */
+        return -1;
+    }
     return new_fd;
 }
 

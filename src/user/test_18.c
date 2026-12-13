@@ -447,6 +447,24 @@ void main(int argc, char *argv[])
 	}
 	check(ok, "failing pipe() racing with close: no double free, no leak");
 
+	/* 13. dup的同时另一个线程关闭新旧两个fd */
+	child = (int)sys_fork();
+	if (child == 0) {
+		stop_bg = 0;
+		int t = thread_create(close_loop, 0);
+		for (int i = 0; i < 100000; i++) {
+			uint32 fd = sys_open("/", OPEN_READ);
+			sys_dup(fd);
+			sys_close(fd);
+		}
+		stop_bg = 1;
+		thread_join(t, 0);
+		sys_exit(0);
+	}
+	st = 1;
+	sys_waitpid(child, &st, 0);
+	check(st == 0, "dup() racing with close of both fds: no use after free");
+
 	if (fails == 0)
 		fprintf(STDOUT, "all checks passed\n");
 	else
