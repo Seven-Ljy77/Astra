@@ -14,7 +14,7 @@ flowchart TB
         SH["sh / vim / ls cat grep ...<br/>src/user"]
         GCC["gcc 编译器<br/>src/user/gcc"]
         LIBC["系统调用封装 syscall.c<br/>磁盘上的 libc.c"]
-        TEST["test_1 ~ test_14"]
+        TEST["test_1 ~ test_18"]
     end
 
     subgraph K["内核 (S-mode)"]
@@ -50,13 +50,13 @@ flowchart TB
 | `src/kernel/arch` | CSR 读写、SBI 调用（HSM、TIME、IPI、SRST） | `method.h` `sbi.c` | lab1 |
 | `src/kernel/lib` | 串口、控制台（行模式/原始模式、前台进程组）、`printf` | `uart.c` `console.c` `print.c` | lab1、lab9、拓展二/七 |
 | `src/kernel/lock` | 自旋锁（中断嵌套计数）、睡眠锁 | `spinlock.c` `sleeplock.c` | lab2 |
-| `src/kernel/mem` | 物理页与引用计数、内核页表、用户页表、缺页处理、mmap 区域 | `pmem.c` `kvm.c` `uvm.c` `mmap.c` | lab2、lab5、拓展一 |
+| `src/kernel/mem` | 物理页与引用计数、内核页表、用户页表、缺页处理、mmap 区域、可共享的地址空间对象与跨核 TLB 刷新 | `pmem.c` `kvm.c` `uvm.c` `mmap.c` `mm.c` | lab2、lab5、拓展一/十/十二 |
 | `src/kernel/trap` | trampoline、用户/内核 trap 处理、PLIC、时钟 | `trampoline.S` `trap.S` `trap_user.c` `trap_kernel.c` `plic.c` `timer.c` | lab3、lab4 |
-| `src/kernel/proc` | 进程表、fork/exit/wait、睡眠与唤醒、调度器、exec、信号 | `proc.c` `sched.c` `exec.c` `signal.c` `swtch.S` | lab4~6、lab9、拓展三/四/七 |
+| `src/kernel/proc` | 进程表、fork/exit/wait、睡眠与唤醒、调度器、exec、信号、线程与 futex | `proc.c` `sched.c` `exec.c` `signal.c` `thread.c` `swtch.S` | lab4~6、lab9、拓展三/四/七/十一/十二 |
 | `src/kernel/syscall` | 系统调用表与参数读取 | `syscall.c` `sysfunc.c` | lab5 起 |
 | `src/kernel/fs` | 磁盘驱动、块缓冲、日志、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `log.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二/九 |
 | `src/kernel/rust` | Rust 部分：ELF 解析、输出与 panic 桥接 | `src/elf.rs` `src/console.rs` | 拓展五/六 |
-| `src/user` | initcode、系统调用封装、shell 与工具、测试程序 | `initcode.c` `syscall.c` `sh.c` `vim.c` `test_*.c` | lab4 起、拓展二/四/七 |
+| `src/user` | initcode、系统调用封装、shell 与工具、测试程序 | `initcode.c` `syscall.c` `sh.c` `vim.c` `thread.c` `test_*.c` | lab4 起、拓展二/四/七/九/十一/十二 |
 | `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `asm.c` `elf.c` | 拓展八 |
 | `src/user/sysroot` | 磁盘上的头文件、C 库、示例与编译器测试 | `include/` `lib/libc.c` `demo/` `cctest/` | 拓展八 |
 | `src/mkfs` | 在宿主机上生成磁盘映像；检查磁盘一致性 | `mkfs.c` `fsck.c` | lab7 起、拓展二/八/九 |
@@ -136,7 +136,7 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 ```
 
 内核读写用户内存一律通过 `uvm_copyin / uvm_copyout / uvm_copyin_str`：它们逐页检查用户页表的权限，遇到懒分配页或 COW 页时先调用 `uvm_fault()`，地址非法时返回 -1，而不是让内核出错。
-系统调用号的完整列表见 `src/user/syscall_num.h`（1~55；其中 23~34 是 lab7 测试用的块/缓冲区接口，只在 `make run TEST=1~7` 时提供）。
+系统调用号的完整列表见 `src/user/syscall_num.h`（1~60；其中 23~34 是 lab7 测试用的块/缓冲区接口，只在 `make run TEST=1~7` 时提供）。
 会修改磁盘的系统调用在分发处包在一个文件系统操作（`begin_op / end_op`）里，见[拓展九 9.5 节](extensions/09-fs-log.md)。
 
 ## 5 进程与调度
@@ -182,7 +182,7 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 
 ### 6.3 磁盘映像的内容
 
-`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc）、`/test`（test_1 ~ test_14）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试），`/dev` 由内核启动时创建。
+`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc）、`/test`（test_1 ~ test_18）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试），`/dev` 由内核启动时创建。
 
 ## 7 测试一览
 

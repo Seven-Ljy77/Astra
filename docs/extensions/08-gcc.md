@@ -34,16 +34,16 @@ crt0.s、用户的 .s ───────────────────�
 
 | 文件 | 行数 | 内容 |
 | --- | --- | --- |
-| `src/user/gcc/main.c` | 324 | 驱动程序：命令行选项、调度各阶段、可达性分析、写出文件 |
-| `src/user/gcc/lex.c` | 511 | 词法分析：token、字符串/字符常量与转义、整数常量的类型、错误信息（带源码行和 `^` 指示） |
-| `src/user/gcc/cpp.c` | 937 | 预处理器：`#include`、对象宏/函数宏、`#` 与 `##`、可变参数宏、`#if` 表达式、条件编译、`__FILE__`/`__LINE__` |
-| `src/user/gcc/parse.c` | 2591 | 递归下降语法分析，生成 AST；作用域、声明、初始化器、常量表达式求值 |
-| `src/user/gcc/type.c` | 300 | 类型系统：整数提升、通常算术转换、给 AST 节点标注类型 |
-| `src/user/gcc/codegen.c` | 956 | 由 AST 生成 RISC-V 汇编文本 |
-| `src/user/gcc/asm.c` | 1475 | 两遍汇编器：RV64IM + Zicsr、伪指令、数据伪指令、数字局部标签 |
-| `src/user/gcc/elf.c` | 134 | 写出 ELF 可执行文件（程序头、节头、符号表） |
-| `src/user/gcc/util.c` `sys.c` `gcc.h` | 470 + 166 + 406 | 内存分配（arena）、字符串、Buf/Vec/HashMap；Astra 与宿主机两套系统接口 |
-| `src/user/sysroot/lib/libc.c` | 1590 | C 标准库 |
+| `src/user/gcc/main.c` | 328 | 驱动程序：命令行选项、调度各阶段、可达性分析、写出文件 |
+| `src/user/gcc/lex.c` | 515 | 词法分析：token、字符串/字符常量与转义、整数常量的类型、错误信息（带源码行和 `^` 指示） |
+| `src/user/gcc/cpp.c` | 941 | 预处理器：`#include`、对象宏/函数宏、`#` 与 `##`、可变参数宏、`#if` 表达式、条件编译、`__FILE__`/`__LINE__` |
+| `src/user/gcc/parse.c` | 2595 | 递归下降语法分析，生成 AST；作用域、声明、初始化器、常量表达式求值 |
+| `src/user/gcc/type.c` | 304 | 类型系统：整数提升、通常算术转换、给 AST 节点标注类型 |
+| `src/user/gcc/codegen.c` | 960 | 由 AST 生成 RISC-V 汇编文本 |
+| `src/user/gcc/asm.c` | 1479 | 两遍汇编器：RV64IM + Zicsr、伪指令、数据伪指令、数字局部标签 |
+| `src/user/gcc/elf.c` | 138 | 写出 ELF 可执行文件（程序头、节头、符号表） |
+| `src/user/gcc/util.c` `sys.c` `gcc.h` | 474 + 170 + 410 | 内存分配（arena）、字符串、Buf/Vec/HashMap；Astra 与宿主机两套系统接口 |
+| `src/user/sysroot/lib/libc.c` | 1628 | C 标准库 |
 | `src/user/sysroot/lib/crt0.s` | 31 | 程序入口 `_start`、`__syscall`、信号返回跳板 `__sigreturn` |
 | `src/user/sysroot/include/` | 18 个文件，453 行 | `stdio.h` `stdlib.h` `string.h` `ctype.h` `stdarg.h` `stddef.h` `stdint.h` `stdbool.h` `limits.h` `assert.h` `errno.h` `unistd.h` `fcntl.h` `signal.h` `time.h` `sys/stat.h` `sys/wait.h` `astra.h` |
 
@@ -145,7 +145,7 @@ asmcheck: identical (1908 bytes of .text, 477 source lines)
 ```
 /
 ├── bin/     sh ls cat vim ... gcc
-├── test/    test_1 ~ test_14
+├── test/    test_1 ~ test_18
 ├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
 ├── lib/     crt0.s libc.c
 ├── demo/    hello.c sort.c files.c pipe.c signal.c calc.c life.c wordfreq.c bench.c  以及它们的参照版本 *.ref

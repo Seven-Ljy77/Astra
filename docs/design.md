@@ -30,7 +30,7 @@
   - 进程的工作目录被删除后（目录 inode 仍被引用），还能在其中创建文件、目录和链接；新文件没有任何目录项指向它，成为永远无法回收的孤儿 inode。现在父目录 `nlink == 0` 时拒绝，与 Linux 返回 `ENOENT` 一致；
   - 路径中超过 59 字节的名字被截断后照常使用（两个不同的长名字会指向同一个文件）。现在直接失败，与 Linux 返回 `ENAMETOOLONG` 一致。
   - 两处都先写测试、在修正前的内核上确认失败（4 项 FAIL），修正后通过。
-- **第三轮审查**（2026-12-13）修正了 5 项缺陷，`test_5`、`test_13`（`c_libc.c`）和 `test_18` 增加相应检查。每项都先写测试，在修正前的代码上确认失败：
+- **第三轮审查**（2026-12-13）修正了 5 项缺陷，`test_5`（增加到 47 项）、`test_13`（`c_libc.c`）和 `test_18` 增加相应检查。每项都先写测试，在修正前的代码上确认失败：
 
   | 问题 | 修正前实测 | 修正 |
   | --- | --- | --- |
@@ -48,7 +48,7 @@
 | 拓展 | 内容 | 测试 |
 | --- | --- | --- |
 | [一 写时复制与懒分配](extensions/01-cow-lazy.md) | fork 不复制数据页；堆、mmap、栈按需分配；统一的缺页处理 | `test_6` |
-| [二 管道与 shell](extensions/02-pipe-shell.md) | 管道、重定向、控制台原始模式；带行编辑与 Tab 补全的 shell；`cat` `grep` `wc` `cp` `mv` 等工具与类 vim 编辑器 | `test_7`、按键脚本 |
+| [二 管道与 shell](extensions/02-pipe-shell.md) | 管道、重定向、控制台原始模式；带行编辑、Tab 补全与 `&&` 的 shell；`cat` `grep` `wc` `cp` `mv` 等工具与类 vim 编辑器 | `test_7`、按键脚本 |
 | [三 MLFQ 调度器](extensions/03-mlfq.md) | 4 级反馈队列、降级、睡眠保持级别、周期提升、IPI 抢占、`wfi` 空闲；`SCHED=rr` 可回到轮转调度 | `test_8` |
 | [四 系统信息与进程管理](extensions/04-proc-mgmt.md) | `uname` `free` `df` `ps` `kill` `uptime` `sleep` 命令；shell 后台任务 `&` 与 `jobs`、`waitpid` | `test_9` |
 | [五 Rust 模块接入](extensions/05-rust-build.md) | Rust `no_std` 静态库与 C 链接进同一个内核；双向调用、输出与 panic 桥接；`RUST=0` 可退回纯 C | 启动与完整回归 |
@@ -59,7 +59,7 @@
 | [十 内存耗尽时不 panic](extensions/10-oom.md) | 原来页表页（内核页）耗尽时内核 panic，普通用户程序就能触发。现在 `vm_mappages` 可以失败并撤销，错误逐层传回 fork/exec/brk/缺页；内核页或用户页耗尽时磁盘缓冲区交还不活跃的页面（回收函数由 fs 注册给 mem），内核页不够时缓冲区向用户区借页；顺带修复栈增长中途失败后的重复映射 | `test_16` |
 | [十一 作业控制](extensions/11-job-control.md) | 进程新增 STOPPED 状态与停止/继续信号；`waitpid(WAIT_UNTRACED)` 报告停止；进程在等待中被 Ctrl-Z 停止时，继续之后重新执行系统调用（把 pc 退回到 `ecall`），而不是返回"读到 0 字节"；后台进程读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`。shell 支持 Ctrl-Z、`fg`、`bg`、`jobs` | `test_17`、`make jobtest` |
 | [十二 线程](extensions/12-threads.md) | 把进程拆成共享资源（引用计数的 `mm_t`、`files_t`）与执行流；每个线程一个 trapframe 槽位，trampoline 不变；`clone/thread_exit/thread_join/gettid`，exit 与致命信号结束整个进程；地址空间加锁、拷贝用户数据时钉住页面、撤销映射后通过 SBI 刷新其他核的 TLB（有对照实验）；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | `test_18` |
-| [自动化测试与 CI](testing.md) | `make test / labtest / crashtest` 一条命令完成回归、lab 测试的标准输出比对与断电实验；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
+| [自动化测试与 CI](testing.md) | `make test / labtest / crashtest / jobtest` 一条命令完成回归、lab 测试的标准输出比对、断电实验与按键测试；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
 各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~12 章，汇总见 [highlights.md](highlights.md)。
 
@@ -105,7 +105,7 @@
 
 ### 3.2 课程框架文件逐个对照
 
-方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-11。
+方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13。
 
 | 文件 | 引入 | 有效行数 | 与框架相同的行 |
 | --- | --- | --- | --- |
@@ -129,9 +129,9 @@
 | `src/kernel/arch/sbi.c` | lab2 | 42 | 90% |
 | `src/kernel/lib/utils.c` | lab2 | 64 | 32% |
 | `src/kernel/mem/kvm.c` | lab2 | 149 | 34% |
-| `src/kernel/mem/method.h` | lab2 | 47 | 46% |
+| `src/kernel/mem/method.h` | lab2 | 51 | 43% |
 | `src/kernel/mem/mod.h` | lab2 | 7 | 85% |
-| `src/kernel/mem/pmem.c` | lab2 | 152 | 11% |
+| `src/kernel/mem/pmem.c` | lab2 | 187 | 9% |
 | `src/kernel/mem/type.h` | lab2 | 146 | 84% |
 | `src/kernel/trap/method.h` | lab2 | 21 | 100% |
 | `src/kernel/trap/mod.h` | lab2 | 10 | 90% |
@@ -144,7 +144,7 @@
 | `src/kernel/proc/mod.h` | lab4 | 7 | 71% |
 | `src/kernel/proc/proc.c` | lab4 | 718 | 9% |
 | `src/kernel/proc/swtch.S` | lab4 | 34 | 100% |
-| `src/kernel/proc/type.h` | lab4 | 247 | 57% |
+| `src/kernel/proc/type.h` | lab4 | 247 | 55% |
 | `src/kernel/trap/trampoline.S` | lab4 | 112 | 100% |
 | `src/kernel/trap/trap_user.c` | lab4 | 109 | 14% |
 | `src/user/initcode.c` | lab4 | 167 | 10% |
@@ -157,26 +157,26 @@
 | `src/kernel/syscall/method.h` | lab5 | 70 | 40% |
 | `src/kernel/syscall/mod.h` | lab5 | 7 | 85% |
 | `src/kernel/syscall/syscall.c` | lab5 | 175 | 36% |
-| `src/kernel/syscall/sysfunc.c` | lab5 | 726 | 21% |
-| `src/kernel/syscall/type.h` | lab5 | 97 | 27% |
+| `src/kernel/syscall/sysfunc.c` | lab5 | 745 | 20% |
+| `src/kernel/syscall/type.h` | lab5 | 98 | 27% |
 | `src/kernel/lock/sleeplock.c` | lab6 | 33 | 27% |
 | `src/kernel/fs/bitmap.c` | lab7 | 138 | 42% |
-| `src/kernel/fs/buffer.c` | lab7 | 223 | 32% |
+| `src/kernel/fs/buffer.c` | lab7 | 259 | 27% |
 | `src/kernel/fs/fs.c` | lab7 | 234 | 14% |
 | `src/kernel/fs/method.h` | lab7 | 88 | 73% |
 | `src/kernel/fs/mod.h` | lab7 | 4 | 100% |
-| `src/kernel/fs/sdio.c` | lab7 | 355 | 100% |
-| `src/kernel/fs/type.h` | lab7 | 442 | 83% |
-| `src/kernel/fs/virtio.c` | lab7 | 205 | 82% |
+| `src/kernel/fs/sdio.c` | lab7 | 357 | 100% |
+| `src/kernel/fs/type.h` | lab7 | 454 | 83% |
+| `src/kernel/fs/virtio.c` | lab7 | 207 | 82% |
 | `src/mkfs/mkfs.c` | lab7 | 334 | 52% |
 | `src/mkfs/mkfs.h` | lab7 | 111 | 69% |
-| `src/kernel/fs/dentry.c` | lab8 | 399 | 29% |
+| `src/kernel/fs/dentry.c` | lab8 | 405 | 29% |
 | `src/kernel/fs/inode.c` | lab8 | 318 | 31% |
 | `src/kernel/fs/device.c` | lab9 | 121 | 48% |
 | `src/kernel/lib/console.c` | lab9 | 182 | 51% |
 | `src/kernel/proc/exec.c` | lab9 | 235 | 34% |
-| `src/user/help.c` | lab9 | 177 | 60% |
-| `src/user/help.h` | lab9 | 204 | 40% |
+| `src/user/help.c` | lab9 | 178 | 60% |
+| `src/user/help.h` | lab9 | 205 | 40% |
 | `src/user/syscall.c` | lab9 | 176 | 52% |
 | `src/user/test_1.c` | lab9 | 19 | 100% |
 | `src/user/test_2.c` | lab9 | 45 | 100% |
@@ -229,7 +229,8 @@
   - AI 逐个文件对照教师仓库，统计与课程框架相同的行（第 3.2 节），发现课程框架以 GPL v2 发布而本项目原先声明 MIT。作者决定改为 GPL v2；
   - AI 给全部 138 个源码文件加上来源说明；
   - AI 按子系统审查代码，修正了 2 个文件系统问题（第 2.1 节）和 2 个依赖调度时机的测试。
-  - 第三轮审查中 AI 找出缺陷并在 QEMU 中复现，作者确定修复顺序、优先级和验证方法，AI 按此实现（第 2.1 节）。
+  - 第三轮审查中 AI 找出缺陷并在 QEMU 中复现，作者确定修复顺序、优先级和验证方法，AI 按此实现（第 2.1 节）；
+  - 之后按作者确定的清单，AI 扩大磁盘缓冲区并让它借用空闲的用户页（第 10 章），给 shell 加上 `&&`（第 2 章），并对照代码核对全部文档。
 
 ### 4.3 如何保证结果可信
 
@@ -241,7 +242,7 @@
 - AI 生成的推测性结论在文档中标明"推测"或"没有验证"，例如第 12 章并发 `close` 对照实验中测试卡住的具体原因。
 - 发现的问题如实记录：
   - CI 中出现过一次失败。它的日志需要仓库管理员权限才能下载，文档说明了没有确认原因；
-  - 依赖调度时机的测试，记录了修改前后的数据（第 3 章 3.11 节、第 10 章 10.5 节）。
+  - 依赖调度时机的测试，记录了修改前后的数据（第 3 章 3.11 节、第 10 章 10.6 节）。
 
 ### 4.4 成果
 
