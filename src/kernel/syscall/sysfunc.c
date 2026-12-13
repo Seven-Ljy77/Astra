@@ -264,12 +264,43 @@ uint64 sys_getpid()
     return myproc()->pid;
 }
 
+extern super_block_t sb;
+
+/*
+    检查用户区间[addr, addr+len)能否按perm访问
+    尚未分配的用户栈页在这里补上 (内核copyin/copyout不会触发缺页异常)
+*/
+static bool user_range_ready(uint64 addr, uint32 len, int perm)
+{
+    proc_t *p = myproc();
+    int need = PTE_V | PTE_U | perm;
+
+    if (addr >= VA_MAX || len >= VA_MAX - addr)
+        return false;
+
+    for (uint64 va = ALIGN_DOWN(addr, PGSIZE); va < addr + len; va += PGSIZE) {
+        pte_t *pte = vm_getpte(p->pgtbl, va, false);
+        if (pte == NULL || (*pte & PTE_V) == 0) {
+            uint64 npage = uvm_ustack_grow(p->pgtbl, p->ustack_npage, va);
+            if (npage == (uint64)-1)
+                return false;
+            p->ustack_npage = npage;
+            pte = vm_getpte(p->pgtbl, va, false);
+        }
+        if (pte == NULL || (*pte & need) != need)
+            return false;
+    }
+    return true;
+}
+
 /*
     从data_bitmap申请1个block (测试data_bitmap_alloc)
     返回block序号
 */
 uint64 sys_alloc_block()
 {
+    uint32 block_num = bitmap_alloc_block();
+    return block_num == (uint32)-1 ? (uint64)-1 : block_num;
 }
 
 /*
@@ -279,6 +310,13 @@ uint64 sys_alloc_block()
 */
 uint64 sys_free_block()
 {
+    uint32 block_num;
+    arg_uint32(0, &block_num);
+
+    if (block_num < sb.data_firstblock || block_num - sb.data_firstblock >= sb.data_blocks)
+        return -1;
+    bitmap_free_block(block_num);
+    return 0;
 }
 
 /*
@@ -287,6 +325,8 @@ uint64 sys_free_block()
 */
 uint64 sys_alloc_inode()
 {
+    uint32 inode_num = bitmap_alloc_inode();
+    return inode_num == (uint32)-1 ? (uint64)-1 : inode_num;
 }
 
 /*
@@ -296,6 +336,13 @@ uint64 sys_alloc_inode()
 */
 uint64 sys_free_inode()
 {
+    uint32 inode_num;
+    arg_uint32(0, &inode_num);
+
+    if (inode_num >= sb.total_inodes)
+        return -1;
+    bitmap_free_inode(inode_num);
+    return 0;
 }
 
 /*
@@ -305,6 +352,13 @@ uint64 sys_free_inode()
 */
 uint64 sys_show_bitmap()
 {
+    uint32 choose_bitmap;
+    arg_uint32(0, &choose_bitmap);
+
+    if (choose_bitmap > 1)
+        return -1;
+    bitmap_print(choose_bitmap == 0);
+    return 0;
 }
 
 /*
@@ -314,6 +368,12 @@ uint64 sys_show_bitmap()
 */
 uint64 sys_get_block()
 {
+    uint32 block_num;
+    arg_uint32(0, &block_num);
+
+    if (block_num >= sb.total_blocks)
+        return -1;
+    return (uint64)buffer_get(block_num);
 }
 
 /*
@@ -323,6 +383,13 @@ uint64 sys_get_block()
 */
 uint64 sys_put_block()
 {
+    uint64 addr_buf;
+    arg_uint64(0, &addr_buf);
+
+    if (!buffer_is_held(addr_buf))
+        return -1;
+    buffer_put((buffer_t *)addr_buf);
+    return 0;
 }
 
 /*
@@ -333,6 +400,15 @@ uint64 sys_put_block()
 */
 uint64 sys_read_block()
 {
+    uint64 addr_buf, addr_data;
+    arg_uint64(0, &addr_buf);
+    arg_uint64(1, &addr_data);
+
+    if (!buffer_is_held(addr_buf) || !user_range_ready(addr_data, BLOCK_SIZE, PTE_W))
+        return -1;
+    buffer_t *buf = (buffer_t *)addr_buf;
+    uvm_copyout(myproc()->pgtbl, addr_data, (uint64)buf->data, BLOCK_SIZE);
+    return 0;
 }
 
 /*
@@ -343,6 +419,16 @@ uint64 sys_read_block()
 */
 uint64 sys_write_block()
 {
+    uint64 addr_buf, addr_data;
+    arg_uint64(0, &addr_buf);
+    arg_uint64(1, &addr_data);
+
+    if (!buffer_is_held(addr_buf) || !user_range_ready(addr_data, BLOCK_SIZE, PTE_R))
+        return -1;
+    buffer_t *buf = (buffer_t *)addr_buf;
+    uvm_copyin(myproc()->pgtbl, (uint64)buf->data, addr_data, BLOCK_SIZE);
+    buffer_write(buf);
+    return 0;
 }
 
 /*
@@ -351,6 +437,8 @@ uint64 sys_write_block()
 */
 uint64 sys_show_buffer()
 {
+    buffer_print_info();
+    return 0;
 }
 
 /*
@@ -360,4 +448,10 @@ uint64 sys_show_buffer()
 */
 uint64 sys_flush_buffer()
 {
+    uint32 buffer_count;
+    arg_uint32(0, &buffer_count);
+
+    buffer_freemem(buffer_count);
+    return 0;
 }
+
