@@ -31,6 +31,10 @@ CFLAGS += -I$(TARGET)/user
 ifeq ($(PLATFORM),vf2)
 CFLAGS += -DVISIONFIVE2
 endif
+# 文件系统测试用例选择: make FS_TEST=1..4 (见fs/fs.c)
+ifdef FS_TEST
+CFLAGS += -DFS_TEST=$(FS_TEST)
+endif
 # 定义各模块路径
 KernelPath = src/kernel
 UserPath = src/user
