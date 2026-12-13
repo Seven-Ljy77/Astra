@@ -31,17 +31,16 @@ CFLAGS += -I$(TARGET)/user
 ifeq ($(PLATFORM),vf2)
 CFLAGS += -DVISIONFIVE2
 endif
-# 文件系统测试用例选择: make FS_TEST=1..4 (见fs/fs.c)
-ifdef FS_TEST
-CFLAGS += -DFS_TEST=$(FS_TEST)
-endif
 # 定义各模块路径
 KernelPath = src/kernel
 UserPath = src/user
+MKFSPath = src/mkfs
 # 内核链接脚本
 KERNEL_LD  = $(TARGET)/kernel/kernel.ld
 # 用户程序链接脚本 (用户程序从USER_BASE = 0x1000开始执行)
 USER_LD    = user.ld
+# 测试程序的链接脚本 (不带initcode的单页限制)
+USER_TEST_LD = user_test.ld
 # 定义内核目标文件路径
 ELFKernel = $(TARGET)/kernel/kernel-$(PLATFORM).elf
 NakedKernel = $(TARGET)/kernel/kernel-$(PLATFORM).bin
@@ -50,17 +49,25 @@ ELFUser = $(TARGET)/user/initcode.elf
 NakedUser = $(TARGET)/user/initcode.bin
 # initcode数组的头文件 (由proc.c直接#include)
 InitcodeHeader = $(TARGET)/user/initcode.h
+HOSTCC  ?= gcc
+MKFS     = $(TARGET)/mkfs/mkfs
+DISKIMG  = $(TARGET)/mkfs/disk.img
 
 # 收集内核源代码文件（.c和.S汇编文件）
 KernelSourceFile = $(wildcard $(KernelPath)/*.c) $(wildcard $(KernelPath)/*.S)
 KernelSourceFile += $(wildcard $(KernelPath)/*/*.c) $(wildcard $(KernelPath)/*/*.S)
-# 收集用户态源代码文件
-UserSourceFile = $(wildcard $(UserPath)/*.c)
+# 用户程序分为: 启动程序(initcode.c), 通用库(syscall.c/help.c), 测试程序(test_*.c)
+USER_INIT_C = $(UserPath)/initcode.c
+USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c
+USER_TEST_C = $(filter-out $(USER_INIT_C) $(USER_LIB_C), $(wildcard $(UserPath)/*.c))
 
 # 生成目标文件（.o）路径列表
 KernelOBJ = $(patsubst $(KernelPath)/%.S, $(TARGET)/kernel/%.o, $(filter %.S, $(KernelSourceFile)))
 KernelOBJ += $(patsubst $(KernelPath)/%.c, $(TARGET)/kernel/%.o, $(filter %.c, $(KernelSourceFile)))
-UserOBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(filter %.c, $(UserSourceFile)))
+UserOBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_INIT_C))
+USER_LIB_OBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_LIB_C))
+USER_TEST_OBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_TEST_C))
+USER_TEST_ELF = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.elf, $(USER_TEST_C))
 
 # QEMU模拟器配置
 QEMU     = qemu-system-riscv64  # 指定QEMU程序
@@ -68,9 +75,6 @@ QEMUOPTS = -machine virt -bios default -kernel $(ELFKernel)  # 使用OpenSBI启�
 QEMUOPTS += -m 130M -smp $(CPUNUM) -nographic  # 物理内存从0x80000000到0x88200000
 
 # 磁盘映像: 由宿主机上的mkfs生成, 作为virtio磁盘挂载到QEMU
-HOSTCC  ?= gcc
-MKFS     = $(TARGET)/mkfs/mkfs
-DISKIMG  = $(TARGET)/disk.img
 ifeq ($(PLATFORM),qemu)
 QEMUOPTS += -drive file=$(DISKIMG),if=none,format=raw,id=x0  # 初始磁盘映像
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟磁盘设备
@@ -86,7 +90,7 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 # 引入编译器生成的依赖文件(.d)
 # CFLAGS中的-MD会为每个.o生成同名的.d文件, 里面记录了该目标文件依赖的所有头文件
 # 不引入它们的话, 修改头文件(例如timer/type.h中的INTERVAL)不会触发重新编译
--include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d)
+-include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d)
 
 .PHONY: cr
 cr:
@@ -113,7 +117,7 @@ run debug:
 endif
 
 # 构建目标：创建输出目录并编译内核
-build: $(TARGET) $(ELFKernel)
+build: $(TARGET) $(ELFKernel) $(DISKIMG)
 ifeq ($(PLATFORM),vf2)
 build: $(NakedKernel)
 endif
@@ -132,6 +136,7 @@ $(TARGET):
 	@mkdir -p $(TARGET)/kernel/fs
 	@mkdir -p $(TARGET)/kernel/syscall
 	@mkdir -p $(TARGET)/user
+	@mkdir -p $(TARGET)/mkfs
 
 # 编译规则：将汇编文件(.S)编译为目标文件(.o)
 $(TARGET)/kernel/%.o: $(KernelPath)/%.S | $(TARGET)
@@ -157,6 +162,10 @@ $(NakedUser): $(ELFUser)
 $(InitcodeHeader): $(NakedUser)
 	xxd -i $< | sed 's/target_$(PLATFORM)_user_initcode_bin/target_user_initcode/g' > $@
 
+# 链接测试程序ELF (main位于USER_BASE, 由user_test.ld保证, 没有单页限制)
+$(TARGET)/user/%.elf: $(TARGET)/user/%.o $(USER_LIB_OBJ) $(USER_TEST_LD)
+	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $< $(USER_LIB_OBJ) -o $@
+
 # proc.c会#include initcode.h, 因此它必须等待initcode生成完毕
 $(TARGET)/kernel/proc/proc.o: $(InitcodeHeader)
 
@@ -176,8 +185,9 @@ $(MKFS): src/mkfs/mkfs.c src/mkfs/mkfs.h
 	@mkdir -p $(dir $@)
 	$(HOSTCC) -Wall -O2 -o $@ $<
 
-$(DISKIMG): $(MKFS)
-	$(MKFS) $@
+# 生成磁盘映像: 根目录下写入所有测试程序
+$(DISKIMG): $(MKFS) $(USER_TEST_ELF)
+	$(MKFS) $@ $(USER_TEST_ELF)
 
 # 清理目标：删除输出目录
 clean:

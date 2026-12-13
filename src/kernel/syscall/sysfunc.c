@@ -1,68 +1,30 @@
 #include "mod.h"
 
 /*
-    测试: 从用户空间传入一个int类型的数组
-    uint64 addr 数组起始地址
-    uint32 len  元素数量
-    成功返回0
+    检查用户区间[addr, addr+len)能否按perm访问
+    尚未分配的用户栈页在这里补上 (内核copyin/copyout不会触发缺页异常)
 */
-uint64 sys_copyin()
+static bool user_range_ready(uint64 addr, uint32 len, int perm)
 {
-    // ??? 只能复制 int ?
-    uint64 addr;
-    uint32 len;
+    proc_t *p = myproc();
+    int need = PTE_V | PTE_U | perm;
 
-    arg_uint64(0 , &addr);
-    arg_uint32(1 , &len);
+    if (addr >= VA_MAX || len >= VA_MAX - addr)
+        return false;
 
-    proc_t *proc = myproc();
-    int buf[len];
-    uvm_copyin(proc->pgtbl , (uint64)buf , addr , len * sizeof(int));
-
-    for (int i=0 ; i<len ; i++)
-        printf("get a number from user: %d\n" , buf[i]);
-    
-    return 0;
-}
-
-/*
-    测试: 向用户空间传出一个int类型的数组
-    uint64 addr 数组起始地址
-    成功返回拷贝的元素数量
-*/
-uint64 sys_copyout()
-{
-    uint64 addr;
-    arg_uint64(0 , &addr);
-
-    proc_t *proc = myproc();
-    int buf[5] = {1, 2, 3, 4, 5};
-    uvm_copyout(proc->pgtbl , addr , (uint64)buf , sizeof(buf));
-
-    return sizeof(buf) / sizeof(buf[0]);
-}
-
-/*
-    测试: 从用户空间传入一个字符串
-    uint64 addr 字符串起始地址
-    成功返回0
-*/
-uint64 sys_copyinstr()
-{
-    char buf[128];
-    arg_str(0, buf, sizeof(buf));
-
-    bool valid = false;
-    for (int i=0 ; i<128 ; i++)
-        if (buf[i] == '\0') {
-            valid = true;
-            break;
+    for (uint64 va = ALIGN_DOWN(addr, PGSIZE); va < addr + len; va += PGSIZE) {
+        pte_t *pte = vm_getpte(p->pgtbl, va, false);
+        if (pte == NULL || (*pte & PTE_V) == 0) {
+            uint64 npage = uvm_ustack_grow(p->pgtbl, p->ustack_npage, va);
+            if (npage == (uint64)-1)
+                return false;
+            p->ustack_npage = npage;
+            pte = vm_getpte(p->pgtbl, va, false);
         }
-    if (!valid)
-        return 1;
-
-    printf("get string from user: %s\n" , buf);
-    return 0;
+        if (pte == NULL || (*pte & need) != need)
+            return false;
+    }
+    return true;
 }
 
 /*
@@ -182,32 +144,6 @@ uint64 sys_munmap()
 }
 
 /*
-    打印一个字符串
-    char *str
-    成功返回0
-*/
-uint64 sys_print_str()
-{
-    char buf[128];
-    arg_str(0, buf, sizeof(buf));
-    printf("%s" , buf);
-    return 0;
-}
-
-/*
-    打印一个32位整数
-    int num
-    成功返回0
-*/
-uint64 sys_print_int()
-{
-    uint32 num ;
-    arg_uint32(0 , &num);
-    printf("%d" , num);
-    return 0;
-}
-
-/*
     进程复制
     返回子进程的pid
 */
@@ -264,194 +200,157 @@ uint64 sys_getpid()
     return myproc()->pid;
 }
 
-extern super_block_t sb;
-
 /*
-    检查用户区间[addr, addr+len)能否按perm访问
-    尚未分配的用户栈页在这里补上 (内核copyin/copyout不会触发缺页异常)
+    执行ELF文件以替换当前进程的内容
+    char *path
+    char **argv
+    成功返回argc, 失败返回-1
 */
-static bool user_range_ready(uint64 addr, uint32 len, int perm)
+uint64 sys_exec()
+{
+}
+
+/* 构建fd->file的映射, 返回fd */
+static uint32 alloc_fd(file_t *file)
 {
     proc_t *p = myproc();
-    int need = PTE_V | PTE_U | perm;
-
-    if (addr >= VA_MAX || len >= VA_MAX - addr)
-        return false;
-
-    for (uint64 va = ALIGN_DOWN(addr, PGSIZE); va < addr + len; va += PGSIZE) {
-        pte_t *pte = vm_getpte(p->pgtbl, va, false);
-        if (pte == NULL || (*pte & PTE_V) == 0) {
-            uint64 npage = uvm_ustack_grow(p->pgtbl, p->ustack_npage, va);
-            if (npage == (uint64)-1)
-                return false;
-            p->ustack_npage = npage;
-            pte = vm_getpte(p->pgtbl, va, false);
+    for (uint32 i = 0; i < N_OPEN_FILE_PER_PROC; i++)
+    {
+        if (p->open_file[i] == NULL) {
+            p->open_file[i] = file;
+            return i;
         }
-        if (pte == NULL || (*pte & need) != need)
-            return false;
     }
-    return true;
+    return -1;
 }
 
 /*
-    从data_bitmap申请1个block (测试data_bitmap_alloc)
-    返回block序号
+    打开或创建文件
+    char *path
+    uint32 open_mode
+    成功返回fd, 失败返回-1
 */
-uint64 sys_alloc_block()
+uint64 sys_open()
 {
-    uint32 block_num = bitmap_alloc_block();
-    return block_num == (uint32)-1 ? (uint64)-1 : block_num;
 }
 
 /*
-    向data_bitmap释放1个block (测试data_bitmap_free)
-    uint32 block_num (目标block序号)
-    成功返回0
-*/
-uint64 sys_free_block()
-{
-    uint32 block_num;
-    arg_uint32(0, &block_num);
-
-    if (block_num < sb.data_firstblock || block_num - sb.data_firstblock >= sb.data_blocks)
-        return -1;
-    bitmap_free_block(block_num);
-    return 0;
-}
-
-/*
-    从inode_bitmap申请1个inode (测试inode_bitmap_alloc)
-    返回block序号
-*/
-uint64 sys_alloc_inode()
-{
-    uint32 inode_num = bitmap_alloc_inode();
-    return inode_num == (uint32)-1 ? (uint64)-1 : inode_num;
-}
-
-/*
-    向inode_bitmap释放1个inode (测试inode_bitmap_free)
-    uint32 inode_num (目标inode序号)
-    成功返回0
-*/
-uint64 sys_free_inode()
-{
-    uint32 inode_num;
-    arg_uint32(0, &inode_num);
-
-    if (inode_num >= sb.total_inodes)
-        return -1;
-    bitmap_free_inode(inode_num);
-    return 0;
-}
-
-/*
-    输出目标bitmap的状态
-    uint32 choose_bitmap (0->data_bitmap 1->inode_bitmap)
+    关闭文件
+    uint32 fd
     成功返回0, 失败返回-1
 */
-uint64 sys_show_bitmap()
+uint64 sys_close()
 {
-    uint32 choose_bitmap;
-    arg_uint32(0, &choose_bitmap);
-
-    if (choose_bitmap > 1)
-        return -1;
-    bitmap_print(choose_bitmap == 0);
-    return 0;
 }
 
 /*
-    获取1个描述block的buffer (测试buffer_get)
-    uint32 block_num 目标block的序号
-    成功返回buffer地址, 失败返回-1
+    读取文件内容
+    uint32 fd
+    uint32 len
+    uint64 addr
+    成功返回读到的字节数, 失败返回0
 */
-uint64 sys_get_block()
+uint64 sys_read()
 {
-    uint32 block_num;
-    arg_uint32(0, &block_num);
-
-    if (block_num >= sb.total_blocks)
-        return -1;
-    return (uint64)buffer_get(block_num);
 }
 
 /*
-    释放1个描述block的buffer (测试buffer_put)
-    uint64 addr_buf 即将被释放的buffer
-    成功返回0
+    写入文件内容
+    uint32 fd
+    uint32 len
+    uint64 addr
+    成功返回写入的字节数, 失败返回0
 */
-uint64 sys_put_block()
+uint64 sys_write()
 {
-    uint64 addr_buf;
-    arg_uint64(0, &addr_buf);
 
-    if (!buffer_is_held(addr_buf))
-        return -1;
-    buffer_put((buffer_t *)addr_buf);
-    return 0;
 }
 
 /*
-    将buf->data拷贝到用户空间 (测试buffer_read)
-    uint64 addr_buf 使用的buffer
-    uint64 addr_data 用户数据区 (copy dst)
-    成功返回0
+    调整读写指针位置
+    uint32 fd
+    uint32 offset
+    uint32 flag
+    成功返回新的偏移量, 失败返回-1
 */
-uint64 sys_read_block()
+uint64 sys_lseek()
 {
-    uint64 addr_buf, addr_data;
-    arg_uint64(0, &addr_buf);
-    arg_uint64(1, &addr_data);
 
-    if (!buffer_is_held(addr_buf) || !user_range_ready(addr_data, BLOCK_SIZE, PTE_W))
-        return -1;
-    buffer_t *buf = (buffer_t *)addr_buf;
-    uvm_copyout(myproc()->pgtbl, addr_data, (uint64)buf->data, BLOCK_SIZE);
-    return 0;
 }
 
 /*
-    将用户空间数据同步到内核空间, 并通过buffer写入block (测试buffer_write)
-    uint64 addr_buf 使用的buffer
-    uint64 addr_data 用户数据区 (copy src)
-    成功返回0
+    复制文件控制权
+    uinr32 fd
+    成功返回new_fd, 失败返回-1
 */
-uint64 sys_write_block()
+uint64 sys_dup()
 {
-    uint64 addr_buf, addr_data;
-    arg_uint64(0, &addr_buf);
-    arg_uint64(1, &addr_data);
 
-    if (!buffer_is_held(addr_buf) || !user_range_ready(addr_data, BLOCK_SIZE, PTE_R))
-        return -1;
-    buffer_t *buf = (buffer_t *)addr_buf;
-    uvm_copyin(myproc()->pgtbl, (uint64)buf->data, addr_data, BLOCK_SIZE);
-    buffer_write(buf);
-    return 0;
 }
 
 /*
-    输出buffer链表的状态
-    成功返回0
+    获取文件信息
+    uint32 fd
+    uint64 addr
+    成功返回0, 失败返回-1
 */
-uint64 sys_show_buffer()
+uint64 sys_fstat()
 {
-    buffer_print_info();
-    return 0;
 }
 
 /*
-    释放非活跃链表中buffer持有的物理内存资源
-    uint32 buffer_count (希望释放的buffer数量)
-    成功返回0
+    获取目录中的所有目录项信息
+    uint32 fd
+    uint64 addr
+    uint32 buffer_len
+    成功返回读到的字节数, 失败返回-1
 */
-uint64 sys_flush_buffer()
+uint64 sys_get_dentries()
 {
-    uint32 buffer_count;
-    arg_uint32(0, &buffer_count);
-
-    buffer_freemem(buffer_count);
-    return 0;
 }
 
+/*
+    创建目录
+    char *path
+    成功返回0, 失败返回-1
+*/
+uint64 sys_mkdir()
+{
+}
+
+/*
+    修改当前工作目录
+    char *new_path
+    成功返回0, 失败返回-1
+*/
+uint64 sys_chdir()
+{
+}
+
+/*
+    打印当前工作目录的绝对路径
+    成功返回0, 失败返回-1
+*/
+uint64 sys_print_cwd()
+{
+}
+
+/*
+    新建链接
+    char *old_path
+    char *new_path
+    成功返回0, 失败返回-1
+*/
+uint64 sys_link()
+{
+}
+
+
+/*
+    删除链接 (可能触发删除文件)
+    char *path
+    成功返回0, 失败返回-1
+*/
+uint64 sys_unlink()
+{
+}
