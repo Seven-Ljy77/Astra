@@ -1,17 +1,24 @@
-module: user/initcode
+module: user
 owns:
 - src/user/initcode.c
 - src/user/sys.h
 - src/user/syscall_arch.h
 - src/user/syscall_num.h
+- src/user/syscall.c
+- src/user/help.c
+- src/user/help.h
+- src/user/test_1.c
+- src/user/test_2.c
+- src/user/test_3.c
+- src/user/test_4.c
 rules:
 - 通过 ecall，a7 为调用号，a0..a5 为参数，a0 为返回值；main 链接到 USER_BASE。
-- 编号与 kernel/syscall/type.h 保持一致，测试切换只修改 initcode.c。
+- 编号与 kernel/syscall/type.h 保持一致。
+- initcode 限一页；test_*.c 链接 syscall.c 与 help.c，由 mkfs 以去掉扩展名的文件名写入根目录。
+- 测试切换只修改 initcode.c 的 path 与 argv。
 functions:
   int main(void):
-    pre:
-    - 按 README 选择一个测试用例。
     effects:
-    - 进入无限循环；Lab8 的测试在内核 fs_init 中进行。
+    - fork 后子进程 exec 测试程序，父进程 wait 并按退出码打印结果。
     post:
-    - 不产生系统调用输出。
+    - 之后进入无限循环。

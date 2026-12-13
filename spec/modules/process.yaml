@@ -4,6 +4,7 @@ owns:
 - src/kernel/proc/swtch.S
 - src/kernel/proc/type.h
 - src/kernel/proc/method.h
+- src/kernel/proc/exec.c
 state:
   cpus: 每个 hart 有当前 proc、scheduler 上下文 ctx、关中断嵌套 noff 和最外层原状态 origin。
   proczero: 指向 proc_list 中首进程槽位的指针，首个 PID 为 1；按 README 永不退出并收养孤儿。
@@ -12,7 +13,9 @@ state:
   trapframe_alias: trapframe 页在用户页表中以 TRAPFRAME 出现（RW，不含 PTE_U）；内核页表不映射 TRAPFRAME，内核经恒等映射以物理地址访问同一页，proc.tf 保存该内核可见地址。
   proc_list: N_PROC=32 个槽位；UNUSED、RUNNABLE、RUNNING、SLEEPING、ZOMBIE，无 EMBRYO 状态。
   pid_lk: 保护从 1 开始单调分配的 global_pid；PID 与槽位下标无关。
+  files: 每个进程有 open_file[10] 与 cwd；proczero 打开 0/1/2 为 stdin/stdout/stderr、cwd 为根目录；fork 共享 file 并复制 cwd 引用；exec 保持不变。
 rules:
+- 打开的文件和 cwd 在 proc_exit 中、持任何自旋锁之前归还 (可能读写磁盘)；proc_free 只清空指针。
 - 每槽一页独立内核栈，相邻 guard page 不映射；内核栈在 kvm_init 统一建立并跨槽位复用保留。
 - 共享状态由进程锁保护。proc_alloc 带锁返回，构造完成才发布 RUNNABLE。
 - scheduler 和进程跨 swtch 交接进程锁；当前 CPU 无运行进程时 cpu.proc=NULL。
@@ -21,6 +24,13 @@ rules:
 - ZOMBIE 发布后退出者持自身锁切回调度器，由调度器解锁；wait 取得锁后才可回收。
 - sleep 通道只是地址标识，不代表资源所有权；唤醒改为 RUNNABLE，不保证条件成立。
 functions:
+  'int proc_exec(char *path, char **argv);':
+    pre:
+    - '当前进程上下文；path 与 argv 位于内核。'
+    effects:
+    - '在新页表和 trapframe 中按 program header 的权限载入 ELF，并准备一页参数栈；全部成功后才销毁旧地址空间。'
+    post:
+    - '成功返回 argc，heap_top、ustack_npage、mmap、name、epc、sp、a1 更新；失败返回 -1 且进程保持原状。'
   cpu_t *mycpu(void):
     pre:
     - S-mode，tp 是有效 hart ID；在需要保持当前 CPU 身份的进程路径关闭中断。

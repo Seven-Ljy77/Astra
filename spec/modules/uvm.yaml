@@ -36,11 +36,11 @@ functions:
       - "经 V/U/R 检查逐页复制字符串，遇到 NUL 时连同 NUL 一起复制。"
     post:
       - "最多复制 maxlen 字节，达到上限时不额外补 NUL。地址或映射检查失败时断言。"
-  'uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len);':
+  'uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len, int flag);':
     pre:
       - "pgtbl 与当前堆顶一致，调用者独占修改地址空间。"
     effects:
-      - "从用户池申请并映射新覆盖的堆页。"
+      - "从用户池申请并以 flag|PTE_U 映射新覆盖的堆页。"
     post:
       - "返回 cur_heap_top + len，边界检查失败返回 (uint64)-1。"
   'uint64 uvm_heap_ungrow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len);':

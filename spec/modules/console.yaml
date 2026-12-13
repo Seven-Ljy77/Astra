@@ -1,6 +1,7 @@
 module: kernel/console
 owns:
   - src/kernel/lib/uart.c
+  - src/kernel/lib/console.c
   - src/kernel/lib/print.c
   - src/kernel/lib/utils.c
   - src/kernel/lib/method.h
@@ -41,15 +42,27 @@ functions:
       - 有数据返回 0..255；无数据立即返回 -1。
   "void uart_intr(void);":
     effects:
-      - 持续读取当前可用接收字节并通过 printf 回显。
+      - 持续读取当前可用接收字节并交给 cons_edit。
     post:
-      - 退格 0x08 和删除 0x7f 各输出字节序列 0x08、0x20、0x08。
-      - 每个 CR 或 LF 各输出 CR、LF；其他字节原样输出；接收为空后返回。
+      - 接收为空后返回。
+  "void cons_edit(int c);":
+    effects:
+      - 回显并写入行缓冲；退格与 Ctrl-U 编辑当前行，CR 转为 LF；遇 LF 或缓冲区满时提交并唤醒读者。
+  "uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst);":
+    effects:
+      - 无已提交输入时睡眠。
+    post:
+      - 读到 LF 或 len 字节返回。
+  "uint32 cons_write(uint32 len, uint64 src, bool is_user_src);":
+    effects:
+      - 持控制台锁输出 len 字节。
+    post:
+      - 返回 len。
   "void print_init(void);":
     pre:
       - 尚无并发打印或 UART 接收处理。
     effects:
-      - 初始化 UART 和名为 printf 的 print_lock。
+      - 初始化 UART、控制台和名为 printf 的 print_lock。
     post:
       - 正常打印可用。
   "void printint(int xx, int base, int sign);":

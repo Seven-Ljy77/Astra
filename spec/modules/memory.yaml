@@ -49,6 +49,9 @@ functions:
     post:
     - 页归还指定区域且锁正常释放；错区、未对齐、越界或重复归还属于所有权不变量破坏并 panic。
     - 重复归还必须在破坏已有空闲链表之前被发现。
+  'void pmem_stat(uint32 *free_pages_in_kernel, uint32 *free_pages_in_user);':
+    effects:
+    - '分别在区域锁内读取空闲页数。'
   pte_t *vm_getpte(pgtbl_t pgtbl, uint64 va, bool alloc);:
     pre:
     - 非 NULL 页表指向有效 Sv39 根，调用者串行化页表访问。

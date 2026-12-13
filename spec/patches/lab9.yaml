@@ -1,0 +1,18 @@
+lab: lab9
+goal: 在 inode 与目录层之上提供文件与设备文件，打通进程与文件系统，支持 exec 与文件系统调用。
+requires:
+- Lab8 的 inode、目录项和路径解析。
+- Lab6 的 fork/wait/exit/sleep。
+changes:
+- fs 新增按 inode 号查名、目录项传输、相对路径、路径反查、创建、硬链接与解除链接。
+- fs 新增 file_table 与六个 /dev 设备文件；lib 新增行缓冲控制台。
+- proc 新增 cwd、open_file 与 ELF exec。
+- syscall 编号改为教师的 1..22；移除 Lab5、Lab6、Lab7 的调试系统调用。
+- uvm_heap_grow 增加权限参数；新增 pmem_stat。
+- mkfs 将 src/user/test_*.c 链接出的 ELF 写入根目录；镜像路径改为 target/$(PLATFORM)/mkfs/disk.img。
+- Lab8 的内核内测试与 FS_TEST 开关移除。
+acceptance:
+- test_1..test_4 的输出与教师参考图一致 (空闲页数量除外)。
+authority: 与教师 README 冲突时以 README 为准。
+scope_notes:
+- 仅在 QEMU 双 hart 下运行验证。VisionFive2 只用占位板级常量做过编译链接检查，未在实板运行。

@@ -4,6 +4,7 @@ owns:
 - src/kernel/fs/bitmap.c
 - src/kernel/fs/inode.c
 - src/kernel/fs/dentry.c
+- src/kernel/fs/device.c
 - src/kernel/fs/mod.h
 - src/kernel/fs/fs.c
 - src/kernel/fs/virtio.c
@@ -25,7 +26,11 @@ state:
 rules:
 - 同一 inode_num 在缓存中至多一个 ref>0 的槽位。
 - 数据型 inode 的 [0,size) 无空洞；索引块和目录块分配后必须清零。
-- 路径解析一次只持有一把 inode 睡眠锁。
+- 路径解析一次只持有一把 inode 睡眠锁；同时需要父子两把锁时先父后子。
+- 子目录使父目录 nlink 加一；目录不能建立硬链接，只有空目录可以 unlink。
+- nlink==0 的目录不能再创建目录项。
+- file.ref 由 lk_file_table 保护；file 持有一个 inode 引用，offset 在 inode 锁内更新。
+- 读写设备文件前释放 inode 锁 (stdin 会长时间睡眠)。
 - 磁盘访问统一使用 disk_init/disk_rw/disk_intr 与 DISK_IRQ/DISK_BASE，按平台选择驱动。
 - 同一 block_num 至多绑定一个 buffer。
 - head->next 最活跃，head->prev 最不活跃；淘汰只取非活跃链表的 prev。
@@ -37,7 +42,7 @@ functions:
     pre:
     - 首进程上下文，未持有自旋锁，virtio 磁盘与中断已初始化。
     effects:
-    - buffer_init，读入超级块，校验 magic 与块大小，打印磁盘布局；inode_init；按 FS_TEST 运行测试。
+    - buffer_init，读入超级块，校验 magic 与块大小，打印磁盘布局；inode_init、file_init、device_init。
     post:
     - sb 可用；超级块 buffer 回到非活跃链表。
   void buffer_init(void);:
@@ -158,10 +163,105 @@ functions:
     - '返回被删项的 inode_num；不存在或为 "."、".." 返回 INVALID_INODE_NUM；不改变目标 inode 的 nlink。'
   inode_t* path_to_inode(char *path);:
     post:
-    - '返回持有引用但未上锁的 inode；非绝对路径或解析失败返回 NULL。'
+    - '返回持有引用但未上锁的 inode；相对路径从当前进程 cwd 出发；空路径或解析失败返回 NULL。'
   inode_t* path_to_parent_inode(char *path, char *name);:
     post:
     - '返回父目录引用并写出末级名字；"/" 或解析失败返回 NULL。'
+  'uint32 dentry_search_2(inode_t *ip, uint32 inode_num, char *name);':
+    pre:
+    - '持有目录锁。'
+    post:
+    - '跳过 "."、".."，返回名字长度，未找到 -1。'
+  'uint32 dentry_transmit(inode_t *ip, uint64 dst, uint32 len, bool is_user_dst);':
+    pre:
+    - '持有目录锁。'
+    effects:
+    - '紧密写入有效目录项。'
+    post:
+    - '返回不超过 len 的字节数。'
+  'uint32 inode_to_path(inode_t *ip, char *path, uint32 len);':
+    pre:
+    - 'ip 为目录且未上锁。'
+    effects:
+    - '沿 ".." 回溯并从缓冲区尾部向前填写。'
+    post:
+    - '返回起始偏移；缓冲区不足或目录已删除返回 -1。'
+  'inode_t* path_create_inode(char *path, uint16 type, uint16 major, uint16 minor);':
+    effects:
+    - '创建 inode 与目录项，目录另建 "."、".."。'
+    post:
+    - '返回持有引用的 inode；重名、父目录无效或空间不足返回 NULL。'
+  'uint32 path_link(char *old_path, char *new_path);':
+    effects:
+    - 'nlink 加一后建立目录项，失败回退。'
+    post:
+    - '成功 0，失败 -1。'
+  'uint32 path_unlink(char *path);':
+    effects:
+    - '删除目录项并减少 nlink，为 0 且无引用时回收。'
+    post:
+    - '成功 0，失败 -1。'
+  'void file_init();':
+    effects:
+    - '初始化 file_table 与锁。'
+  'file_t* file_alloc();':
+    post:
+    - '返回 ref=1 的空闲项，满时 NULL。'
+  'file_t* file_open(char *path, uint32 open_mode);':
+    effects:
+    - '按模式打开或创建；目录不可写，设备经 device_open_check。'
+    post:
+    - '返回 file 或 NULL。'
+  'void file_close(file_t *file);':
+    pre:
+    - '调用者不持有自旋锁。'
+    effects:
+    - 'ref 减一，归零时释放 inode 引用。'
+  'uint32 file_read(file_t* file, uint32 len, uint64 dst, bool is_user_dst);':
+    effects:
+    - '按数据、目录、设备分派。'
+    post:
+    - '不可读返回 0。'
+  'uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src);':
+    effects:
+    - '数据文件与设备文件可写。'
+    post:
+    - '不可写返回 0。'
+  'uint32 file_lseek(file_t *file, uint32 lseek_offset, uint32 lseek_flag);':
+    effects:
+    - '数据文件的偏移限制在 [0,size]。'
+    post:
+    - '返回新偏移量。'
+  'file_t* file_dup(file_t* file);':
+    pre:
+    - 'file.ref>0。'
+    effects:
+    - 'ref 加一。'
+  'uint32 file_get_stat(file_t* file, uint64 user_dst);':
+    pre:
+    - '用户区间已检查。'
+    effects:
+    - 'copyout file_stat_t。'
+    post:
+    - '返回 0。'
+  'void device_init();':
+    pre:
+    - '处于进程上下文。'
+    effects:
+    - '注册 major 2..7 并补齐 /dev 下缺少的文件。'
+  'bool device_open_check(uint16 major, uint32 open_mode);':
+    post:
+    - '设备已注册且支持所求读写方向时为 true。'
+  'uint32 device_read_data(uint16 major, uint32 len, uint64 dst, bool is_user_dst);':
+    effects:
+    - '调用设备读函数。'
+    post:
+    - '不支持返回 0。'
+  'uint32 device_write_data(uint16 major, uint32 len, uint64 src, bool is_user_src);':
+    effects:
+    - '调用设备写函数；gpt0 输入截断到 STR_MAXLEN。'
+    post:
+    - '不支持返回 0。'
   void virtio_disk_init(void);:
     effects:
     - 初始化 virtio-mmio 块设备与 0 号队列；设备不符时 panic。
