@@ -93,6 +93,7 @@ typedef struct memstat {
     uint64 lazy_faults;         // 累计的懒分配缺页次数
     uint32 total_kernel_pages;  // 内核空间总页数
     uint32 total_user_pages;    // 用户空间总页数
+    uint32 cached_user_pages;   // 借给磁盘缓冲区的用户页数 (已计入free_user_pages)
 } memstat_t;
 
 /* sys_statfs返回的文件系统容量信息 (用户态help.h中有同样的定义) */

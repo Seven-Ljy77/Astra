@@ -129,6 +129,10 @@ endif
 ifeq ($(NO_SHOOTDOWN),1)
 CFLAGS += -DNO_SHOOTDOWN
 endif
+# 对照实验: make run NO_BORROW=1 磁盘缓冲区不向用户区借页 (test_16第6项会失败)
+ifeq ($(NO_BORROW),1)
+CFLAGS += -DNO_BORROW
+endif
 ifneq ($(TEST),0)
 CFLAGS += -DLAB_SELFTEST
 MKFS_FILES =

@@ -17,6 +17,7 @@ static void *pmem_try_alloc(bool in_kernel, uint32 reserve);
 */
 #define MAX_USER_PAGES 40000
 static uint16 page_ref[MAX_USER_PAGES];
+static uint32 user_cached; // 借给磁盘缓冲区的用户页数, 由user_region.lk保护
 
 static inline uint32 user_page_index(uint64 pa)
 {
@@ -61,31 +62,32 @@ void pmem_init(void)
 }
 
 /*
-    内核页的回收函数 (Astra拓展十): 内核页耗尽时, 先请磁盘缓冲区交还一些不活跃的页面, 再重试一次。
-    磁盘缓冲区平时可以用到只剩BUFFER_KERN_RESERVE个空闲内核页为止, 这些页面里的内容随时可以丢掉
-    (日志事务中的块被钉住, 不在不活跃链表里), 不应该因为它们而让fork、缺页失败。
+    向磁盘缓冲区回收页面 (Astra拓展十): 某个区域的页耗尽时, 先请磁盘缓冲区交还这个区域里一些不活跃的页面再重试。
+    缓冲区里的这些页内容随时可以丢掉 (日志事务中的块被钉住, 不在不活跃链表里), 不应该因为它们而让fork、缺页失败:
+    - 内核区: 缓冲区平时可以用到只剩BUFFER_KERN_RESERVE个空闲页为止;
+    - 用户区: 内核页不够时缓冲区向用户区借页 (pmem_cache_alloc), 进程需要内存时收回。
     回收函数由文件系统注册 (mem模块不直接调用fs模块), 返回实际交还的页面数。
 */
 #define RECLAIM_BATCH 32
-static uint32 (*kern_reclaim)(uint32 npages);
+static uint32 (*reclaim)(uint32 npages, bool in_kernel);
 
-void pmem_set_reclaim(uint32 (*fn)(uint32 npages))
+void pmem_set_reclaim(uint32 (*fn)(uint32 npages, bool in_kernel))
 {
-    kern_reclaim = fn;
+    reclaim = fn;
 }
 
 // 尝试返回一个可分配的清零后的物理页
 // 如果区域内空闲页面数不超过reserve, 说明余量不足, 返回NULL (用于"可以失败"的场合, 例如磁盘缓冲)
 void *pmem_alloc_reserve(bool in_kernel, uint32 reserve) // true : 从 kern_region 分配      false : 从 user_region 分配
 {
-    for (int attempt = 0; ; attempt++) {
+    while (true) {
         void *page = pmem_try_alloc(in_kernel, reserve);
         /*
-            只有reserve == 0的内核页申请(页表、trapframe等)才触发回收:
-            磁盘缓冲区自己申请时reserve是BUFFER_KERN_RESERVE, 并且持有缓冲区的锁, 不能回调回收函数
+            只有reserve == 0的申请(页表、trapframe、用户页面等)才触发回收:
+            磁盘缓冲区自己申请时持有缓冲区的锁, 不能回调回收函数 (它使用pmem_cache_alloc和非0的reserve)。
+            回收到的页可能被另一个核抢走, 所以一直重试到分配成功或者没有可回收的页为止。
         */
-        if (page != NULL || !in_kernel || reserve != 0 || attempt > 0 ||
-            kern_reclaim == NULL || kern_reclaim(RECLAIM_BATCH) == 0)
+        if (page != NULL || reserve != 0 || reclaim == NULL || reclaim(RECLAIM_BATCH, in_kernel) == 0)
             return page;
     }
 }
@@ -106,6 +108,54 @@ static void *pmem_try_alloc(bool in_kernel, uint32 reserve)
     spinlock_release(&region->lk);
     memset((void *)page , (uint8)0 , (uint32)PGSIZE);
     return page;
+}
+
+/*
+    磁盘缓冲区向用户区借一页 / 归还 (Astra拓展)
+    只有空闲页多于reserve时才借出; 不触发回收 (调用者持有缓冲区的锁)。
+    借出的页单独计数: 它们随时可以收回, pmem_stat仍把它们算作空闲。
+*/
+void *pmem_cache_alloc(uint32 reserve)
+{
+    spinlock_acquire(&user_region.lk);
+    page_node_t *page = user_region.list_head.next;
+    if (page == NULL || user_region.allocable <= reserve) {
+        spinlock_release(&user_region.lk);
+        return NULL;
+    }
+    user_region.list_head.next = page->next;
+    user_region.allocable --;
+    user_cached ++;
+    page_ref[user_page_index((uint64)page)] = 1;
+    spinlock_release(&user_region.lk);
+    memset((void *)page , (uint8)0 , (uint32)PGSIZE);
+    return page;
+}
+
+void pmem_cache_free(uint64 pa)
+{
+    spinlock_acquire(&user_region.lk);
+    assert(pa >= user_region.begin && pa < user_region.end && page_ref[user_page_index(pa)] == 1, "pmem_cache_free: bad page");
+    page_ref[user_page_index(pa)] = 0;
+    ((page_node_t *)pa)->next = user_region.list_head.next;
+    user_region.list_head.next = (page_node_t *)pa;
+    user_region.allocable ++;
+    user_cached --;
+    spinlock_release(&user_region.lk);
+}
+
+/* 页面属于内核区还是用户区 (区域的边界初始化后不再变化, 不需要加锁) */
+bool pmem_is_kernel_page(uint64 pa)
+{
+    return pa < user_region.begin;
+}
+
+uint32 pmem_cached(void)
+{
+    spinlock_acquire(&user_region.lk);
+    uint32 n = user_cached;
+    spinlock_release(&user_region.lk);
+    return n;
 }
 
 // 尝试返回一个可分配的清零后的物理页
@@ -188,7 +238,7 @@ void pmem_free(uint64 page, bool in_kernel)
     spinlock_release(&region->lk);
 }
 
-// 获取可用内存信息: 内核空间和用户空间各自的空闲页面数
+// 获取可用内存信息: 内核空间和用户空间各自的空闲页面数 (借给磁盘缓冲区的用户页随时可以收回, 算作空闲)
 void pmem_stat(uint32 *free_pages_in_kernel, uint32 *free_pages_in_user)
 {
     spinlock_acquire(&kern_region.lk);
@@ -196,7 +246,7 @@ void pmem_stat(uint32 *free_pages_in_kernel, uint32 *free_pages_in_user)
     spinlock_release(&kern_region.lk);
 
     spinlock_acquire(&user_region.lk);
-    *free_pages_in_user = user_region.allocable;
+    *free_pages_in_user = user_region.allocable + user_cached;
     spinlock_release(&user_region.lk);
 }
 

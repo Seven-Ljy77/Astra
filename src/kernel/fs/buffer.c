@@ -9,6 +9,13 @@
 /* 缓冲区申请物理页时, 给内核其他用途(页表、trapframe等)保留的页面数 */
 #define BUFFER_KERN_RESERVE 256
 
+/*
+	Astra拓展: 内核页到了保留线以后, 缓冲区向用户区借页, 进程需要内存时由pmem收回。
+	给用户区留下BUFFER_USER_RESERVE个空闲页, 免得缓冲区把页借光、进程每次缺页都要先回收。
+	对照实验: make run NO_BORROW=1 不借页
+*/
+#define BUFFER_USER_RESERVE 1024
+
 static buffer_node_t buf_cache[N_BUFFER];
 static buffer_node_t buf_head_active, buf_head_inactive;
 static spinlock_t lk_buf_cache;
@@ -48,6 +55,29 @@ static buffer_node_t *hash_find(uint32 block_num)
 			return node;
 	}
 	return NULL;
+}
+
+#ifndef LAB_SELFTEST
+static uint32 buffer_reclaim(uint32 npages, bool in_kernel);
+#endif
+
+/* 给缓冲区申请一个数据页: 先用内核页, 到保留线以后借用户页; 都不行返回NULL */
+static uint8 *data_alloc(void)
+{
+	uint8 *page = pmem_alloc_reserve(true, BUFFER_KERN_RESERVE);
+#ifndef NO_BORROW
+	if (page == NULL)
+		page = pmem_cache_alloc(BUFFER_USER_RESERVE);
+#endif
+	return page;
+}
+
+static void data_free(uint8 *page)
+{
+	if (pmem_is_kernel_page((uint64)page))
+		pmem_free((uint64)page, true);
+	else
+		pmem_cache_free((uint64)page);
 }
 
 /* 
@@ -118,8 +148,8 @@ void buffer_init()
 		insert_node(node, false, true);
 	}
 #ifndef LAB_SELFTEST
-	/* 内核页耗尽时, 不活跃buffer持有的页面可以交还 (Astra拓展十, 见mem/pmem.c) */
-	pmem_set_reclaim(buffer_freemem);
+	/* 物理页耗尽时, 不活跃buffer持有的页面可以交还 (Astra拓展十, 见mem/pmem.c) */
+	pmem_set_reclaim(buffer_reclaim);
 #endif
 }
 
@@ -203,19 +233,26 @@ static buffer_t* buffer_get_internal(uint32 block_num, bool read)
 	buf = &node->buf;
 	assert(buf->ref == 0, "buffer_get: victim in use");
 	if (buf->data == NULL) {
-		buf->data = pmem_alloc_reserve(true, BUFFER_KERN_RESERVE);
+		buf->data = data_alloc();
 		if (buf->data == NULL) {
 			/*
-				内核物理页紧张(缓冲区不能把页表、trapframe需要的页全部吃光):
+				内存紧张(缓冲区不能把页表、trapframe、进程需要的页全部吃光):
 				从最不活跃的、占有物理页的buffer手里把页面抢过来
 			*/
 			buffer_node_t *donor = node->prev;
 			while (donor != &buf_head_inactive && donor->buf.data == NULL)
 				donor = donor->prev;
-			assert(donor != &buf_head_inactive, "buffer_get: out of memory");
-			buf->data = donor->buf.data;
-			donor->buf.data = NULL;
-			hash_remove(donor);
+			if (donor != &buf_head_inactive) {
+				buf->data = donor->buf.data;
+				donor->buf.data = NULL;
+				hash_remove(donor);
+			} else {
+				/* 缓冲区的页全部被回收走了, 文件系统仍要能工作: 动用保留的页 */
+				buf->data = pmem_alloc_reserve(true, 1);
+				if (buf->data == NULL)
+					buf->data = pmem_cache_alloc(0);
+				assert(buf->data != NULL, "buffer_get: out of memory");
+			}
 		}
 	}
 	hash_remove(node); /* 旧内容作废 */
@@ -268,26 +305,42 @@ void buffer_put(buffer_t *buf)
 }
 
 /*
-	从后向前遍历非活跃链表, 尝试释放buffer_count个buffer持有的物理内存(data)
+	从后向前遍历非活跃链表, 尝试释放count个buffer持有的物理内存(data); 只释放kernel/user指明的区域里的页
 	返回成功释放资源的buffer数量
 */
-uint32 buffer_freemem(uint32 buffer_count)
+static uint32 release_pages(uint32 count, bool kernel, bool user)
 {
 	uint32 freed = 0;
 
 	spinlock_acquire(&lk_buf_cache);
 	for (buffer_node_t *node = buf_head_inactive.prev;
-	     node != &buf_head_inactive && freed < buffer_count; node = node->prev) {
+	     node != &buf_head_inactive && freed < count; node = node->prev) {
 		if (node->buf.data == NULL)
 			continue;
+		if (pmem_is_kernel_page((uint64)node->buf.data) ? !kernel : !user)
+			continue;
 		/* 物理页被收回后, 缓存的内容就不存在了, block_num也必须作废 */
-		pmem_free((uint64)node->buf.data, true);
+		data_free(node->buf.data);
 		node->buf.data = NULL;
 		hash_remove(node);
 		freed++;
 	}
 	spinlock_release(&lk_buf_cache);
 	return freed;
+}
+
+#ifndef LAB_SELFTEST
+/* pmem的回收函数: 哪个区域缺页就只交还哪个区域的页 */
+static uint32 buffer_reclaim(uint32 npages, bool in_kernel)
+{
+	return release_pages(npages, in_kernel, !in_kernel);
+}
+#endif
+
+/* 系统调用flush_buffer: 释放不活跃buffer持有的页, 不区分区域 */
+uint32 buffer_freemem(uint32 buffer_count)
+{
+	return release_pages(buffer_count, true, true);
 }
 
 /*

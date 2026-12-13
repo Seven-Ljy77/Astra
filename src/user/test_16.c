@@ -12,6 +12,8 @@
 	3. 内核页耗尽时, 子进程再稀疏地访问新的堆区间: 申请不到页表页的进程被终止(退出码-1), 其余正常结束
 	4. 用户页耗尽: 两个子进程各自访问60%的空闲用户页, 至少一个被终止
 	5. 全部结束以后: 用户页一个不少地归还, fork + exec照常工作
+	6. 磁盘缓冲区超出内核页的部分借用空闲的用户页: 8MB的文件写完再读几乎不读磁盘;
+	   子进程要用掉几乎全部用户页时, 借出的页归还, 文件内容不受影响
 */
 #include "help.h"
 
@@ -49,6 +51,19 @@ static int sparse_touch(uint64 len)
 }
 
 static char buf[4096];
+
+#define BIG_BLOCKS 2048
+
+/* 把/oom_big读一遍, 每块开头应当是它的块号 */
+static int read_big(void)
+{
+	uint32 fd = sys_open("/oom_big", OPEN_READ);
+	int ok = fd != (uint32)-1;
+	for (int i = 0; i < BIG_BLOCKS && ok; i++)
+		ok = sys_read(fd, sizeof(buf), buf) == sizeof(buf) && *(int *)buf == i;
+	sys_close(fd);
+	return ok;
+}
 
 void main(int argc, char *argv[])
 {
@@ -167,6 +182,39 @@ void main(int argc, char *argv[])
 	uint32 st = 1;
 	sys_wait(&st);
 	check(pid > 0 && st == 0, "fork + exec work again");
+
+	/* 6. 缓冲区借用用户页 */
+	fd = sys_open("/oom_big", OPEN_CREATE | OPEN_WRITE);
+	for (int i = 0; i < BIG_BLOCKS; i++) {
+		*(int *)buf = i;
+		sys_write(fd, sizeof(buf), buf);
+	}
+	sys_close(fd);
+	sys_sync();
+	fsstat_t f0, f1;
+	sys_fsstat(&f0);
+	int intact = read_big();
+	sys_fsstat(&f1);
+	int reads = (int)(f1.disk_reads - f0.disk_reads);
+	fprintf(STDOUT, "reading the 8MB file back: %d disk reads\n", reads);
+	check(intact && reads < 100, "an 8MB file stays cached (more than the kernel pages could hold)");
+
+	memstat_t s6 = stat();
+	uint64 want = (uint64)s6.free_user_pages * 97 / 100 * 4096;
+	if (sys_fork() == 0) {
+		uint64 base = sys_brk(0);
+		if (sys_brk(base + want) == (uint64)-1)
+			sys_exit(2);
+		for (uint64 off = 0; off < want; off += 4096)
+			*(volatile char *)(base + off) = 1;
+		sys_exit(0);
+	}
+	st = 1;
+	sys_wait(&st);
+	fprintf(STDOUT, "a child touching %d MB (97%% of the free user pages) ended with %d\n", (int)(want / MB), (int)st);
+	check(st == 0, "the cache gives its user pages back when a process needs them");
+	check(read_big(), "the file reads back correctly afterwards");
+	sys_unlink("/oom_big");
 
 	if (fails == 0)
 		fprintf(STDOUT, "all checks passed\n");

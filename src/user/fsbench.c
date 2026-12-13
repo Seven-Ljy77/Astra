@@ -10,6 +10,7 @@
  *   2. 在一个目录里创建 100 个 100 字节的小文件
  *   3. 删除这 100 个文件和目录
  *   4. 用 gcc 编译 /demo/sort.c
+ *   5. 写一个 8MB 的文件, 再从头读两遍 (看磁盘缓冲区能缓存多少; 可与 NO_BORROW=1 对比)
  */
 #include "help.h"
 
@@ -93,5 +94,20 @@ void main(int argc, char *argv[])
 	sys_wait(&status);
 	end(status == 0 ? "gcc /demo/sort.c" : "gcc /demo/sort.c (FAILED)");
 	sys_unlink("/bench_sort");
+
+	fd = sys_open("/bench_8m", OPEN_CREATE | OPEN_WRITE);
+	for (int i = 0; i < 2048; i++)
+		sys_write(fd, sizeof(buf), buf);
+	sys_close(fd);
+	sys_sync();
+	begin();
+	for (int round = 0; round < 2; round++) {
+		fd = sys_open("/bench_8m", OPEN_READ);
+		while (sys_read(fd, sizeof(buf), buf) == sizeof(buf))
+			;
+		sys_close(fd);
+	}
+	end("read an 8MB file twice");
+	sys_unlink("/bench_8m");
 	sys_exit(0);
 }

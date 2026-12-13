@@ -781,6 +781,7 @@ uint64 sys_memstat()
 
     pmem_stat(&st.free_kernel_pages, &st.free_user_pages);
     pmem_total(&st.total_kernel_pages, &st.total_user_pages);
+    st.cached_user_pages = pmem_cached();
     uvm_fault_stat(&st.cow_faults, &st.lazy_faults);
     return uvm_copyout(myproc()->mm->pgtbl, addr, (uint64)&st, sizeof(st)) < 0 ? -1 : 0;
 }

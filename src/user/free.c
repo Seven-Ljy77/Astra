@@ -28,6 +28,7 @@ void main(int argc, char *argv[])
 	row("kernel", m.total_kernel_pages, m.free_kernel_pages);
 	row("user", m.total_user_pages, m.free_user_pages);
 	row("Mem", m.total_kernel_pages + m.total_user_pages, m.free_kernel_pages + m.free_user_pages);
+	fprintf(STDOUT, "buffer cache borrows %d KB of user memory (counted as free)\n", (int)(m.cached_user_pages * 4));
 	fprintf(STDOUT, "page faults: %d copy-on-write, %d lazy allocation\n", (int)m.cow_faults, (int)m.lazy_faults);
 	sys_exit(0);
 }

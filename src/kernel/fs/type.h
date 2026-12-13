@@ -97,7 +97,7 @@ typedef struct disk {
 #ifdef FS_TEST_BUFFER
 #define N_BUFFER N_BUFFER_TEST       // lab7的buffer测试: 只用8个buffer, 方便观察LRU行为
 #else
-#define N_BUFFER (32 * 512)          // 最多可以用32MB内存空间(25%)作为Block缓冲区
+#define N_BUFFER (32 * 512)          // 最多缓存16384个块(64MB); 超出内核页的部分借用空闲的用户页
 #endif
 #define BLOCK_NUM_UNUSED 0xFFFFFFFF  // 未使用的Buffer需要将block_num设为这个值
 
@@ -123,7 +123,7 @@ typedef struct buffer_node {
     struct buffer_node *hnext;        // 哈希桶内的链接 (只在block_num有效时才在哈希表中)
 } buffer_node_t;
 
-#define BUF_HASH_SIZE 1024            // 按block_num查找buffer的哈希桶数量
+#define BUF_HASH_SIZE 4096            // 按block_num查找buffer的哈希桶数量
 
 /*-------------------关于文件系统--------------------*/
 
