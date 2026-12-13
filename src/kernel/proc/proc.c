@@ -84,6 +84,17 @@ static int alloc_pid()
     return tmp;
 }
 
+/* proczero的工作目录和标准输入输出, 其他进程通过fork继承 */
+static void proc_setup_files(proc_t *p)
+{
+    p->cwd = path_to_inode("/");
+    p->open_file[0] = file_open("/dev/stdin", FILE_OPEN_READ);
+    p->open_file[1] = file_open("/dev/stdout", FILE_OPEN_WRITE);
+    p->open_file[2] = file_open("/dev/stderr", FILE_OPEN_WRITE);
+    assert(p->cwd != NULL && p->open_file[0] != NULL && p->open_file[1] != NULL &&
+           p->open_file[2] != NULL, "proc_setup_files: fail");
+}
+
 /* 释放进程锁 + trap_user_return */
 static void proc_return()
 {
@@ -94,8 +105,10 @@ static void proc_return()
     spinlock_release(&p->lk);
 
     // 读磁盘需要睡眠, 只能在进程上下文中做; proczero第一次运行是最早的时机
-    if (p == proczero)
+    if (p == proczero) {
         fs_init();
+        proc_setup_files(p);
+    }
 
     trap_user_return();
 }
@@ -114,6 +127,9 @@ void proc_init()
         p->parent = NULL;
         p->exit_code = 0;
         p->sleep_space = NULL;
+        p->cwd = NULL;
+        for (int j = 0; j < N_OPEN_FILE_PER_PROC; j++)
+            p->open_file[j] = NULL;
     }
 }
 
@@ -175,6 +191,11 @@ void proc_free(proc_t *p)
     }
     p->mmap = NULL;
 
+    // 文件和cwd已经在proc_exit中归还: 这里持有自旋锁, 不能做可能睡眠的磁盘操作
+    p->cwd = NULL;
+    for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++)
+        p->open_file[i] = NULL;
+
     p->pid = 0;
     p->name[0] = '\0';
     p->heap_top = 0;
@@ -217,8 +238,11 @@ int proc_fork()
 
     memmove(child->tf, parent->tf, sizeof(*child->tf));
     child->tf->a0 = 0;
-    
-    child->tf->user_to_kern_epc += 4;
+
+    // 子进程与父进程共享打开的文件(包括读写偏移), 工作目录相同
+    for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++)
+        child->open_file[i] = parent->open_file[i] ? file_dup(parent->open_file[i]) : NULL;
+    child->cwd = inode_dup(parent->cwd);
 
     child->parent = parent;
     int pid = child->pid;
@@ -284,6 +308,19 @@ static void proc_reparent(proc_t *parent) // 传入父指针
 void proc_exit(int exit_code)
 {
     proc_t *p = myproc();
+
+    // 归还文件资源。这一步可能读写磁盘(删除已unlink的文件), 必须在持有任何自旋锁之前完成
+    for (int i = 0; i < N_OPEN_FILE_PER_PROC; i++) {
+        if (p->open_file[i] != NULL) {
+            file_close(p->open_file[i]);
+            p->open_file[i] = NULL;
+        }
+    }
+    if (p->cwd != NULL) {
+        inode_put(p->cwd);
+        p->cwd = NULL;
+    }
+
     proc_reparent(p);
 
     // 读取父指针时持孩子锁，但必须在取得父锁前放开孩子锁。

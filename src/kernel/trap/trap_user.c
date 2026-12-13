@@ -1,4 +1,3 @@
-// TODO(Lab6): 在用户时钟中断路径加入抢占，保留系统调用和缺页处理。
 #include "mod.h"
 #include "../../user/syscall_num.h"
 
@@ -57,14 +56,10 @@ void trap_user_handler()
         // 异常
         switch (trap_id) // 异常产生原因分类
         {
-            // TODO(Lab5): 增加 load/store page fault 处理。
             case 13 :
             case 15 : {
-                printf("page fault occurred ! trap id = %d\n" , trap_id);
-
                 uint64 new_ustack_npage = uvm_ustack_grow(proc->pgtbl , proc->ustack_npage , stval);
                 if (new_ustack_npage != (uint64)(-1)) {
-                    printf("unstack_page : %d -> %d" , proc->ustack_npage , new_ustack_npage);
                     proc->ustack_npage = new_ustack_npage;
                     break;
                 } else
@@ -72,24 +67,9 @@ void trap_user_handler()
             }
 
             case 8: {
-                // TODO(Lab5): 接入 syscall()；下方仅保留 Lab4 实现作为学习记录。
-                syscall();
-
-#if 0
-                uint64 a7 = proc->tf->a7;
-                switch (a7)
-                {
-                    case SYS_helloworld:
-                        printf("proczero: hello world!\n");
-                        proc->tf->a0 = 0;
-                        break;
-                    
-                    default:
-                        proc->tf->a0 = (uint64)-1;
-                        break;
-                }
-#endif
+                // 先跳过ecall: exec会把epc改成新程序的入口, fork出的子进程直接继承
                 proc->tf->user_to_kern_epc += 4;
+                syscall();
                 break;
             }
 
@@ -130,6 +110,9 @@ void trap_user_return()
     // 即指定了发生 trap 时进入 user_vector 函数
     // user_vector 函数内会调用 trap_user_handler 函数
     w_stvec(TRAMPOLINE + ((uint64)user_vector - (uint64)trampoline));
+
+    // exec向内存写入了指令; 进程可能换到任意hart上运行, 返回用户态前同步本hart的指令缓存
+    asm volatile("fence.i");
 
     // sepc 寄存器保存陷入内核结束后回到用户态时，执行的指令/函数
     w_sepc(proc->tf->user_to_kern_epc);
