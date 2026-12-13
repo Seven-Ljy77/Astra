@@ -173,11 +173,11 @@ asmcheck: identical (1908 bytes of .text, 477 source lines)
 | `c_pp.c` | 24 | 对象宏/函数宏、`#` `##`、可变参数宏、嵌套展开、自引用宏、条件编译、`#if` 算术、`__LINE__`、字符串拼接 |
 | `c_init.c` | 50 | 全局/局部的标量、数组、结构体初始化，指定初始化器，全局指针的重定位，地址差常量，省略大括号，`static` 局部变量 |
 | `c_misc.c` | 30 | `const/volatile`、`sizeof` 的各种形式、`stdint.h`/`stdbool.h`、深层表达式、函数指针与整数的转换、转义字符 |
-| `c_libc.c` | 73 | `printf` 各种格式、字符串函数、`strtok`、`ctype`、`strtol`、`sscanf`、`malloc/realloc/free`、`rand` |
+| `c_libc.c` | 82 | `printf` 各种格式、字符串函数、`strtok`、`ctype`、`strtol`、`sscanf`、`malloc/realloc/free`、`rand`、`rename`、`stderr` 一次写出 |
 | `multi_a.c` + `multi_b.c` | 6 | 两个源文件组成一个程序：`extern` 变量、跨文件调用、两个文件里同名的 `static` 函数和变量互不影响 |
 
 另外有 5 个编译错误用例（未声明的变量、缺少分号、隐式声明函数、未定义的函数、浮点数），要求错误信息带有正确的文件名、行号（和列号），退出码为 1，并且不生成输出文件。还检查了 `gcc -S` 和 `gcc -E`。
-QEMU 中的实测结果：10 个程序全部输出 `PASS`（共 450 项检查），5 个错误用例和 `-S`、`-E` 检查全部通过，最后输出 `all checks passed`。
+QEMU 中的实测结果：10 个程序全部输出 `PASS`（共 459 项检查），5 个错误用例和 `-S`、`-E` 检查全部通过，最后输出 `all checks passed`。
 
 开发中这些测试发现并修复了以下问题：
 

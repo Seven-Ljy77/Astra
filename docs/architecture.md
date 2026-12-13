@@ -190,14 +190,14 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 | --- | --- | --- |
 | `TEST=1~7` | lab7/lab8 的内核态与用户态自测（buffer、位图、inode、目录） | [labs.md](labs.md) |
 | `test_1` ~ `test_4` | 教师提供的 lab9 测试：文件读写、目录、设备、exec | [labs.md](labs.md) |
-| `test_5` | 错误路径与内存边界（46 项） | [design.md](design.md) |
+| `test_5` | 错误路径与内存边界（47 项） | [design.md](design.md) |
 | `test_6` | 写时复制与懒分配 | [拓展一](extensions/01-cow-lazy.md) |
 | `test_7` | 管道、`dup2`、`getcwd` | [拓展二](extensions/02-pipe-shell.md) |
 | `test_8` | MLFQ 调度 | [拓展三](extensions/03-mlfq.md) |
 | `test_9` | 系统信息、`kill`、`waitpid` | [拓展四](extensions/04-proc-mgmt.md) |
 | `test_10` | 18 个畸形 ELF 用例 | [拓展六](extensions/06-rust-elf.md) |
 | `test_11` | 信号、进程组 | [拓展七](extensions/07-signal.md) |
-| `test_12` ~ `test_14` | 汇编器、C 语言 450 项检查、与 GCC 编译结果对比 | [拓展八](extensions/08-gcc.md) |
+| `test_12` ~ `test_14` | 汇编器、C 语言 459 项检查、与 GCC 编译结果对比 | [拓展八](extensions/08-gcc.md) |
 | `test_15` | 文件系统日志：合并写入、大写入拆分、并发写入、删除 | [拓展九](extensions/09-fs-log.md) |
 | `test_16` | 内核页、用户页耗尽时 fork 失败、进程被终止而内核继续运行；磁盘缓冲区交还页面 | [拓展十](extensions/10-oom.md) |
 | `test_17` | 作业控制：停止与继续、`waitpid` 报告停止、系统调用重新执行、孤儿进程、`SIGTTIN` | [拓展十一](extensions/11-job-control.md) |
