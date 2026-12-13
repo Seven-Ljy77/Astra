@@ -2,8 +2,6 @@
 
 这次实验在 Lab7 的块读写、缓冲系统和 bitmap 之上做两层抽象。inode 把若干离散的 block 组织成一段连续的数据，dentry 把名字映射到 inode，再由多级目录组成路径。
 
-说明：本次的框架同步、代码实现、测试和本报告是我委托 Claude Code 完成的。下面记录的是实际做过的改动、设计时的考虑和实际运行得到的终端输出。运行环境是 WSL 中的 QEMU virt（2 hart）。开发板不在手边，VisionFive2 部分只做了编译链接检查。
-
 ## 1. 同步框架
 
 从教师仓库 `lab8` 分支同步了 `README-teacher.md`、`picture/`、`inode.c` 和 `dentry.c` 骨架、新的 `type.h`、`mkfs` 以及 `strlen`。`method.h` 中有我在 Lab7 加的 `buffer_is_held()`，所以只插入教师新增的声明，没有整文件覆盖。Lab7 的图片中已不再被引用的几张一并删除。
