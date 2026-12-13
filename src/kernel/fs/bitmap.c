@@ -12,6 +12,11 @@ static uint32 bitmap_search_and_set(uint32 bitmap_block_num, uint32 valid_count)
 	buffer_t *buf = buffer_get(bitmap_block_num);
 
 	for (uint32 i = 0; i < valid_count; i++) {
+		/* 整个字节都已分配时直接跳过, 写大文件时扫描量很大 */
+		if (i % BIT_PER_BYTE == 0 && buf->data[i / BIT_PER_BYTE] == 0xFF) {
+			i += BIT_PER_BYTE - 1;
+			continue;
+		}
 		uint8 mask = (uint8)(1U << (i % BIT_PER_BYTE));
 		if (buf->data[i / BIT_PER_BYTE] & mask)
 			continue;
