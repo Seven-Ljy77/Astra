@@ -410,7 +410,7 @@ uint64 uvm_heap_grow(pgtbl_t pgtbl, uint64 cur_heap_top, uint32 len, int flag)
 
         if (!mapped) {
             void *pa = pmem_alloc(false);
-            vm_mappages(pgtbl , pte , (uint64)pa , PGSIZE , PTE_R | PTE_W | PTE_U);
+            vm_mappages(pgtbl , pte , (uint64)pa , PGSIZE , flag | PTE_U);
         }
     }
 

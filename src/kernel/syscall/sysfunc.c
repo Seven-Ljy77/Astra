@@ -60,7 +60,7 @@ uint64 sys_brk()
     uint32 heap_top_delta_uint32 = (uint32)(heap_top_delta_uint64);
 
     if (new_heap_top > proc->heap_top) {
-        new_heap_top = uvm_heap_grow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32);
+        new_heap_top = uvm_heap_grow(proc->pgtbl , proc->heap_top , heap_top_delta_uint32 , PTE_R | PTE_W);
         printf("grow event: ret_heap_top = %x\n" , proc->heap_top);
         vm_print(proc->pgtbl);
     }
