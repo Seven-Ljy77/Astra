@@ -167,18 +167,6 @@ uint32 buffer_freemem(uint32 buffer_count)
 	return freed;
 }
 
-/* 检查addr是否是一个被当前进程持有的buffer (用于校验用户传回的地址) */
-bool buffer_is_held(uint64 addr)
-{
-	uint64 base = (uint64)buf_cache;
-
-	if (addr < base || addr >= base + sizeof(buf_cache) ||
-		(addr - base) % sizeof(buffer_node_t) != 0)
-		return false;
-
-	return sleeplock_holding(&((buffer_t *)addr)->slk);
-}
-
 /* 输出buffer_cache的信息 (for test) */
 void buffer_print_info()
 {

@@ -66,6 +66,8 @@ static uint32 device_gpt0_write(uint32 len, uint64 src, bool is_user_src)
 	char tmp[STR_MAXLEN + 1];
 	proc_t *p = myproc();
 
+	if (len > STR_MAXLEN) /* len来自用户, 不能超过tmp */
+		len = STR_MAXLEN;
 	tmp[len] = '\0';
 
 	if (is_user_src)
@@ -104,23 +106,57 @@ static void device_register(uint32 index, char* name,
 /* 初始化device_table */
 void device_init()
 {
+	device_register(INODE_MAJOR_STDIN,  "/dev/stdin",  device_stdin_read, NULL);
+	device_register(INODE_MAJOR_STDOUT, "/dev/stdout", NULL, device_stdout_write);
+	device_register(INODE_MAJOR_STDERR, "/dev/stderr", NULL, device_stderr_write);
+	device_register(INODE_MAJOR_ZERO,   "/dev/zero",   device_zero_read, NULL);
+	device_register(INODE_MAJOR_NULL,   "/dev/null",   device_null_read, device_null_write);
+	device_register(INODE_MAJOR_GPT0,   "/dev/gpt0",   NULL, device_gpt0_write);
 
+	/* 磁盘上缺少的目录和设备文件在这里补上, 已经存在则直接使用 */
+	inode_t *ip = path_to_inode("/dev");
+	if (ip == NULL)
+		ip = path_create_inode("/dev", INODE_TYPE_DIR, INODE_MAJOR_DEFAULT, INODE_MINOR_DEFAULT);
+	assert(ip != NULL, "device_init: /dev");
+	inode_put(ip);
+
+	for (int major = INODE_MAJOR_STDIN; major <= INODE_MAJOR_GPT0; major++) {
+		ip = path_to_inode(device_table[major].name);
+		if (ip == NULL)
+			ip = path_create_inode(device_table[major].name, INODE_TYPE_DIVICE, major, INODE_MINOR_DEFAULT);
+		assert(ip != NULL, "device_init: device file");
+		inode_put(ip);
+	}
 }
 
 /* 检查文件major字段的合法性 */
 bool device_open_check(uint16 major, uint32 open_mode)
 {
+	if (major >= N_DEVICE)
+		return false;
 
+	device_t *dev = &device_table[major];
+	if (dev->read == NULL && dev->write == NULL) /* 未注册的设备号 */
+		return false;
+	if ((open_mode & FILE_OPEN_READ) && dev->read == NULL)
+		return false;
+	if ((open_mode & FILE_OPEN_WRITE) && dev->write == NULL)
+		return false;
+	return true;
 }
 
 /* 从设备文件中读取数据 */
 uint32 device_read_data(uint16 major, uint32 len, uint64 dst, bool is_user_dst)
 {
-
+	if (major >= N_DEVICE || device_table[major].read == NULL)
+		return 0;
+	return device_table[major].read(len, dst, is_user_dst);
 }
 
 /* 向设备文件写入数据 */
 uint32 device_write_data(uint16 major, uint32 len, uint64 src, bool is_user_src)
 {
-
+	if (major >= N_DEVICE || device_table[major].write == NULL)
+		return 0;
+	return device_table[major].write(len, src, is_user_src);
 }
