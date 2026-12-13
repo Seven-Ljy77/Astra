@@ -104,6 +104,22 @@ void main(int argc, char *argv[])
 	check(sys_exec("/rubbish", args) == (uint32)-1, "exec non-ELF file fails");
 	sys_unlink("/rubbish");
 
+	/* mv的源和目标是同一个文件(写法不同)时什么都不做, 不能先把目标删掉 */
+	fd = sys_open("/mv_same", OPEN_CREATE | OPEN_WRITE);
+	sys_write(fd, 4, "keep");
+	sys_close(fd);
+	if (sys_fork() == 0) {
+		char *mv[] = {"mv", "/mv_same", "//mv_same", 0};
+		sys_exec("/bin/mv", mv);
+		sys_exit(127);
+	}
+	uint32 mv_state = 1;
+	sys_wait(&mv_state);
+	fd = sys_open("/mv_same", OPEN_READ);
+	check(mv_state == 0 && fd != (uint32)-1, "mv onto the same file keeps it");
+	sys_close(fd);
+	sys_unlink("/mv_same");
+
 	/* 5. 子进程非法访问内存只会杀死它自己 */
 	uint32 pid = sys_fork();
 	if (pid == 0) {

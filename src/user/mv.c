@@ -10,7 +10,7 @@
  */
 #include "help.h"
 
-static int file_type(char *path) // 不存在返回-1
+static int file_type(char *path, uint32 *inum) // 不存在返回-1; inum非空时取得inode号
 {
 	uint32 fd = sys_open(path, OPEN_READ);
 	if (fd == (uint32)-1)
@@ -19,13 +19,16 @@ static int file_type(char *path) // 不存在返回-1
 		return -1;
 	file_stat_t st;
 	int t = sys_fstat(fd, &st) == (uint32)-1 ? -1 : (int)st.type;
+	if (t >= 0 && inum)
+		*inum = st.inode_num;
 	sys_close(fd);
 	return t;
 }
 
 static int move(char *src, char *dst)
 {
-	int st = file_type(src);
+	uint32 src_ino = 0, dst_ino = 0;
+	int st = file_type(src, &src_ino);
 	if (st < 0) {
 		fprintf(STDERR, "mv: cannot find %s\n", src);
 		return -1;
@@ -34,9 +37,10 @@ static int move(char *src, char *dst)
 		fprintf(STDERR, "mv: %s is a directory (not supported)\n", src);
 		return -1;
 	}
-	if (strcmp(src, dst) == 0)
-		return 0;
-	if (file_type(dst) == TYPE_DATA)
+	int dt = file_type(dst, &dst_ino);
+	if (dt >= 0 && dst_ino == src_ino)
+		return 0; /* 同一个文件(写法可能不同, 或者互为硬链接): 删掉目标就把它丢了 */
+	if (dt == TYPE_DATA)
 		sys_unlink(dst);
 	if (sys_link(src, dst) == (uint32)-1) {
 		fprintf(STDERR, "mv: cannot create %s\n", dst);
@@ -57,7 +61,7 @@ void main(int argc, char *argv[])
 		sys_exit(1);
 	}
 	char *dst = argv[argc - 1];
-	int dst_is_dir = file_type(dst) == TYPE_DIR;
+	int dst_is_dir = file_type(dst, 0) == TYPE_DIR;
 	if (argc > 3 && !dst_is_dir) {
 		fprintf(STDERR, "mv: %s is not a directory\n", dst);
 		sys_exit(1);

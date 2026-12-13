@@ -134,5 +134,22 @@ int main(void)
 	srand(1);
 	CHECK(rand(), r1);
 	CHECK(r1 >= 0 && r1 <= RAND_MAX, 1);
+	/* rename: 同一个文件什么都不做; 源文件不存在时不能删掉目标 */
+	FILE *f = fopen("/rn", "w");
+	fputs("keep", f);
+	fclose(f);
+	CHECK(rename("/rn", "/rn"), 0);
+	CHECK(rename("/rn", "//rn"), 0);
+	CHECK(rename("/no_such_file", "/rn"), -1);
+	char got[64] = {0};
+	f = fopen("/rn", "r");
+	CHECK(f != 0, 1);
+	if (f) {
+		fgets(got, sizeof(got), f);
+		fclose(f);
+	}
+	SEQ(got, "keep");
+	unlink("/rn");
+
 	DONE();
 }
