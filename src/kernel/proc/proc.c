@@ -92,6 +92,11 @@ static void proc_return()
     assert(spinlock_holding(&p->lk), "proc_return: proc lock not held");
 
     spinlock_release(&p->lk);
+
+    // 读磁盘需要睡眠, 只能在进程上下文中做; proczero第一次运行是最早的时机
+    if (p == proczero)
+        fs_init();
+
     trap_user_return();
 }
 
@@ -460,8 +465,6 @@ void proc_scheduler()
 
             p->state = RUNNING;
             cpu->proc = p;
-
-            printf("proc %d is running\n", p->pid);
 
             swtch(&cpu->ctx, &p->ctx);
 

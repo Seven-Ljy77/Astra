@@ -19,8 +19,17 @@ static void sb_print()
 		(int)((unsigned long long)(sb.total_blocks) * sb.block_size / 1024 / 1024), sb.total_inodes);
 }
 
-/* 文件系统初始化 */
+/* 文件系统初始化 (需要进程上下文: 读磁盘会睡眠) */
 void fs_init()
 {
-	
+	buffer_init();
+
+	buffer_t *buf = buffer_get(FS_SB_BLOCK);
+	memmove(&sb, buf->data, sizeof(sb));
+	buffer_put(buf);
+
+	assert(sb.magic_num == FS_MAGIC, "fs_init: bad magic number");
+	assert(sb.block_size == BLOCK_SIZE, "fs_init: bad block size");
+
+	sb_print();
 }
