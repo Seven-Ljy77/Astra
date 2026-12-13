@@ -63,6 +63,15 @@ QEMU     = qemu-system-riscv64  # 指定QEMU程序
 QEMUOPTS = -machine virt -bios default -kernel $(ELFKernel)  # 使用OpenSBI启动S-mode内核
 QEMUOPTS += -m 130M -smp $(CPUNUM) -nographic  # 物理内存从0x80000000到0x88200000
 
+# 磁盘映像: 由宿主机上的mkfs生成, 作为virtio磁盘挂载到QEMU
+HOSTCC  ?= gcc
+MKFS     = $(TARGET)/mkfs/mkfs
+DISKIMG  = $(TARGET)/disk.img
+ifeq ($(PLATFORM),qemu)
+QEMUOPTS += -drive file=$(DISKIMG),if=none,format=raw,id=x0  # 初始磁盘映像
+QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟磁盘设备
+endif
+
 # 调试相关配置
 GDBPORT = $(shell expr `id -u` % 5000 + 25000)  # 动态计算GDB端口号
 # 根据QEMU版本选择合适的GDB调试参数
@@ -87,11 +96,11 @@ cr:
 # 运行目标：先构建再启动QEMU
 .PHONY: build run debug clean
 ifeq ($(PLATFORM),qemu)
-run: build
+run: build $(DISKIMG)
 	$(QEMU) $(QEMUOPTS)
 
 # 调试目标：启动带GDB调试的QEMU
-debug: $(ELFKernel) .gdbinit
+debug: $(ELFKernel) $(DISKIMG) .gdbinit
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
 else
 run debug:
@@ -116,6 +125,7 @@ $(TARGET):
 	@mkdir -p $(TARGET)/kernel/mem
 	@mkdir -p $(TARGET)/kernel/trap
 	@mkdir -p $(TARGET)/kernel/proc
+	@mkdir -p $(TARGET)/kernel/fs
 	@mkdir -p $(TARGET)/kernel/syscall
 	@mkdir -p $(TARGET)/user
 
@@ -156,6 +166,14 @@ $(NakedKernel): $(ELFKernel)
 # 链接生成内核ELF文件
 $(ELFKernel): $(KernelOBJ) $(KERNEL_LD)
 	$(LD) $(LDFLAGS) -T $(KERNEL_LD) $(KernelOBJ) -o $@
+
+# mkfs是运行在宿主机上的工具, 不能使用交叉编译器
+$(MKFS): src/mkfs/mkfs.c src/mkfs/mkfs.h
+	@mkdir -p $(dir $@)
+	$(HOSTCC) -Wall -O2 -o $@ $<
+
+$(DISKIMG): $(MKFS)
+	$(MKFS) $@
 
 # 清理目标：删除输出目录
 clean:
