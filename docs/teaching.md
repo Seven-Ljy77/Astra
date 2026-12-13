@@ -47,6 +47,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 | 调度与响应时间 | `make run PROG=test_8`，再加 `SCHED=rr` | 交互进程 `sleep(1)` 的平均与最长耗时 | MLFQ 平均、最长都是 100 ms；轮转平均 180~200 ms、最长 300 ms（[第 3 章](extensions/03-mlfq.md)） |
 | 崩溃一致性 | `make crashtest`；`scripts/crashtest.sh 0 out` | 每个断电点重启后 `fsck` 的结论 | 有日志时 0 个断电点不一致；直接写盘时 109 个中 92 个不一致（[第 9 章](extensions/09-fs-log.md)） |
 | 日志的写盘次数 | `make run`，在 shell 中运行 `fsbench`；再加 `FSLOG=0` | 每项工作负载的写盘次数与耗时 | 写 1MB 文件：日志 550 次、直接写盘 1276 次（[第 9 章](extensions/09-fs-log.md)） |
+| 磁盘缓冲区借用户页 | `make run`，在 shell 中运行 `fsbench`；再加 `NO_BORROW=1` | 最后一项 `read an 8MB file twice` | 不借页要读盘约 4100 次，借页后 0 次（[第 10 章](extensions/10-oom.md)） |
 | TLB 一致性 | `make run PROG=test_18`，再加 `NO_SHOOTDOWN=1`，多运行几次 | 第 7 项检查与内核输出 | 刷新时总能通过；不刷新时会出现写入已释放页面（第 7 项失败），甚至内核空闲链表被破坏而 panic（[第 12 章](extensions/12-threads.md)） |
 | 输入校验 | `make run PROG=test_10`，再加 `RUST=0` | 18 个畸形 ELF 用例 | Rust 版全部拒绝；C 版有 6 个用例处理不当（[第 6 章](extensions/06-rust-elf.md)） |
 | 竞争条件 | `make run PROG=test_18` | "without a mutex" 一行 | 4 个线程各加 100 万次，不加锁只保留约一半，且每次不同（[第 12 章](extensions/12-threads.md)） |

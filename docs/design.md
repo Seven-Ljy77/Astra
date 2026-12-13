@@ -56,7 +56,7 @@
 | [七 信号机制与 Ctrl-C](extensions/07-signal.md) | 信号的发送与投递、用户处理函数与 sigreturn；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `test_11`、按键脚本 |
 | [八 C 编译器 gcc](extensions/08-gcc.md) | 自行编写的 `/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；磁盘上的头文件与约 1600 行的 C 库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 9 个示例程序与宿主机 GCC 编译的版本对比输出） |
 | [九 文件系统日志](extensions/09-fs-log.md) | 事务与日志：提交记录带校验和（4KB 的块写入不是原子的）、位图块在日志里单独预留（删除大文件不会撑爆日志）、延迟提交与 `update` 进程（写回）；`CRASH=1` 断电注入、宿主机 `fsck`、自动化断电实验脚本。顺带把 lab7 的测试系统调用限制在 `TEST≠0` 的构建中 | `test_15`、`scripts/crashtest.sh`、`fsbench` |
-| [十 内存耗尽时不 panic](extensions/10-oom.md) | 原来页表页（内核页）耗尽时内核 panic，普通用户程序就能触发。现在 `vm_mappages` 可以失败并撤销，错误逐层传回 fork/exec/brk/缺页；内核页耗尽时磁盘缓冲区交还不活跃的页面（回收函数由 fs 注册给 mem）；顺带修复栈增长中途失败后的重复映射 | `test_16` |
+| [十 内存耗尽时不 panic](extensions/10-oom.md) | 原来页表页（内核页）耗尽时内核 panic，普通用户程序就能触发。现在 `vm_mappages` 可以失败并撤销，错误逐层传回 fork/exec/brk/缺页；内核页或用户页耗尽时磁盘缓冲区交还不活跃的页面（回收函数由 fs 注册给 mem），内核页不够时缓冲区向用户区借页；顺带修复栈增长中途失败后的重复映射 | `test_16` |
 | [十一 作业控制](extensions/11-job-control.md) | 进程新增 STOPPED 状态与停止/继续信号；`waitpid(WAIT_UNTRACED)` 报告停止；进程在等待中被 Ctrl-Z 停止时，继续之后重新执行系统调用（把 pc 退回到 `ecall`），而不是返回"读到 0 字节"；后台进程读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`。shell 支持 Ctrl-Z、`fg`、`bg`、`jobs` | `test_17`、`make jobtest` |
 | [十二 线程](extensions/12-threads.md) | 把进程拆成共享资源（引用计数的 `mm_t`、`files_t`）与执行流；每个线程一个 trapframe 槽位，trampoline 不变；`clone/thread_exit/thread_join/gettid`，exit 与致命信号结束整个进程；地址空间加锁、拷贝用户数据时钉住页面、撤销映射后通过 SBI 刷新其他核的 TLB（有对照实验）；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | `test_18` |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest` 一条命令完成回归、lab 测试的标准输出比对与断电实验；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
@@ -220,7 +220,7 @@
   - 拓展七：内核 `signal.c`，以及控制台、shell、`kill`、`ps` 的改造；
   - 拓展八：C 编译器的全部模块（汇编器、预处理器、语法分析、代码生成、ELF 输出、C 库与头文件），以及 `mkfs` 的间接映射与示例程序。验证方式：用 GNU as 交叉验证汇编器，用宿主机原生 GCC 验证测试的预期值，用宿主机 riscv64 GCC 编译参照版本做对比测试；
   - 拓展九：日志层 `log.c`、断电注入、宿主机 `fsck`、断电实验脚本与 `fsbench`；
-  - 拓展十：页表页分配失败的逐层回滚、磁盘缓冲区的页面回收；
+  - 拓展十：页表页分配失败的逐层回滚、磁盘缓冲区的页面回收与向用户区借页；
   - 拓展十一：停止状态、系统调用重新执行、`SIGTTIN` 与孤儿进程处理，shell 的 `fg/bg/jobs`；
   - 拓展十二：`mm_t/files_t` 的拆分、`clone` 与线程组的退出、地址空间加锁与 TLB 刷新、futex 与用户态同步库，以及 `NO_SHOOTDOWN` 对照实验；
   - 自动化测试脚本与 GitHub Actions 配置；
