@@ -30,3 +30,5 @@ git checkout lab1
 `lab7` 实验报告：[docs/lab7/README.md](docs/lab7/README.md)
 
 `lab8` 实验报告：[docs/lab8/README.md](docs/lab8/README.md)
+
+`lab9` 实验报告：[docs/lab9/README.md](docs/lab9/README.md)
