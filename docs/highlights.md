@@ -53,7 +53,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | `test_1` ~ `test_4` | 教师提供的 lab9 测试 | 输出 `test sucess` |
 | `test_5` | 错误路径与内存边界（非法指针、fd 耗尽、目录边界、exec 失败、非法访存只终止自己、已删除目录、长文件名、`mv` 到同一文件） | 47 |
 | `test_6` | 写时复制与懒分配 | 17 |
-| `test_7` | 管道、`dup2`、`getcwd` | 11 |
+| `test_7` | 管道、`dup2`、`getcwd`、shell 的 `&&` | 19 |
 | `test_8` | MLFQ 调度 | 9 |
 | `test_9` | 系统信息、`kill`、`waitpid` | 23 |
 | `test_10` | 18 个畸形 ELF 文件 | 18（`RUST=0` 下有 6 个预期失败） |

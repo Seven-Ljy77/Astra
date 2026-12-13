@@ -192,7 +192,7 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 | `test_1` ~ `test_4` | 教师提供的 lab9 测试：文件读写、目录、设备、exec | [labs.md](labs.md) |
 | `test_5` | 错误路径与内存边界（47 项） | [design.md](design.md) |
 | `test_6` | 写时复制与懒分配 | [拓展一](extensions/01-cow-lazy.md) |
-| `test_7` | 管道、`dup2`、`getcwd` | [拓展二](extensions/02-pipe-shell.md) |
+| `test_7` | 管道、`dup2`、`getcwd`、shell 的 `&&` | [拓展二](extensions/02-pipe-shell.md) |
 | `test_8` | MLFQ 调度 | [拓展三](extensions/03-mlfq.md) |
 | `test_9` | 系统信息、`kill`、`waitpid` | [拓展四](extensions/04-proc-mgmt.md) |
 | `test_10` | 18 个畸形 ELF 用例 | [拓展六](extensions/06-rust-elf.md) |
