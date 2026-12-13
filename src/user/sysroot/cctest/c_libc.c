@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static char buf[256];
 
@@ -134,6 +135,7 @@ int main(void)
 	srand(1);
 	CHECK(rand(), r1);
 	CHECK(r1 >= 0 && r1 <= RAND_MAX, 1);
+
 	/* rename: 同一个文件什么都不做; 源文件不存在时不能删掉目标 */
 	FILE *f = fopen("/rn", "w");
 	fputs("keep", f);
@@ -151,5 +153,33 @@ int main(void)
 	SEQ(got, "keep");
 	unlink("/rn");
 
+	/*
+		stderr: 一次fprintf/fwrite只能是一次write (内核给每次write加"ERROR: "前缀)
+		子进程先阻塞在管道上, 第一次read拿到的就是第一次write的内容
+	*/
+	for (int k = 0; k < 2; k++) {
+		int fds[2];
+		CHECK(pipe(fds), 0);
+		fflush(stdout);
+		pid_t pid = fork();
+		if (pid == 0) {
+			close(fds[1]);
+			_exit(read(fds[0], got, sizeof(got)) == 18 ? 0 : 1);
+		}
+		close(fds[0]);
+		usleep(300000);
+		int save = dup(2);
+		dup2(fds[1], 2);
+		if (k == 0)
+			fprintf(stderr, "value=%d name=%s\n", 42, "abc");
+		else
+			fwrite("value=42 name=abc\n", 1, 18, stderr);
+		dup2(save, 2);
+		close(save);
+		close(fds[1]);
+		int status = -1;
+		waitpid(pid, &status, 0);
+		CHECK(status, 0);
+	}
 	DONE();
 }

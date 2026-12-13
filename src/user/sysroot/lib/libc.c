@@ -1070,6 +1070,17 @@ size_t fwrite(const void *buf, size_t size, size_t n, FILE *fp)
 {
 	const char *p = buf;
 	size_t total = size * n, done = 0;
+	if (fp->flags & F_NOBUF) { /* 不缓冲: 整块写出, 不要逐字节 */
+		while (done < total) {
+			ssize_t w = write(fp->fd, p + done, total - done);
+			if (w <= 0) {
+				fp->flags |= F_ERR;
+				break;
+			}
+			done += w;
+		}
+		return size ? done / size : 0;
+	}
 	while (done < total && fputc(p[done], fp) != EOF)
 		done++;
 	return size ? done / size : 0;
@@ -1311,8 +1322,25 @@ static int do_printf(Out *o, const char *fmt, va_list ap)
 
 int vfprintf(FILE *fp, const char *fmt, va_list ap)
 {
-	Out o = {fp, NULL, 0, 0};
-	return do_printf(&o, fmt, ap);
+	if (!(fp->flags & F_NOBUF) || !(fp->flags & F_WRITE)) {
+		Out o = {fp, NULL, 0, 0};
+		return do_printf(&o, fmt, ap);
+	}
+	/*
+		不缓冲的文件(stderr): 借一个栈上的缓冲区, 一次调用只write一次, 而不是一个字符一次
+		(超过缓冲区大小的输出仍会分成几次)
+	*/
+	char tmp[1024];
+	FILE t = *fp;
+	t.flags &= ~F_NOBUF;
+	t.buf = tmp;
+	t.cap = sizeof(tmp);
+	t.len = 0;
+	Out o = {&t, NULL, 0, 0};
+	int n = do_printf(&o, fmt, ap);
+	flush_file(&t);
+	fp->flags |= t.flags & F_ERR;
+	return n;
 }
 
 int vprintf(const char *fmt, va_list ap)
