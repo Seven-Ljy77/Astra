@@ -6,7 +6,7 @@ void plic_init()
     // 设置UART中断优先级
     *(volatile uint32 *)(PLIC_PRIORITY(UART_IRQ)) = 1;
     // 设置磁盘中断优先级
-    *(volatile uint32 *)(PLIC_PRIORITY(VIRTIO_IRQ)) = 1;
+    *(volatile uint32 *)(PLIC_PRIORITY(DISK_IRQ)) = 1;
 }
 
 // PLIC核心初始化
@@ -20,7 +20,7 @@ void plic_inithart()
         enable[word] = 0;
 #endif
     enable[UART_IRQ / 32] = 1u << (UART_IRQ % 32);
-    enable[VIRTIO_IRQ / 32] |= 1u << (VIRTIO_IRQ % 32);
+    enable[DISK_IRQ / 32] |= 1u << (DISK_IRQ % 32);
     // 设置响应阈值
     *(volatile uint32 *)PLIC_SPRIORITY(hartid) = 0;
 }

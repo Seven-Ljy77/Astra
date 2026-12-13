@@ -123,7 +123,7 @@ void kvm_init()
     kernel_pgtbl = pmem_alloc(true);
 
     vm_mappages(kernel_pgtbl , (uint64)UART_BASE , (uint64)UART_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
-    vm_mappages(kernel_pgtbl , (uint64)VIRTIO_BASE , (uint64)VIRTIO_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
+    vm_mappages(kernel_pgtbl , (uint64)DISK_BASE , (uint64)DISK_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
     vm_mappages(kernel_pgtbl , (uint64)PLIC_BASE , (uint64)PLIC_BASE , (uint64)PLIC_SIZE , PTE_R | PTE_W);
     vm_mappages(kernel_pgtbl , (uint64)KERNEL_BASE , (uint64)KERNEL_BASE , (uint64)KERNEL_DATA - (uint64)KERNEL_BASE , PTE_R | PTE_X);
     vm_mappages(kernel_pgtbl , (uint64)KERNEL_DATA , (uint64)KERNEL_DATA , (uint64)ALLOC_END - (uint64)KERNEL_DATA , PTE_R | PTE_W);

@@ -25,7 +25,7 @@ void main(void)
         // trap中各个CPU共享的初始化: PLIC和系统时钟
         // 必须放在其他hart启动之前, 否则它们可能在初始化完成前就走进中断
         trap_kernel_init();
-        virtio_disk_init(); // 依赖PLIC已设置好磁盘中断优先级
+        disk_init(); // 依赖PLIC已设置好磁盘中断优先级
         proc_init();
         proc_make_first();
 

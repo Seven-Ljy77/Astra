@@ -67,14 +67,14 @@ void buffer_init()
 static void buffer_read(buffer_t *buf)
 {
 	assert(sleeplock_holding(&buf->slk), "buffer_read: lock not held");
-	virtio_disk_rw(buf, false);
+	disk_rw(buf, false);
 }
 
 /* 磁盘写入: buf -> block */
 void buffer_write(buffer_t *buf)
 {
 	assert(sleeplock_holding(&buf->slk), "buffer_write: lock not held");
-	virtio_disk_rw(buf, true);
+	disk_rw(buf, true);
 }
 
 /* 从buf_cache中获取一个buf */

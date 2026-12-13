@@ -140,8 +140,8 @@ void external_interrupt_handler()
             uart_intr();
             break;
 
-        case VIRTIO_IRQ:
-            virtio_disk_intr();
+        case DISK_IRQ:
+            disk_intr();
             break;
         
         default:
