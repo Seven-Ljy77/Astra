@@ -8,7 +8,21 @@ extern super_block_t sb;
 */ 
 static uint32 bitmap_search_and_set(uint32 bitmap_block_num, uint32 valid_count)
 {
+	/* buffer的睡眠锁保证了"查找+置位"的原子性 */
+	buffer_t *buf = buffer_get(bitmap_block_num);
 
+	for (uint32 i = 0; i < valid_count; i++) {
+		uint8 mask = (uint8)(1U << (i % BIT_PER_BYTE));
+		if (buf->data[i / BIT_PER_BYTE] & mask)
+			continue;
+		buf->data[i / BIT_PER_BYTE] |= mask;
+		buffer_write(buf);
+		buffer_put(buf);
+		return i;
+	}
+
+	buffer_put(buf);
+	return (uint32)-1;
 }
 
 /* 
@@ -16,7 +30,27 @@ static uint32 bitmap_search_and_set(uint32 bitmap_block_num, uint32 valid_count)
 */
 static void bitmap_clear(uint32 bitmap_block_num, uint32 index)
 {
+	buffer_t *buf = buffer_get(bitmap_block_num);
+	buf->data[index / BIT_PER_BYTE] &= (uint8)~(1U << (index % BIT_PER_BYTE));
+	buffer_write(buf);
+	buffer_put(buf);
+}
 
+/*
+	遍历一个bitmap区域, 申请一个空闲bit
+	返回它在整个区域内的序号, 没有空闲bit返回-1
+*/
+static uint32 bitmap_alloc(uint32 first_block, uint32 bitmap_blocks, uint32 total_bits)
+{
+	for (uint32 block = 0; block < bitmap_blocks; block++) {
+		uint32 base = block * BIT_PER_BLOCK;
+		/* 最后一个block可能只用了一部分 */
+		uint32 valid = MIN(total_bits - base, BIT_PER_BLOCK);
+		uint32 index = bitmap_search_and_set(first_block + block, valid);
+		if (index != (uint32)-1)
+			return base + index;
+	}
+	return (uint32)-1;
 }
 
 /*
@@ -25,7 +59,11 @@ static void bitmap_clear(uint32 bitmap_block_num, uint32 index)
 */
 uint32 bitmap_alloc_block()
 {
-
+	uint32 index = bitmap_alloc(sb.data_bitmap_firstblock,
+		sb.data_bitmap_blocks, sb.data_blocks);
+	if (index == (uint32)-1)
+		return (uint32)-1;
+	return sb.data_firstblock + index;
 }
 
 /*
@@ -34,19 +72,26 @@ uint32 bitmap_alloc_block()
 */
 uint32 bitmap_alloc_inode()
 {
-
+	return bitmap_alloc(sb.inode_bitmap_firstblock,
+		sb.inode_bitmap_blocks, sb.total_inodes);
 }
 
 /* 释放一个block, 将data_bitmap对应bit设为0 */
 void bitmap_free_block(uint32 block_num)
 {
+	assert(block_num >= sb.data_firstblock &&
+		block_num - sb.data_firstblock < sb.data_blocks, "bitmap_free_block: out of range");
 
+	uint32 index = block_num - sb.data_firstblock;
+	bitmap_clear(sb.data_bitmap_firstblock + index / BIT_PER_BLOCK, index % BIT_PER_BLOCK);
 }
 
 /* 释放一个inode, 将inode_bitmap对应bit设为0 */
 void bitmap_free_inode(uint32 inode_num)
 {
+	assert(inode_num < sb.total_inodes, "bitmap_free_inode: out of range");
 
+	bitmap_clear(sb.inode_bitmap_firstblock + inode_num / BIT_PER_BLOCK, inode_num % BIT_PER_BLOCK);
 }
 
 /* 打印某个bitmap中所有分配出去的bit */
