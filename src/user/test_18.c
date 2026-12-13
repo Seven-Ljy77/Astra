@@ -172,6 +172,19 @@ static int blocked_reader(void *arg)
 	return (int)sys_read(close_fds[0], sizeof(close_buf), close_buf);
 }
 
+/* ---------- 12~14. 与close、mmap并发的系统调用 ---------- */
+static volatile int stop_bg;
+
+/* 不停地关闭3、4号fd: 子进程里pipe、open、dup分配到的正是它们 */
+static int close_loop(void *arg)
+{
+	while (!stop_bg) {
+		sys_close(4);
+		sys_close(3);
+	}
+	return 0;
+}
+
 /* ---------- 8. 并行加速 ---------- */
 static uint64 work(uint64 n)
 {
@@ -410,6 +423,29 @@ void main(int argc, char *argv[])
 	st = 1;
 	sys_waitpid(child, &st, 0);
 	check(st == 0, "closing an fd another thread is reading from: the read still completes");
+
+	/*
+		12. pipe的用户指针是坏的, 回滚时另一个线程正在关闭这两个fd: 不能重复释放
+		结束后还能建很多管道, 说明也没有泄漏file
+	*/
+	child = (int)sys_fork();
+	if (child == 0) {
+		stop_bg = 0;
+		int t = thread_create(close_loop, 0);
+		for (int i = 0; i < 100000; i++)
+			sys_pipe((uint32 *)0);
+		stop_bg = 1;
+		thread_join(t, 0);
+		sys_exit(0);
+	}
+	st = 1;
+	sys_waitpid(child, &st, 0);
+	ok = st == 0;
+	for (int i = 0; i < 200 && ok; i++) {
+		uint32 p[2];
+		ok = sys_pipe(p) == 0 && sys_close(p[0]) == 0 && sys_close(p[1]) == 0;
+	}
+	check(ok, "failing pipe() racing with close: no double free, no leak");
 
 	if (fails == 0)
 		fprintf(STDOUT, "all checks passed\n");

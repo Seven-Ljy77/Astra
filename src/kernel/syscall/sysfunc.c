@@ -298,6 +298,21 @@ static uint32 alloc_fd(file_t *file)
     return -1;
 }
 
+/* fd仍然指向file时关闭它; 已经被别的线程关掉(或换成了别的文件)就什么都不做 */
+static void close_fd_if(uint32 fd, file_t *file)
+{
+    if (fd >= N_OPEN_FILE_PER_PROC)
+        return;
+    files_t *f = myproc()->files;
+    spinlock_acquire(&f->lk);
+    bool mine = f->open_file[fd] == file;
+    if (mine)
+        f->open_file[fd] = NULL;
+    spinlock_release(&f->lk);
+    if (mine)
+        file_close(file);
+}
+
 /*
     打开或创建文件
     char *path
@@ -781,23 +796,29 @@ uint64 sys_pipe()
     if (pipe_alloc(&rf, &wf) < 0)
         return -1;
 
+    /*
+        fd一放进表里, 同一进程的其他线程就能关闭它。所以另外持有一个引用: 回滚时file结构不会被释放后
+        又分给别人, "表里还是不是它"的判断才可靠; 只清理仍然指向本次管道的表项, 已经被关掉的不再关第二次
+    */
+    file_dup(rf);
+    file_dup(wf);
     uint32 fds[2];
+    int ret = 0;
     fds[0] = alloc_fd(rf);
     fds[1] = fds[0] == (uint32)-1 ? (uint32)-1 : alloc_fd(wf);
+    if (fds[0] == (uint32)-1)
+        file_close(rf); /* 没能放进表: 放掉本该属于表项的引用 */
+    if (fds[1] == (uint32)-1)
+        file_close(wf);
     if (fds[0] == (uint32)-1 || fds[1] == (uint32)-1 ||
         uvm_copyout(myproc()->mm->pgtbl, addr, (uint64)fds, sizeof(fds)) < 0) {
-        files_t *f = myproc()->files;
-        spinlock_acquire(&f->lk);
-        if (fds[0] != (uint32)-1)
-            f->open_file[fds[0]] = NULL;
-        if (fds[1] != (uint32)-1)
-            f->open_file[fds[1]] = NULL;
-        spinlock_release(&f->lk);
-        file_close(rf);
-        file_close(wf);
-        return -1;
+        close_fd_if(fds[0], rf);
+        close_fd_if(fds[1], wf);
+        ret = -1;
     }
-    return 0;
+    file_close(rf);
+    file_close(wf);
+    return ret;
 }
 
 /*
