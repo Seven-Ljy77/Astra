@@ -7,6 +7,7 @@
  * 支持:
  *   - 命令 + 参数; 不含'/'的命令名依次在 /bin、/test 中查找 (相当于PATH=/bin:/test)
  *   - 管道 a | b | c
+ *   - 条件执行 a && b: 前一条(可以是管道)退出码为0才执行后一条; 不能和 & 写在同一行
  *   - 重定向 < file, > file (覆盖), >> file (追加)
  *   - 行编辑: 方向键、历史(上下键)、Tab补全 (控制台原始模式, 由shell自己处理, 见下面的行编辑器)
  *   - 后台任务: 命令行以 & 结尾时不等待它结束; 每次显示提示符前报告已经结束的后台任务
@@ -173,11 +174,11 @@ static void complete(void)
 		word[i - ws] = line[i];
 	word[pos - ws] = '\0';
 
-	/* 这个词是不是命令 (它前面没有其他词, 或者前面是 |) */
+	/* 这个词是不是命令 (它前面没有其他词, 或者前面是 | 或 &&) */
 	int k = ws;
 	while (k > 0 && is_space(line[k - 1]))
 		k--;
-	int is_cmd = (k == 0 || line[k - 1] == '|');
+	int is_cmd = (k == 0 || line[k - 1] == '|' || (k >= 2 && line[k - 1] == '&' && line[k - 2] == '&'));
 
 	char dir[MAXLEN_STR + 1];
 	char *base = word;
@@ -353,11 +354,10 @@ static int read_line(void)
 	return 1;
 }
 
-/* 解析一行命令到cmds, 返回阶段数, 语法错误返回-1; 原地修改line, 把单词切开 */
-static int parse(void)
+/* 解析一条命令(可以是管道)到cmds, 返回阶段数, 语法错误返回-1; 原地修改字符串, 把单词切开 */
+static int parse(char *p)
 {
 	int ncmd = 0;
-	char *p = line;
 	memset(&cmds[0], 0, sizeof(cmd_t));
 	background = 0;
 
@@ -573,21 +573,25 @@ static void job_stopped(job_t *job)
 
 static int exit_warned;  // 有被停止的任务时, 第一次exit只提醒
 
-static void run_line(int ncmd)
+/* 执行parse好的一条命令, 返回它的退出码 (后台任务返回0; 被停止返回128+SIGTSTP, 所以后面的&&部分不再执行) */
+static int run_line(int ncmd)
 {
 	/* 内置命令只在单条命令时生效 (cd必须改变shell自己的状态) */
 	if (ncmd == 1) {
 		char *a0 = cmds[0].argv[0];
 		if (strcmp(a0, "cd") == 0) {
-			if (cmds[0].argc < 2 || sys_chdir(cmds[0].argv[1]) == (uint32)-1)
+			if (cmds[0].argc < 2 || sys_chdir(cmds[0].argv[1]) == (uint32)-1) {
 				fprintf(STDERR, "sh: cd failed\n");
-			return;
+				return 1;
+			}
+			return 0;
 		}
 		if (strcmp(a0, "pwd") == 0) {
 			char buf[MAXLEN_STR + 1];
-			if (sys_getcwd(buf, sizeof(buf)) >= 0)
-				fprintf(STDOUT, "%s\n", buf);
-			return;
+			if (sys_getcwd(buf, sizeof(buf)) < 0)
+				return 1;
+			fprintf(STDOUT, "%s\n", buf);
+			return 0;
 		}
 		if (strcmp(a0, "exit") == 0) {
 			/* 和bash一样提醒一次; 再exit时退出, 被停止的任务收到SIGHUP+SIGCONT后结束 (内核的孤儿进程规则) */
@@ -595,7 +599,7 @@ static void run_line(int ncmd)
 				if (jobs[j].used && jobs[j].stopped) {
 					fprintf(STDERR, "There are stopped jobs.\n");
 					exit_warned = 1;
-					return;
+					return 1;
 				}
 			sys_exit(0);
 		}
@@ -604,39 +608,40 @@ static void run_line(int ncmd)
 			for (int j = 0; j < MAX_JOBS; j++)
 				if (jobs[j].used)
 					job_print(&jobs[j], jobs[j].stopped ? "Stopped   " : "Running   ");
-			return;
+			return 0;
 		}
 		if (strcmp(a0, "fg") == 0) {
 			reap_jobs(1);
 			job_t *job = job_arg(cmds[0].argc, cmds[0].argv, "fg");
 			if (job == NULL)
-				return;
+				return 1;
 			fprintf(STDOUT, "%s\n", job->text);
 			/* 先把前台交给它再让它继续: 它继续以后马上读控制台, 也不会被当成后台进程 */
 			sys_tcsetpgrp(job->pgid);
 			sys_kill(-job->pgid, SIGCONT);
-			if (wait_fg(job))
+			if (wait_fg(job)) {
 				job_stopped(job);
-			else {
-				report_fg_end(job->status);
-				job_free(job);
+				return 128 + SIGTSTP;
 			}
-			return;
+			int status = job->status;
+			report_fg_end(status);
+			job_free(job);
+			return status;
 		}
 		if (strcmp(a0, "bg") == 0) {
 			reap_jobs(1);
 			job_t *job = job_arg(cmds[0].argc, cmds[0].argv, "bg");
 			if (job == NULL)
-				return;
+				return 1;
 			if (!job->stopped) {
 				fprintf(STDERR, "sh: bg: job %d is already running\n", (int)(job - jobs) + 1);
-				return;
+				return 1;
 			}
 			job->stopped = 0;
 			cur_job = (int)(job - jobs);
 			sys_kill(-job->pgid, SIGCONT);
 			fprintf(STDOUT, "[%d]+ %s &\n", cur_job + 1, job->text);
-			return;
+			return 0;
 		}
 	}
 	exit_warned = 0;
@@ -646,7 +651,7 @@ static void run_line(int ncmd)
 		job = job_alloc();
 		if (job == NULL) {
 			fprintf(STDERR, "sh: too many background jobs\n");
-			return;
+			return 1;
 		}
 	}
 
@@ -716,7 +721,7 @@ static void run_line(int ncmd)
 	if (started == 0) {
 		if (job != NULL)
 			job_free(job);
-		return;
+		return 1;
 	}
 
 	job_t fg_job;              // 前台任务先放在这里, 被Ctrl-Z停止时才进入任务表
@@ -733,12 +738,12 @@ static void run_line(int ncmd)
 	if (job != &fg_job) { // 后台: 已经登记在任务表里, 不等待
 		cur_job = (int)(job - jobs);
 		fprintf(STDOUT, "[%d] %d\n", cur_job + 1, pids[started - 1]);
-		return;
+		return 0;
 	}
 
 	if (!wait_fg(job)) {
 		report_fg_end(job->status);
-		return;
+		return started < ncmd ? 1 : job->status; /* 有阶段没能启动也算失败 */
 	}
 	/* 被Ctrl-Z停止: 登记到任务表 */
 	job_t *slot = job_alloc();
@@ -748,11 +753,12 @@ static void run_line(int ncmd)
 		sys_kill(-pgid, SIGCONT);
 		while (wait_fg(job))
 			sys_kill(-pgid, SIGCONT);
-		return;
+		return job->status;
 	}
 	memmove(slot, job, sizeof(job_t));
 	slot->used = 1;
 	job_stopped(slot);
+	return 128 + SIGTSTP;
 }
 
 /* 后台任务结束时的状态文字 */
@@ -816,6 +822,71 @@ static void reap_jobs(int notify)
 	}
 }
 
+/* 从p开始找下一个&&, 找不到返回NULL (shell不支持引号, 出现的&&一定是运算符) */
+static char *find_and(char *p)
+{
+	for (; p[0] && p[1]; p++)
+		if (p[0] == '&' && p[1] == '&')
+			return p;
+	return NULL;
+}
+
+/* 保存命令原文 (去掉两端的空白和行尾的&), 任务列表显示用 */
+static void save_text(char *p)
+{
+	while (is_space(*p))
+		p++;
+	int n = 0;
+	for (; p[n] && n < JOB_TEXT - 1; n++)
+		line_text[n] = p[n];
+	while (n > 0 && (is_space(line_text[n - 1]) || line_text[n - 1] == '&'))
+		n--;
+	line_text[n] = '\0';
+}
+
+/*
+	执行一行: 用&&分开的若干条命令, 前一条成功才执行下一条
+	先把每一条都解析一遍, 有语法错误时整行都不执行 (和bash一样)
+*/
+static void run_input(void)
+{
+	static char copy[LINE_MAX];
+	char *seg = line;
+	int nseg = 0, bg = 0;
+	while (1) {
+		char *op = find_and(seg);
+		if (op != NULL)
+			*op = '\0';
+		strcpy(copy, seg); /* parse会切开字符串, 检查用副本 */
+		int n = parse(copy);
+		if (op != NULL)
+			*op = '&';
+		bg |= n > 0 && background;
+		/* 空行可以; &&两边必须都有命令; 整条&&链放到后台需要子shell, 没有实现 */
+		if (n < 0 || (n == 0 && (nseg > 0 || op != NULL)) || (bg && (nseg > 0 || op != NULL))) {
+			fprintf(STDERR, "sh: syntax error\n");
+			return;
+		}
+		nseg++;
+		if (op == NULL)
+			break;
+		seg = op + 2;
+	}
+
+	seg = line;
+	for (int i = 0; i < nseg; i++) {
+		char *op = find_and(seg);
+		if (op != NULL)
+			*op = '\0';
+		save_text(seg);
+		int n = parse(seg);
+		if (n == 0 || run_line(n) != 0)
+			break;
+		if (op != NULL)
+			seg = op + 2;
+	}
+}
+
 void main(int argc, char *argv[])
 {
 	/* shell自成一个进程组并占据控制台前台; 自己忽略Ctrl-C (读命令行时Ctrl-C由行编辑器处理) */
@@ -835,18 +906,7 @@ void main(int argc, char *argv[])
 		strcpy(prompt + strlen(prompt), " $ ");
 		if (!read_line())
 			break;
-		/* 保存命令行原文 (去掉行尾的&和空白), 后台任务显示用 */
-		int tl = 0;
-		for (; line[tl] && tl < JOB_TEXT - 1; tl++)
-			line_text[tl] = line[tl];
-		while (tl > 0 && (is_space(line_text[tl - 1]) || line_text[tl - 1] == '&'))
-			tl--;
-		line_text[tl] = '\0';
-		int n = parse();
-		if (n < 0)
-			fprintf(STDERR, "sh: syntax error\n");
-		else if (n > 0)
-			run_line(n);
+		run_input();
 	}
 	fprintf(STDOUT, "\n");
 	sys_exit(0);

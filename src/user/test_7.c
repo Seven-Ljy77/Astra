@@ -22,6 +22,41 @@ static void check(int cond, char *what)
 
 #define TOTAL 100000
 
+/* 用管道把脚本交给 /bin/sh 执行, 返回shell的退出码 */
+static int run_sh(char *script)
+{
+	uint32 fds[2], status = 1;
+	sys_pipe(fds);
+	if (sys_fork() == 0) {
+		sys_dup2(fds[0], STDIN);
+		sys_close(fds[0]);
+		sys_close(fds[1]);
+		/* 提示符和回显不是要检查的内容 */
+		uint32 null = sys_open("/dev/null", OPEN_WRITE);
+		sys_dup2(null, STDOUT);
+		sys_close(null);
+		char *args[] = {"sh", 0};
+		sys_exec("/bin/sh", args);
+		sys_exit(127);
+	}
+	sys_close(fds[0]);
+	sys_write(fds[1], strlen(script), script);
+	sys_close(fds[1]);
+	sys_wait(&status);
+	return (int)status;
+}
+
+/* 文件存在则删除它并返回1 (命令是否执行过, 由它创建的文件判断) */
+static int created(char *path)
+{
+	uint32 fd = sys_open(path, OPEN_READ);
+	if (fd == (uint32)-1)
+		return 0;
+	sys_close(fd);
+	sys_unlink(path);
+	return 1;
+}
+
 void main(int argc, char *argv[])
 {
 	uint32 fds[2], status;
@@ -103,6 +138,40 @@ void main(int argc, char *argv[])
 	check(sys_getcwd(buf, 3) == -1, "getcwd with too small buffer fails");
 	sys_chdir("/");
 	sys_unlink("/pdir");
+
+	/* 6. shell的 && : 前一条成功(退出码0)才执行后一条 */
+	int sh_status = run_sh("echo a > /sh_a && echo b > /sh_b && echo c > /sh_c\n"
+			"cat /no_such && echo x > /sh_d\n"
+			"no_such_cmd && echo x > /sh_e\n"
+			"cd /no_such && echo x > /sh_f\n"
+			"echo ok | grep ok && echo y > /sh_g\n"
+			"echo no | grep zzz && echo y > /sh_h\n"
+			"echo 1 > /sh_i && cat /no_such && echo 2 > /sh_j\n"
+			"mkdir /sh_dir && cd /sh_dir&&echo z > rel\n"
+			"cd /\n");
+	check(sh_status == 0, "shell runs the script and exits");
+	int a = created("/sh_a"), b = created("/sh_b"), c = created("/sh_c");
+	check(a && b && c, "a && b && c runs all three when they succeed");
+	int d = created("/sh_d"), e = created("/sh_e"), f = created("/sh_f");
+	check(!d && !e && !f, "&& skips after a failed command, unknown command or failed cd");
+	int g = created("/sh_g"), h = created("/sh_h");
+	check(g && !h, "&& uses the status of the last stage of a pipeline");
+	int i = created("/sh_i"), j = created("/sh_j");
+	check(i && !j, "&& stops at the first failure in the middle of a chain");
+	check(created("/sh_dir/rel"), "cd before && affects the next command (no spaces needed)");
+	sys_unlink("/sh_dir");
+
+	/* 语法错误时整行都不执行 */
+	run_sh("echo x > /sh_k &&\n"
+	       "&& echo x > /sh_l\n"
+	       "echo x > /sh_m && && echo x > /sh_n\n"
+	       "echo x > /sh_o && echo x > /sh_p &\n"
+	       "echo x > /sh_q &&& echo x > /sh_r\n"
+	       "echo after > /sh_s\n");
+	int ran = created("/sh_k") + created("/sh_l") + created("/sh_m") + created("/sh_n") +
+		  created("/sh_o") + created("/sh_p") + created("/sh_q") + created("/sh_r");
+	check(ran == 0, "a line with a && syntax error runs nothing");
+	check(created("/sh_s"), "the shell keeps reading after a syntax error");
 
 	fprintf(STDOUT, fails == 0 ? "all checks passed\n" : "%d checks failed\n", fails);
 	sys_exit(fails == 0 ? 0 : 1);
