@@ -185,6 +185,19 @@ static int close_loop(void *arg)
 	return 0;
 }
 
+/* 反复映射、写入、撤销同一页 */
+#define FORK_VA (MMAP_BEGIN + 8000ul * PGSIZE)
+static int map_loop(void *arg)
+{
+	while (!stop_bg) {
+		if (sys_mmap(FORK_VA, PGSIZE) == FORK_VA) {
+			*(volatile int *)FORK_VA = 0xab;
+			sys_munmap(FORK_VA, PGSIZE);
+		}
+	}
+	return 0;
+}
+
 /* ---------- 8. 并行加速 ---------- */
 static uint64 work(uint64 n)
 {
@@ -464,6 +477,32 @@ void main(int argc, char *argv[])
 	st = 1;
 	sys_waitpid(child, &st, 0);
 	check(st == 0, "dup() racing with close of both fds: no use after free");
+
+	/*
+		14. 另一个线程在mmap/munmap时fork: 子进程的映射记录和页面必须是同一时刻的
+		如果记录里没有这一页而页表里还留着它, 子进程重新mmap会读到旧内容
+	*/
+	child = (int)sys_fork();
+	if (child == 0) {
+		stop_bg = 0;
+		int t = thread_create(map_loop, 0);
+		int stale = 0;
+		for (int i = 0; i < 300; i++) {
+			int g = (int)sys_fork();
+			if (g == 0)
+				sys_exit(sys_mmap(FORK_VA, PGSIZE) == FORK_VA && *(volatile int *)FORK_VA != 0);
+			uint32 gs = 0;
+			sys_waitpid(g, &gs, 0);
+			stale += gs != 0;
+		}
+		stop_bg = 1;
+		thread_join(t, 0);
+		fprintf(STDOUT, "       %d of 300 forks saw a stale page\n", stale);
+		sys_exit(stale != 0);
+	}
+	st = 1;
+	sys_waitpid(child, &st, 0);
+	check(st == 0, "fork during mmap/munmap in another thread gets a consistent address space");
 
 	if (fails == 0)
 		fprintf(STDOUT, "all checks passed\n");

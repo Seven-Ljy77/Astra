@@ -346,13 +346,13 @@ int proc_fork()
     int copy_ret = uvm_copy_pgtbl(parent->mm->pgtbl, child->mm->pgtbl, parent->mm->heap_top,
                                   parent->mm->ustack_npage, parent->mm->mmap);
     mm_tlb_shootdown(parent->mm);
-    spinlock_release(&parent->mm->lk);
     if (copy_ret < 0) {
+        spinlock_release(&parent->mm->lk);
         proc_free(child); // 销毁子进程的页表, 共享页面的引用数随之恢复
         spinlock_release(&child->lk);
         return -1;
     }
-    spinlock_acquire(&parent->mm->lk);
+    /* 页表和下面的记录必须是同一时刻的, 中间不能放锁: 否则别的线程的munmap会在子进程里留下没有记录的页 */
     child->mm->heap_top = parent->mm->heap_top;
     child->mm->heap_base = parent->mm->heap_base;
     child->mm->ustack_npage = parent->mm->ustack_npage;
