@@ -1,11 +1,12 @@
 /*
  * 来源: 本项目原创，拓展二/拓展四（用户态工具）。GPL v2。
  */
-/* grep: 输出包含给定子串的行 (没有文件参数时读标准输入) */
+/* grep: 输出包含给定子串的行 (没有文件参数时读标准输入); 退出码: 有匹配为0, 没有匹配或出错为1 */
 #include "help.h"
 
 static char buf[512];
 static char line[512];
+static int matched;
 
 static int contains(char *s, char *pat)
 {
@@ -25,8 +26,10 @@ static void grep(uint32 fd, char *pat)
 		for (uint32 i = 0; i < n; i++) {
 			if (buf[i] == '\n' || len == (int)sizeof(line) - 2) {
 				line[len] = '\0';
-				if (contains(line, pat))
+				if (contains(line, pat)) {
 					fprintf(STDOUT, "%s\n", line);
+					matched = 1;
+				}
 				len = 0;
 				if (buf[i] == '\n')
 					continue;
@@ -36,8 +39,10 @@ static void grep(uint32 fd, char *pat)
 	}
 	if (len > 0) {
 		line[len] = '\0';
-		if (contains(line, pat))
+		if (contains(line, pat)) {
 			fprintf(STDOUT, "%s\n", line);
+			matched = 1;
+		}
 	}
 }
 
@@ -58,5 +63,5 @@ void main(int argc, char *argv[])
 		grep(fd, argv[1]);
 		sys_close(fd);
 	}
-	sys_exit(0);
+	sys_exit(!matched);
 }
