@@ -86,7 +86,7 @@ functions:
     pre:
     - 首次由 scheduler 切入，当前进程有效并持有进程锁。
     effects:
-    - 释放进程锁，调用 trap_user_return。
+    - 释放进程锁；当前为 proczero 时调用 fs_init（可睡眠）；再调用 trap_user_return。
     post:
     - 进入用户态，不正常返回。
   int proc_fork(void):

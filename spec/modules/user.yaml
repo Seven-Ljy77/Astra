@@ -12,6 +12,6 @@ functions:
     pre:
     - 按 README 选择一个测试用例。
     effects:
-    - 测试1验证 PID 与打印；测试2验证两次 fork；测试3验证用户区域复制与 exit/wait；测试4验证 tick 睡眠和父进程等待。
+    - 测试1验证超级块读入与打印；测试2验证 bitmap 申请释放；测试3验证缓冲读写与 LRU 链表。
     post:
-    - 预期分别为 hello world；level 输出次数 1/2/4；父进程取得孩子 PID 与退出码 1234；sleep 后退出、父进程继续。末尾无限循环会持续产生调度提示。
+    - 预期输出见 README-teacher.md 与 picture/；测试3需要 N_BUFFER=N_BUFFER_TEST。末尾无限循环。

@@ -6,8 +6,9 @@ owns:
 - src/kernel/syscall/mod.h
 - src/kernel/syscall/type.h
 state:
-  syscall_table: 与用户头文件一致：1..10 为 brk/mmap/munmap/print_str/print_int/getpid/fork/wait/exit/sleep；Astra 保留 copyin/copyout/copyinstr
-    为 11..13，SYS_MAX_NUM=13。
+  syscall_table: 与用户头文件一致：1..10 为 brk/mmap/munmap/print_str/print_int/getpid/fork/wait/exit/sleep；11..21 为
+    alloc_block/free_block/alloc_inode/free_inode/show_bitmap/get_block/read_block/write_block/put_block/show_buffer/flush_buffer；Astra
+    保留 copyin/copyout/copyinstr 为 22..24，SYS_MAX_NUM=24。
 rules:
 - 分发和参数提取要求当前进程及trapframe有效；丢失上下文、无效内核输出指针和参数索引属于内核错误。
 - a7为调用号，a0至a5为六个原始参数，a0接收64位返回结果；只有usertrap推进epc，syscall不重复推进。
@@ -136,3 +137,63 @@ functions:
     - 读取 ntick 并调用 timer_wait。
     post:
     - 等够 tick 后返回 0。
+  static bool user_range_ready(uint64 addr, uint32 len, int perm):
+    effects:
+    - 逐页检查用户权限；缺失的合法栈页用 uvm_ustack_grow 补齐并更新 ustack_npage。
+    post:
+    - 整个区间可按 perm 访问时返回 true。
+  uint64 sys_alloc_block(void);:
+    effects:
+    - 调用 bitmap_alloc_block。
+    post:
+    - 返回块号，耗尽返回 -1。
+  uint64 sys_free_block(void);:
+    effects:
+    - 校验块号位于数据区后调用 bitmap_free_block。
+    post:
+    - 成功 0，越界 -1。
+  uint64 sys_alloc_inode(void);:
+    effects:
+    - 调用 bitmap_alloc_inode。
+    post:
+    - 返回 inode 序号，耗尽返回 -1。
+  uint64 sys_free_inode(void);:
+    effects:
+    - 校验序号后调用 bitmap_free_inode。
+    post:
+    - 成功 0，越界 -1。
+  uint64 sys_show_bitmap(void);:
+    effects:
+    - a0=0 打印 data bitmap，1 打印 inode bitmap。
+    post:
+    - 成功 0，其他参数 -1。
+  uint64 sys_get_block(void);:
+    effects:
+    - 校验块号小于 total_blocks 后调用 buffer_get。
+    post:
+    - 返回持锁 buffer 的内核地址（教师测试接口，仅作不透明句柄），越界 -1。
+  uint64 sys_put_block(void);:
+    effects:
+    - 校验句柄后调用 buffer_put。
+    post:
+    - 成功 0，句柄无效或未持有 -1。
+  uint64 sys_read_block(void);:
+    effects:
+    - 校验句柄与用户区间后 copyout 一整块。
+    post:
+    - 成功 0，否则 -1。
+  uint64 sys_write_block(void);:
+    effects:
+    - 校验句柄与用户区间后 copyin 一整块并写盘。
+    post:
+    - 成功 0，否则 -1。
+  uint64 sys_show_buffer(void);:
+    effects:
+    - 打印两条缓冲链表。
+    post:
+    - 返回 0；N_BUFFER 不是测试值时内核断言失败。
+  uint64 sys_flush_buffer(void);:
+    effects:
+    - 调用 buffer_freemem。
+    post:
+    - 返回 0。

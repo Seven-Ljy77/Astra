@@ -55,7 +55,7 @@ functions:
     pre:
     - PLIC可访问且尚无外部中断处理。
     effects:
-    - 将UART_IRQ的优先级设置为1。
+    - 将UART_IRQ与VIRTIO_IRQ的优先级设置为1。
     post:
     - UART源具有非零优先级；各hart使能仍由plic_inithart完成。
   void plic_inithart(void);:
@@ -63,11 +63,11 @@ functions:
     - 全局PLIC初始化完成，tp保存有效物理hart ID，满足FIRST_HART<=hart<NCPU。
     effects:
     - 以volatile uint32访问当前hart的S-context；qemu的context为2*hart+1，vf2使用学生填写的PLIC_SCONTEXT(hart)。
-    - vf2先清零当前S-context上已有的enable字；qemu保持只使能UART的配置。
+    - vf2先清零当前S-context上已有的enable字；qemu使能UART与virtio磁盘中断。
     - 向PLIC+0x2000+context*0x80+4*(UART_IRQ/32)写入1u<<(UART_IRQ%32)。
     - 向S threshold地址PLIC+0x200000+context*0x1000写入0。
     post:
-    - 当前hart的监督者PLIC context可领取UART中断，其他源未使能。
+    - 当前hart的监督者PLIC context可领取UART与磁盘中断。
   int plic_claim(void);:
     pre:
     - 当前hart的监督者PLIC context已初始化。
@@ -103,7 +103,7 @@ functions:
     - 本次到期事件已重新安排；只有boot_hartid对共享ticks贡献一次递增。
   void external_interrupt_handler(void);:
     effects:
-    - claim一个IRQ；UART_IRQ交给uart_intr，其他非零IRQ输出诊断。
+    - claim一个IRQ；UART_IRQ交给uart_intr，VIRTIO_IRQ交给virtio_disk_intr，其他非零IRQ输出诊断。
     - 完成每个领取的非零IRQ。
     post:
     - IRQ为零直接返回；未知IRQ已确认完成，不导致内核panic。

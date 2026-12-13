@@ -50,7 +50,7 @@ functions:
     pre:
     - 由 start 在 S-mode 调用，tp 有效。
     effects:
-    - 共享初始化次序为 print/pmem/kvm/mmap/trap/proc_init/proc_make_first；随后发布 initialized 并启动其他 hart。
+    - 共享初始化次序为 print/pmem/kvm/mmap/trap/virtio_disk_init/proc_init/proc_make_first；随后发布 initialized 并启动其他 hart。
     - 每 hart 执行 kvm_inithart/trap_kernel_inithart/timer_init，启动核开启 UART RX，全部进入 proc_scheduler。
     post:
     - 共享状态发布前准备首进程，不直接进入用户态；其他 hart 等待 initialized。

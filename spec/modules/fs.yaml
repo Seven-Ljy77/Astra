@@ -1,0 +1,94 @@
+module: kernel/fs
+owns:
+- src/kernel/fs/buf.c
+- src/kernel/fs/bitmap.c
+- src/kernel/fs/fs.c
+- src/kernel/fs/virtio.c
+- src/kernel/fs/sdio.c
+- src/kernel/fs/type.h
+- src/kernel/fs/method.h
+- src/mkfs/mkfs.c
+- src/mkfs/mkfs.h
+state:
+  disk_layout: '[superblock | inode bitmap | inode | data bitmap | data]，块大小 BLOCK_SIZE=4096；超级块位于 block 0。mkfs 生成镜像时两个 bitmap 清零。'
+  sb: 内核超级块副本，fs_init 读入后只读。
+  buf_cache: N_BUFFER 个 buffer_node_t（默认 32*512，测试用 N_BUFFER_TEST=8），分别位于带头节点的活跃(ref>0)与非活跃(ref==0)双向循环链表。
+  lk_buf_cache: 保护两条链表、block_num 与 ref。
+  buffer.slk: 保护 data 与 disk；buffer_get 返回时持有，buffer_put 释放。
+  buffer.data: 按需从用户物理页区分配的一页；NULL 时 block_num 必为 BLOCK_NUM_UNUSED。
+rules:
+- 同一 block_num 至多绑定一个 buffer。
+- head->next 最活跃，head->prev 最不活跃；淘汰只取非活跃链表的 prev。
+- 缓存未命中时必须在释放 lk_buf_cache 之前取得睡眠锁，避免他人读到未载入的数据。
+- 磁盘读写会睡眠，只能在进程上下文中调用，且不持有自旋锁。
+- 写盘为显式写穿透（buffer_write），buffer_put 与淘汰不回写。
+functions:
+  void fs_init(void);:
+    pre:
+    - 首进程上下文，未持有自旋锁，virtio 磁盘与中断已初始化。
+    effects:
+    - buffer_init，读入超级块，校验 magic 与块大小，打印磁盘布局。
+    post:
+    - sb 可用；超级块 buffer 回到非活跃链表。
+  void buffer_init(void);:
+    effects:
+    - 初始化锁与链表头；buf_cache[0..N-1] 依次插入非活跃链表头部。
+    post:
+    - 全部 ref=0、data=NULL、block_num=BLOCK_NUM_UNUSED；首次分配取 buffer 0。
+  buffer_t* buffer_get(uint32 block_num);:
+    pre:
+    - block_num 不是 BLOCK_NUM_UNUSED；调用者未持有该块的 buffer。
+    effects:
+    - 依次查活跃、非活跃链表，命中则 ref++ 并移到活跃头部；未命中则回收非活跃尾部，移到活跃尾部并读盘。
+    post:
+    - 返回持睡眠锁且数据有效的 buffer；无可回收 buffer 时 panic。
+  void buffer_put(buffer_t *buf);:
+    pre:
+    - 当前进程持有 buf 的睡眠锁。
+    effects:
+    - 释放睡眠锁，ref--；减到 0 移到非活跃头部。
+  void buffer_write(buffer_t *buf);:
+    pre:
+    - 当前进程持有 buf 的睡眠锁。
+    effects:
+    - 把整块数据写入磁盘并等待完成。
+  uint32 buffer_freemem(uint32 buffer_count);:
+    effects:
+    - 从非活跃尾部向前释放至多 buffer_count 个数据页，并清除对应 block_num 绑定。
+    post:
+    - 返回实际释放数量；链表顺序与活跃 buffer 不变。
+  bool buffer_is_held(uint64 addr);:
+    post:
+    - 仅当 addr 是 buf_cache 中某个 buffer 且当前进程持有其睡眠锁时返回 true。
+  uint32 bitmap_alloc_block(void);:
+    effects:
+    - 按序扫描 data bitmap 的有效位，置位首个 0 位并写盘。
+    post:
+    - 返回全局块号；耗尽返回 (uint32)-1。
+  uint32 bitmap_alloc_inode(void);:
+    effects:
+    - 同上，作用于 inode bitmap。
+    post:
+    - 返回 inode 序号；耗尽返回 (uint32)-1。
+  void bitmap_free_block(uint32 block_num);:
+    pre:
+    - block_num 位于数据区，否则属于内核错误并 panic。
+    effects:
+    - 清除对应位并写盘；重复释放无额外影响。
+  void bitmap_free_inode(uint32 inode_num);:
+    pre:
+    - inode_num < total_inodes，否则 panic。
+    effects:
+    - 清除对应位并写盘。
+  void virtio_disk_init(void);:
+    effects:
+    - 初始化 virtio-mmio 块设备与 0 号队列；设备不符时 panic。
+  void virtio_disk_rw(buffer_t *b, bool write);:
+    effects:
+    - 提交三描述符请求，以 b 为通道睡眠直到中断置 b->disk=false。
+  void virtio_disk_intr(void);:
+    effects:
+    - 处理 used ring，唤醒等待者并确认中断。
+notes:
+- virtio.c、sdio.c、mkfs 为教师提供代码。sdio 未接入缓冲层，未做实板验证。
+- mkfs 计算偏移时 32 位溢出，生成的镜像为 4GiB 而非超级块声明的 5124MB；超过镜像末尾的数据块不可访问。

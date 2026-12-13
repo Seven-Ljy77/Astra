@@ -1,0 +1,21 @@
+lab: lab7
+goal: 建立文件系统的磁盘管理基础：virtio 磁盘读写、块缓冲系统、超级块读入与 bitmap 管理。
+requires:
+- Lab6 的进程调度、睡眠唤醒与睡眠锁。
+- QEMU virt 的 virtio-mmio 块设备与宿主机 gcc。
+changes:
+- 新增 fs 模块（见 modules/fs.yaml）与 mkfs 工具。
+- boot 在发布共享状态前执行 virtio_disk_init。
+- memory 映射 VIRTIO_BASE 一页；vm_getpte 在 pgtbl 为 NULL 时查内核页表。
+- trap 使能 VIRTIO_IRQ 并分派到 virtio_disk_intr。
+- process 在首进程的 proc_return 中调用 fs_init；去掉 scheduler 每次切换的打印。
+- syscall 新增 11..21 号服务；Lab5 的 copyin/copyout/copyinstr 改为 22..24。
+- toolchain 编译 mkfs，生成 disk.img 并挂载到 QEMU。
+acceptance:
+- 启动后打印超级块布局，用户程序正常输出。
+- 申请 20 个数据块得到 1067..1086，间隔释放后只剩偶数项，全部释放后为空；inode 得到 0..19 并可全部释放。
+- 写入块 5000、释放缓存后重新读取内容一致。
+- 8 个 buffer 时 get/put/flush 后两条链表的顺序、ref 与数据页状态符合教师参考图。
+authority: 与教师 README 冲突时以 README 为准。
+scope_notes:
+- 仅在 QEMU 双 hart 下验证；bitmap 耗尽、并发访问与 buffer 耗尽路径未测试。
