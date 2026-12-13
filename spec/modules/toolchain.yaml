@@ -32,6 +32,7 @@ targets:
     pre:
     - PLATFORM=qemu且qemu-system-riscv64可用。
     effects:
+    - 传入 FS_TEST=n 时追加 -DFS_TEST=n，选择 fs_init 中的测试（切换取值前需 clean）。
     - qemu先构建内核，用宿主 gcc 编译 mkfs 并生成 target/qemu/disk.img，挂载为 virtio-blk 后启动QEMU；PLATFORM=vf2时以非零状态拒绝，不启动模拟器或连接设备。
     post:
     - qemu使用virt、130MiB内存、-bios default、两核及target/qemu/kernel/kernel-qemu.elf，OpenSBI以S-mode交接，串口连接标准输入输出。

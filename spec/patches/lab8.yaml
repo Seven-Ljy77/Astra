@@ -1,0 +1,17 @@
+lab: lab8
+goal: 在块设备和缓冲系统之上实现 inode 数据组织、目录项和绝对路径解析。
+requires:
+- Lab7 的磁盘驱动、缓冲系统、超级块和 bitmap。
+changes:
+- fs 新增 inode 缓存、直接/一级/二级间接索引、按偏移读写。
+- fs 新增目录项查找、创建、删除和路径解析。
+- mkfs 在镜像中预置根目录、ABCD.txt 与 abcd.txt。
+- lib 新增 strlen。
+- 磁盘接口按平台选择：QEMU 用 virtio-blk，VisionFive2 用 SD 卡驱动；页表映射、PLIC 与中断分派随之选择。
+- fs_init 末尾按 FS_TEST 运行教师测试用例；user/initcode 改为空循环。
+acceptance:
+- FS_TEST=1..4 的输出与教师参考图一致。
+- 删除超过一级间接范围的文件后，data bitmap 只剩 mkfs 预置的块。
+authority: 与教师 README 冲突时以 README 为准。
+scope_notes:
+- 仅在 QEMU 双 hart 下运行验证。VisionFive2 只用占位板级常量做过编译链接检查，未在实板运行。

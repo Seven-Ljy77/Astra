@@ -1,7 +1,7 @@
 system:
-  name: Astra 操作系统课程 Lab7
+  name: Astra 操作系统课程 Lab8
   language: C与RISC-V汇编
-  stage: 磁盘管理：virtio 驱动、块缓冲与 bitmap
+  stage: 文件系统数据组织与层次结构：inode、dentry 与路径
 machine:
   model: QEMU virt（默认）或StarFive VisionFive2（JH7110）
   default_platform: qemu
@@ -38,9 +38,10 @@ rules:
 - 用户输入或资源不足返回服务失败；无法恢复的用户异常停止该用户程序；内核不变量错误panic。
 - 映射修改失败保留操作前映射及元数据并回收临时资源；用户copy失败允许目标已有前缀。
 non_goals:
-- inode 与目录层、exec、文件描述符、信号、优先级调度与写时复制。
+- 文件与目录的系统调用、exec、文件描述符、信号、优先级调度与写时复制。
 - VF2 实板运行验证；现有 QEMU 构建固定为 2 hart。
 mechanisms:
+- 直接与间接索引的 inode、定长目录项和绝对路径解析
 - mkfs 构建磁盘镜像，virtio-blk 中断驱动读写
 - LRU 块缓冲、超级块读入与 data/inode bitmap 管理
 - 用户页表权限验证及逐页copyin、copyout、copyinstr

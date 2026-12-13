@@ -2,6 +2,9 @@ module: kernel/fs
 owns:
 - src/kernel/fs/buf.c
 - src/kernel/fs/bitmap.c
+- src/kernel/fs/inode.c
+- src/kernel/fs/dentry.c
+- src/kernel/fs/mod.h
 - src/kernel/fs/fs.c
 - src/kernel/fs/virtio.c
 - src/kernel/fs/sdio.c
@@ -16,7 +19,14 @@ state:
   lk_buf_cache: 保护两条链表、block_num 与 ref。
   buffer.slk: 保护 data 与 disk；buffer_get 返回时持有，buffer_put 释放。
   buffer.data: 按需从用户物理页区分配的一页；NULL 时 block_num 必为 BLOCK_NUM_UNUSED。
+  inode_cache: N_INODE(64) 个内存 inode；lk_inode_cache 保护 ref 与 inode_num 的绑定，inode.slk 保护 disk_info 与 valid_info。只有 ref>0 的槽位内容有效。
+  inode_index: 0..9 直接映射，10..11 一级间接，12 二级间接；索引块含 1024 个 uint32，0 表示未分配。
+  directory: 目录只使用 index[0] 一个块，64 个 dentry 槽位；name[0]==0 为空槽；size 为有效项数乘 64，允许空洞。
 rules:
+- 同一 inode_num 在缓存中至多一个 ref>0 的槽位。
+- 数据型 inode 的 [0,size) 无空洞；索引块和目录块分配后必须清零。
+- 路径解析一次只持有一把 inode 睡眠锁。
+- 磁盘访问统一使用 disk_init/disk_rw/disk_intr 与 DISK_IRQ/DISK_BASE，按平台选择驱动。
 - 同一 block_num 至多绑定一个 buffer。
 - head->next 最活跃，head->prev 最不活跃；淘汰只取非活跃链表的 prev。
 - 缓存未命中时必须在释放 lk_buf_cache 之前取得睡眠锁，避免他人读到未载入的数据。
@@ -27,7 +37,7 @@ functions:
     pre:
     - 首进程上下文，未持有自旋锁，virtio 磁盘与中断已初始化。
     effects:
-    - buffer_init，读入超级块，校验 magic 与块大小，打印磁盘布局。
+    - buffer_init，读入超级块，校验 magic 与块大小，打印磁盘布局；inode_init；按 FS_TEST 运行测试。
     post:
     - sb 可用；超级块 buffer 回到非活跃链表。
   void buffer_init(void);:
@@ -80,6 +90,78 @@ functions:
     - inode_num < total_inodes，否则 panic。
     effects:
     - 清除对应位并写盘。
+  void inode_init(void);:
+    effects:
+    - '初始化缓存锁、各槽位睡眠锁，ref=0。'
+  void inode_rw(inode_t *ip, bool write);:
+    pre:
+    - '持有 ip->slk 且 inode_num 合法。'
+    effects:
+    - '在 inode 区与 disk_info 之间复制 64 字节，写方向落盘。'
+  inode_t *inode_get(uint32 inode_num);:
+    post:
+    - '返回未上锁、ref 加一的缓存项；新占槽位 valid_info=false；无空槽 panic。'
+  inode_t *inode_create(uint16 type, uint16 major, uint16 minor);:
+    effects:
+    - '申请 inode 号，以 nlink=1、size=0 写盘。'
+    post:
+    - '返回未上锁的 inode；bitmap 耗尽返回 NULL。'
+  inode_t* inode_dup(inode_t* ip);:
+    post:
+    - 'ref 加一并返回 ip。'
+  void inode_lock(inode_t* ip);:
+    effects:
+    - '取得睡眠锁，valid_info=false 时从磁盘读入。'
+  void inode_unlock(inode_t *ip);:
+    pre:
+    - '持有 ip->slk。'
+    effects:
+    - '释放睡眠锁。'
+  void inode_put(inode_t* ip);:
+    pre:
+    - '调用者不持有 ip->slk。'
+    effects:
+    - 'ref==1 且 valid 且 nlink==0 时先 inode_delete；随后 ref 减一。'
+  void inode_delete(inode_t *ip);:
+    pre:
+    - '持有 ip->slk。'
+    effects:
+    - '释放全部数据块与索引块，清空磁盘 inode，最后释放 inode 位。'
+  uint32 inode_read_data(inode_t *ip, uint32 offset, uint32 len, void *dst, bool is_user_dst);:
+    pre:
+    - '持有 ip->slk。'
+    post:
+    - '返回实际读取字节数，读取范围截断到 size。'
+  uint32 inode_write_data(inode_t *ip, uint32 offset, uint32 len, void *src, bool is_user_src);:
+    pre:
+    - '持有 ip->slk。'
+    effects:
+    - '按需扩展索引树，写数据块并写回 inode。'
+    post:
+    - 'offset>size 返回 0；返回实际写入字节数。'
+  uint32 dentry_search(inode_t *ip, char *name);:
+    pre:
+    - '持有目录 inode 的锁。'
+    post:
+    - '返回 inode_num 或 INVALID_INODE_NUM。'
+  uint32 dentry_create(inode_t *ip, uint32 inode_num, char *name);:
+    pre:
+    - '持有目录 inode 的锁。'
+    effects:
+    - '写入首个空槽并更新 size。'
+    post:
+    - '返回块内偏移；重名、空名、超长、无空间返回 -1。'
+  uint32 dentry_delete(inode_t *ip, char *name);:
+    pre:
+    - '持有目录 inode 的锁。'
+    post:
+    - '返回被删项的 inode_num；不存在或为 "."、".." 返回 INVALID_INODE_NUM；不改变目标 inode 的 nlink。'
+  inode_t* path_to_inode(char *path);:
+    post:
+    - '返回持有引用但未上锁的 inode；非绝对路径或解析失败返回 NULL。'
+  inode_t* path_to_parent_inode(char *path, char *name);:
+    post:
+    - '返回父目录引用并写出末级名字；"/" 或解析失败返回 NULL。'
   void virtio_disk_init(void);:
     effects:
     - 初始化 virtio-mmio 块设备与 0 号队列；设备不符时 panic。
@@ -90,5 +172,5 @@ functions:
     effects:
     - 处理 used ring，唤醒等待者并确认中断。
 notes:
-- virtio.c、sdio.c、mkfs 为教师提供代码。sdio 未接入缓冲层，未做实板验证。
+- virtio.c、sdio.c、mkfs 为教师提供代码。sdio 在 VisionFive2 上接入缓冲层，从卡的 0 号扇区起读写，未做实板验证。
 - mkfs 计算偏移时 32 位溢出，生成的镜像为 4GiB 而非超级块声明的 5124MB；超过镜像末尾的数据块不可访问。

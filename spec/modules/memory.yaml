@@ -82,7 +82,7 @@ functions:
     - 物理分配器已初始化；单次构造，尚无 hart 使用 kernel_pgtbl。
     - 链接布局提供页对齐的 trampoline、KERNEL_DATA 及 ALLOC_END。
     effects:
-    - 构造临时根页表，为UART0一页、VIRTIO0一页和PLIC的PLIC_SIZE建立RW恒等映射；OpenSBI拥有的CLINT不映射。
+    - 构造临时根页表，为UART0一页、当前平台磁盘控制器(DISK_BASE)一页和PLIC的PLIC_SIZE建立RW恒等映射；OpenSBI拥有的CLINT不映射。
     - 内核 [KERNEL_BASE, PGROUNDUP(KERNEL_DATA)) 建立 RX 恒等映射；其后至 ALLOC_END 建立 RW 恒等映射。
     - TRAMPOLINE 映射 trampoline 物理页为 RX；分配清零内核页并将 KSTACK(0) 映射为 RW，保留相邻保护页。
     - Lab6 为全部 N_PROC 槽位建立独立内核栈，proc_alloc 只记录地址，proc_free 不释放这些栈。
