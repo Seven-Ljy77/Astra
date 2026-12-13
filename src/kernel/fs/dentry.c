@@ -12,6 +12,17 @@
 */
 
 
+/* 在目录块中查找名为name的目录项, 找不到返回NULL */
+static dentry_t *find_entry(buffer_t *buf, char *name)
+{
+	dentry_t *de = (dentry_t *)buf->data;
+
+	for (uint32 i = 0; i < DENTRY_PER_BLOCK; i++, de++)
+		if (de->name[0] != 0 && strncmp(de->name, name, MAXLEN_FILENAME) == 0)
+			return de;
+	return NULL;
+}
+
 /*----------------dentry的查找、增加、删除操作-----------------*/
 
 /*
@@ -22,7 +33,19 @@
 */
 uint32 dentry_search(inode_t *ip, char *name)
 {
+	assert(sleeplock_holding(&ip->slk), "dentry_search: slk");
+	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_search: not dir");
 
+	/* 刚创建的目录还没有数据块 */
+	if (ip->disk_info.index[0] == 0)
+		return INVALID_INODE_NUM;
+
+	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
+	dentry_t *de = find_entry(buf, name);
+	uint32 inode_num = de != NULL ? de->inode_num : INVALID_INODE_NUM;
+	buffer_put(buf);
+
+	return inode_num;
 }
 
 /*
@@ -33,7 +56,47 @@ uint32 dentry_search(inode_t *ip, char *name)
 */
 uint32 dentry_create(inode_t *ip, uint32 inode_num, char *name)
 {
+	assert(sleeplock_holding(&ip->slk), "dentry_create: slk");
+	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_create: not dir");
 
+	int len = strlen(name);
+	if (len == 0 || len >= MAXLEN_FILENAME)
+		return -1;
+	if (dentry_search(ip, name) != INVALID_INODE_NUM)
+		return -1;
+
+	/* 第一个目录项: 申请目录块, 必须清零 (name[0]==0代表空槽位) */
+	bool new_block = (ip->disk_info.index[0] == 0);
+	if (new_block) {
+		uint32 block_num = bitmap_alloc_block();
+		if (block_num == (uint32)-1)
+			return -1;
+		ip->disk_info.index[0] = block_num;
+	}
+
+	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
+	if (new_block)
+		memset(buf->data, 0, BLOCK_SIZE);
+
+	uint32 offset = -1;
+	dentry_t *de = (dentry_t *)buf->data;
+	for (uint32 i = 0; i < DENTRY_PER_BLOCK; i++, de++) {
+		if (de->name[0] != 0)
+			continue;
+		memset(de, 0, sizeof(dentry_t));
+		memmove(de->name, name, len);
+		de->inode_num = inode_num;
+		offset = i * sizeof(dentry_t);
+		buffer_write(buf);
+		break;
+	}
+	buffer_put(buf);
+
+	if (offset != (uint32)-1) {
+		ip->disk_info.size += sizeof(dentry_t);
+		inode_rw(ip, true);
+	}
+	return offset;
 }
 
 /*
@@ -43,7 +106,30 @@ uint32 dentry_create(inode_t *ip, uint32 inode_num, char *name)
 */
 uint32 dentry_delete(inode_t *ip, char *name)
 {
+	assert(sleeplock_holding(&ip->slk), "dentry_delete: slk");
+	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_delete: not dir");
 
+	/* "."和".."是目录结构的一部分, 不允许删除 */
+	if (strncmp(name, ".", MAXLEN_FILENAME) == 0 || strncmp(name, "..", MAXLEN_FILENAME) == 0)
+		return INVALID_INODE_NUM;
+	if (ip->disk_info.index[0] == 0)
+		return INVALID_INODE_NUM;
+
+	uint32 inode_num = INVALID_INODE_NUM;
+	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
+	dentry_t *de = find_entry(buf, name);
+	if (de != NULL) {
+		inode_num = de->inode_num;
+		memset(de, 0, sizeof(dentry_t));
+		buffer_write(buf);
+	}
+	buffer_put(buf);
+
+	if (inode_num != INVALID_INODE_NUM) {
+		ip->disk_info.size -= sizeof(dentry_t);
+		inode_rw(ip, true);
+	}
+	return inode_num;
 }
 
 /* 输出目录中所有有效目录项的信息 (for debug) */
@@ -123,7 +209,48 @@ static char* get_element(char *path, char *name)
 */
 static inode_t* __path_to_inode(char *path, char *name, bool find_parent_inode)
 {
+	/* 本次实验只支持绝对路径 */
+	if (path == NULL || path[0] != '/')
+		return NULL;
 
+	inode_t *ip = inode_get(ROOT_INODE);
+
+	while ((path = get_element(path, name)) != NULL) {
+		inode_lock(ip);
+		if (ip->disk_info.type != INODE_TYPE_DIR)
+			goto fail;
+
+		/* name已经是最后一级: 当前ip就是父节点 */
+		if (find_parent_inode && *path == '\0') {
+			inode_unlock(ip);
+			return ip;
+		}
+
+		uint32 inode_num = dentry_search(ip, name);
+		if (inode_num == INVALID_INODE_NUM)
+			goto fail;
+
+		/*
+			先拿到子节点的引用, 再放开父节点
+			一次只持有一把inode锁, 遇到"."和".."也不会死锁
+		*/
+		inode_t *next = inode_get(inode_num);
+		inode_unlock(ip);
+		inode_put(ip);
+		ip = next;
+	}
+
+	/* 根目录没有父节点 */
+	if (find_parent_inode) {
+		inode_put(ip);
+		return NULL;
+	}
+	return ip;
+
+fail:
+	inode_unlock(ip);
+	inode_put(ip);
+	return NULL;
 }
 
 /*

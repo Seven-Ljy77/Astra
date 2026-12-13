@@ -32,4 +32,6 @@ void fs_init()
 	assert(sb.block_size == BLOCK_SIZE, "fs_init: bad block size");
 
 	sb_print();
+
+	inode_init();
 }
