@@ -8,14 +8,17 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 
 | 命令 | 内容 | 判断标准 | 本机耗时（参考） |
 | --- | --- | --- | --- |
-| `make test` | 依次构建并运行 `/test/test_1` ~ `test_18`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 166 秒 |
-| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 143 秒 |
-| `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 143 秒 |
-| `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 92 秒 |
-| `make crashtest` | 断电实验（拓展九），每隔 5 次写盘取一个断电点 | 每个断电点重启后都处于完整状态，两次 `fsck` 都是 `CLEAN` | 49 秒 |
+| `make test` | 依次构建并运行 `/test/test_1` ~ `test_18`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 185 秒 |
+| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 182 秒 |
+| `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 196 秒 |
+| `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 95 秒 |
+| `make crashtest` | 断电实验（拓展九），每隔 5 次写盘取一个断电点 | 每个断电点重启后都处于完整状态，两次 `fsck` 都是 `CLEAN` | 46 秒 |
 | `make crashtest ALL=1` | 断电实验，全部断电点 | 同上 | 未单独计时 |
-| `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 21 秒 |
+| `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 22 秒 |
+| `make gcc-asmcheck` | 在宿主机上比较 `/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
+| `cargo test --target x86_64-unknown-linux-gnu`（在 `src/kernel/rust` 下） | Rust ELF 解析的单元测试，在宿主机上运行（拓展六） | 全部通过 | 未单独计时 |
 
+- 表中耗时是 2026-12-13 在开发机上跑一轮的数据。
 - 只跑其中几个：`make test TESTS="9 15"`、`LABS="2 5" scripts/labtest.sh`。
 - 每个测试的完整串口输出保存在 `test-logs/` 下（已加入 `.gitignore`），失败时先看对应的 `.log`；结尾的 `summary.txt` 是汇总。
 - 这些脚本每个测试之前都会 `make clean`（`PROG`、`TEST` 等开关改变的是编译选项，make 不会自动重新编译），所以运行期间不要在同一个目录里另外构建。
@@ -53,7 +56,7 @@ lab7/lab8 的测试（`TEST=1~7`）是课程框架提供的，它们不打印"�
 `.github/workflows/test.yml`：每次推送 `contest` 分支、提交 PR 或手动触发时，在 GitHub 的 Ubuntu 22.04 机器上运行。
 
 - 安装 `gcc-riscv64-linux-gnu`、`qemu-system-misc`（Ubuntu 22.04 中是 QEMU 6.2，本机开发用的是 5.1）、`opensbi`，以及 Rust stable 与 `riscv64gc-unknown-none-elf` 目标；
-- 分成 6 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`；
+- 分成 7 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`，以及只在宿主机上运行的 `make gcc-asmcheck` 和 `cargo test`；
 - 每个任务的 `test-logs/` 作为 artifact 上传，失败时可以在 Actions 页面下载查看串口输出。
 
 CI 只放在 GitHub 上。比赛平台的 GitLab 用于提交与评测，仓库里没有 `.gitlab-ci.yml`，推送到那里不会触发任何流水线。
@@ -64,4 +67,4 @@ CI 只放在 GitHub 上。比赛平台的 GitLab 用于提交与评测，仓库�
 
 原因在磁盘驱动的中断处理（`src/kernel/fs/virtio.c`，课程框架沿用的早期 xv6 代码）：它先处理 used 环中已完成的请求，最后才应答中断。如果在两者之间又有一个请求完成，设备为它发出的中断会被这次应答一起清掉，而它没有被处理，等待它的进程就永远睡下去。只有两个请求同时在途（两个核同时读写磁盘）时才会发生。使用日志时，写盘都由提交逐个发出，所以不容易碰到。
 
-修复方法与新版 xv6 相同：先应答中断，再处理 used 环；应答之后才完成的请求会触发新的中断，不会丢失。修复后同一个测试连续运行 16 次全部通过，三种构建的 `make test`、`make labtest`、`make crashtest` 也全部重新通过（上表的耗时就是这一轮的数据）。
+修复方法与新版 xv6 相同：先应答中断，再处理 used 环；应答之后才完成的请求会触发新的中断，不会丢失。修复后同一个测试连续运行 16 次全部通过，三种构建的 `make test`、`make labtest`、`make crashtest` 也全部重新通过。

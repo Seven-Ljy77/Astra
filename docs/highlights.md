@@ -42,11 +42,11 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | 语言 | Rust 与 C 链接进同一个内核：`no_std` 静态库、双向 FFI、输出与 panic 桥接；exec 的 ELF 解析用 Rust 重写，边界与溢出全部检查 | [第 5 章](extensions/05-rust-build.md)、[第 6 章](extensions/06-rust-elf.md) |
 | 用户态 | 自己编写的 C 编译器 `/bin/gcc`（预处理、语法分析、代码生成、与 GNU as 逐字节一致的汇编器、ELF 输出）和磁盘上的 C 库：在 Astra 里用类 vim 编辑器写程序、编译并运行 | [第 8 章](extensions/08-gcc.md) |
 | 用户态 | 管道、重定向、带行编辑与 Tab 补全的 shell、`ps` `kill` `free` `df` 等工具 | [第 2 章](extensions/02-pipe-shell.md)、[第 4 章](extensions/04-proc-mgmt.md) |
-| 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本；GitHub Actions 6 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
+| 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本；GitHub Actions 7 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
 
 ## 3 功能测试汇总
 
-`make test` 依次运行全部测试程序。表中的检查项数是最近一次完整回归（`make test`，第 12 章之后）中 `[ ok ]` 的行数，全部通过、没有 `[FAIL]`：
+`make test` 依次运行全部测试程序。表中的检查项数是2026-12-13 一次完整回归（`make test`）中 `[ ok ]` 的行数，全部通过、没有 `[FAIL]`：
 
 | 测试 | 内容 | 检查项 |
 | --- | --- | --- |
@@ -95,19 +95,19 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 
 ## 5 代码规模
 
-以下按 `git ls-files` 统计源码行数（含注释与空行，统计于 2026-12-12）：
+以下按 `git ls-files` 统计源码行数（含注释与空行，统计于 2026-12-13）：
 
 | 部分 | 行数 |
 | --- | --- |
-| 内核 C 与汇编（`src/kernel`，不含 Rust） | 12691 |
+| 内核 C 与汇编（`src/kernel`，不含 Rust） | 12824 |
 | 内核 Rust（`src/kernel/rust/src`） | 568 |
 | C 编译器（`src/user/gcc`） | 8365 |
-| 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 4336 |
-| 其他用户程序与测试（`src/user`） | 11081 |
+| 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 4421 |
+| 其他用户程序与测试（`src/user`） | 7265 |
 | 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 947 |
 | 测试脚本（`scripts`） | 656 |
 
-基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 33601 行；`base-lab9` 之后有 72 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
+基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 34132 行；截至 2026-12-13（提交 `8e608ea`），`base-lab9` 之后有 84 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
 
 ---
 
