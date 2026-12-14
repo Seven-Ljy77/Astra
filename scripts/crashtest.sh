@@ -60,6 +60,6 @@ for n in $LIST; do
     echo "N=$n groups_done=$groups fsck_at_crash=$f1 | reboot: $logline | $chk | fsck_after=$f2" | tee -a "$OUT/result.txt"
 done
 
-bad=$(grep '^N=' "$OUT/result.txt" | grep -vc 'fsck_at_crash=CLEAN .*| consistent, state [0-3] | fsck_after=CLEAN')
+bad=$(grep '^N=' "$OUT/result.txt" | grep -vc 'fsck_at_crash=CLEAN .*| consistent, state [0-5] | fsck_after=CLEAN')
 echo "FSLOG=$LOG: $bad of $(grep -c '^N=' "$OUT/result.txt") crash points left the disk inconsistent or incomplete" | tee -a "$OUT/result.txt"
 [ "$LOG" = 0 ] || [ "$bad" -eq 0 ]

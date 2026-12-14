@@ -8,11 +8,13 @@
  *                然后执行一组固定的文件系统操作; N 足够大时不会断电, 最后输出总写盘次数
  *   crash check  重启之后检查: 每一组操作要么完整生效, 要么完全没有生效
  *
- * 操作分为 4 组, 每组在日志模式下是一个事务 (组之间调用 sync):
+ * 操作分为 6 组, 每组在日志模式下是一个事务 (组之间调用 sync):
  *   1. 创建 /cr/a 并写入 20KB
  *   2. 创建目录 /cr/d, 在里面创建 /cr/d/b (8KB), 并建立硬链接 /cr/l -> /cr/a
  *   3. 删除 /cr/a (数据仍由 /cr/l 引用), 把 /cr/d/b 追加到 40KB (用到间接块)
- *   4. 删除 /cr/l 和 /cr/d/b、/cr/d
+ *   4. 创建 /cr/d/n (8KB, 另一种内容)
+ *   5. rename /cr/d/n -> /cr/d/b, 替换掉原来的 40KB 文件 (改名、释放旧文件要一起生效)
+ *   6. 删除 /cr/l 和 /cr/d/b、/cr/d
  * check 输出磁盘处于哪个完整状态, 或者报告"一半生效"。
  */
 #include "help.h"
@@ -80,11 +82,19 @@ static void run(int n)
 	sys_sync();
 	fprintf(STDOUT, "crash: group 3 done\n");
 
+	write_pat("/cr/d/n", 0, 8 * 1024, 3);
+	sys_sync();
+	fprintf(STDOUT, "crash: group 4 done\n");
+
+	sys_rename("/cr/d/n", "/cr/d/b");
+	sys_sync();
+	fprintf(STDOUT, "crash: group 5 done\n");
+
 	sys_unlink("/cr/l");
 	sys_unlink("/cr/d/b");
 	sys_unlink("/cr/d");
 	sys_sync();
-	fprintf(STDOUT, "crash: group 4 done\n");
+	fprintf(STDOUT, "crash: group 6 done\n");
 
 	sys_fsstat(&s1);
 	fprintf(STDOUT, "crash: finished without crashing, %d disk writes\n", (int)(s1.disk_writes - s0.disk_writes));
@@ -92,26 +102,31 @@ static void run(int n)
 
 /*
 	判断磁盘处于哪个完整状态; 不属于任何一个就是"一半生效"
-	状态 0: /cr 不存在, 或者只有空目录 /cr (第1组的 mkdir 之后, 或者第4组全部删除之后)
-	状态 1~3: 第1~3组完成之后
+	状态 0: /cr 不存在, 或者只有空目录 /cr (第1组的 mkdir 之后, 或者第6组全部删除之后)
+	状态 1~5: 第1~5组完成之后
 */
 static void check(void)
 {
 	int a = file_state("/cr/a", 1), l = file_state("/cr/l", 1), b = file_state("/cr/d/b", 2);
+	int n = file_state("/cr/d/n", 3), b3 = file_state("/cr/d/b", 3); // b3: b是否已经是改名过来的新内容
 	int d = exists("/cr/d");
 	int state = -1;
 	if (a == -1 && l == -1 && !d && b == -1)
 		state = 0;
 	else if (a == 20 * 1024 && l == -1 && !d && b == -1)
 		state = 1;
-	else if (a == 20 * 1024 && l == 20 * 1024 && d && b == 8 * 1024)
+	else if (a == 20 * 1024 && l == 20 * 1024 && d && b == 8 * 1024 && n == -1)
 		state = 2;
-	else if (a == -1 && l == 20 * 1024 && d && b == 40 * 1024)
+	else if (a == -1 && l == 20 * 1024 && d && b == 40 * 1024 && n == -1)
 		state = 3;
+	else if (a == -1 && l == 20 * 1024 && d && b == 40 * 1024 && n == 8 * 1024)
+		state = 4;
+	else if (a == -1 && l == 20 * 1024 && d && b3 == 8 * 1024 && n == -1)
+		state = 5;
 	if (state >= 0)
 		fprintf(STDOUT, "crash-check: consistent, state %d\n", state);
 	else
-		fprintf(STDOUT, "crash-check: PARTIAL state (a=%d l=%d d=%d b=%d)\n", a, l, d, b);
+		fprintf(STDOUT, "crash-check: PARTIAL state (a=%d l=%d d=%d b=%d n=%d)\n", a, l, d, b, n);
 }
 
 void main(int argc, char *argv[])
