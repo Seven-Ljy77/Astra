@@ -39,6 +39,11 @@ make -s disk CRASH=1 FSLOG=$LOG >/dev/null 2>&1
 boot run-keep "crash" "$OUT/full.log" "finished without crashing" 180
 TOTAL=$(grep -ao 'finished without crashing, [0-9]*' "$OUT/full.log" | grep -o '[0-9]*$')
 echo "FSLOG=$LOG: workload does $TOTAL disk writes" | tee "$OUT/result.txt"
+# 拿不到写盘总数说明工作负载没有跑完 (内核 panic、超时等): 下面会一个断电点也不取, 不能当作通过
+if [ -z "$TOTAL" ] || [ "$TOTAL" -eq 0 ]; then
+    echo "FSLOG=$LOG: the workload did not finish, see $OUT/full.log" | tee -a "$OUT/result.txt"
+    exit 1
+fi
 LIST=${*:-$(seq 0 ${STEP:-1} $((TOTAL - 1)))}   # STEP=5: 每隔 5 次写盘取一个断电点
 
 for n in $LIST; do
