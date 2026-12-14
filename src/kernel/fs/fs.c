@@ -33,6 +33,7 @@ file_t* file_alloc()
 			file->ip = NULL;
 			file->readable = false;
 			file->writbale = false;
+			file->append = false;
 			file->offset = 0;
 			spinlock_release(&lk_file_table);
 			return file;
@@ -46,6 +47,7 @@ file_t* file_alloc()
 	根据路径打开文件 (指定打开模式)
 	FILE_OPEN_CREATE: 文件不存在时创建普通文件
 	FILE_OPEN_READ / FILE_OPEN_WRITE: 要求文件可读/可写, 至少指定一个
+	FILE_OPEN_APPEND: 记在file里, 写入时生效 (FILE_OPEN_TRUNC不在这里处理, 见sys_open)
 	成功返回file, 失败返回NULL
 */
 file_t* file_open(char *path, uint32 open_mode)
@@ -78,8 +80,24 @@ file_t* file_open(char *path, uint32 open_mode)
 	file->ip = ip;
 	file->readable = (open_mode & FILE_OPEN_READ) != 0;
 	file->writbale = (open_mode & FILE_OPEN_WRITE) != 0;
+	file->append = (open_mode & FILE_OPEN_APPEND) != 0;
 	file->offset = 0;
 	return file;
+}
+
+/*
+	Astra拓展: 清空一个可写打开的数据文件 (O_TRUNC), 其他类型的文件不受影响
+	要在文件系统操作(begin_op)之内调用
+*/
+void file_truncate(file_t *file)
+{
+	if (!file->writbale)
+		return;
+	inode_t *ip = file->ip;
+	inode_lock(ip);
+	if (ip->disk_info.type == INODE_TYPE_DATA)
+		inode_truncate(ip);
+	inode_unlock(ip);
 }
 
 /* 关闭文件: 引用数减到0时释放file, 并放弃对inode的引用 */
@@ -170,6 +188,13 @@ uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src)
 			uint32 chunk = MIN(len - write_len, (uint32)WRITE_CHUNK);
 			begin_op();
 			inode_lock(ip);
+			/*
+				Astra拓展: 写入位置在inode锁内决定
+				追加方式: 总是写在当时的末尾, 所以多个进程追加同一个文件时, 每一段不会互相覆盖
+				其他方式: 文件可能已经被别的打开者清空, offset超过了末尾; 文件里不能有空洞, 改为接在末尾写
+			*/
+			if (file->append || file->offset > ip->disk_info.size)
+				file->offset = ip->disk_info.size;
 			uint32 n = inode_write_data(ip, file->offset, chunk, (void*)(src + write_len), is_user_src);
 			file->offset += n;
 			inode_unlock(ip);

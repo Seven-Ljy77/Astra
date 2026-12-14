@@ -372,6 +372,20 @@ void inode_delete(inode_t *ip)
 	ip->valid_info = false;
 }
 
+/*
+	Astra拓展: 把inode的数据清空 (归还所有数据块和索引块), inode本身保留
+	只修改位图块和这个inode所在的块, 一个事务装得下 (位图块在日志里单独预留)
+	注意: 调用者需要持有ip->slk, 并处于文件系统操作之内
+*/
+void inode_truncate(inode_t *ip)
+{
+	assert(sleeplock_holding(&ip->slk), "inode_truncate: slk not held");
+	free_data_blocks(ip->disk_info.index); /* 本来就是空文件时什么都不做 */
+	memset(ip->disk_info.index, 0, sizeof(ip->disk_info.index));
+	ip->disk_info.size = 0;
+	inode_rw(ip, true);
+}
+
 /*----------------------基于inode的数据读写操作--------------------*/
 
 /*

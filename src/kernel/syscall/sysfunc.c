@@ -332,11 +332,18 @@ uint64 sys_open()
     if (file == NULL)
         return -1;
 
+    /* 多加一个引用: 放进fd表之后别的线程就能关闭它, 而下面还要用 (Astra拓展) */
+    file_dup(file);
     uint32 fd = alloc_fd(file);
     if (fd == (uint32)-1) {
         file_close(file);
+        file_close(file);
         return -1;
     }
+    /* 确定open会成功之后才清空, fd用完导致的失败不能把文件内容丢掉 */
+    if (open_mode & FILE_OPEN_TRUNC)
+        file_truncate(file);
+    file_close(file);
     return fd;
 }
 

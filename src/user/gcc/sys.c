@@ -78,6 +78,7 @@ typedef struct file_stat {
 #define OPEN_CREATE 0x01
 #define OPEN_READ   0x02
 #define OPEN_WRITE  0x04
+#define OPEN_TRUNC  0x08
 #define TYPE_DATA   0
 uint64 sys_brk(uint64 new_heap_top);
 uint32 sys_open(char *path, uint32 open_mode);
@@ -85,7 +86,6 @@ uint32 sys_close(uint32 fd);
 uint32 sys_read(uint32 fd, uint32 len, void *addr);
 uint32 sys_write(uint32 fd, uint32 len, void *addr);
 uint32 sys_fstat(uint32 fd, file_stat_t *stat);
-uint32 sys_unlink(char *path);
 void   sys_exit(uint32 exit_state);
 uint64 rdtime();
 
@@ -123,11 +123,10 @@ char *os_read_file(const char *path, size_t *len)
 	return p;
 }
 
-/* Astra没有O_TRUNC: 先删除旧文件再创建, 达到覆盖的效果 */
+/* 覆盖写: 清空原有内容 */
 bool os_write_file(const char *path, const void *data, size_t len)
 {
-	sys_unlink((char *)path);
-	uint32 fd = sys_open((char *)path, OPEN_CREATE | OPEN_WRITE);
+	uint32 fd = sys_open((char *)path, OPEN_CREATE | OPEN_WRITE | OPEN_TRUNC);
 	if (fd == (uint32)-1)
 		return false;
 	size_t done = 0;

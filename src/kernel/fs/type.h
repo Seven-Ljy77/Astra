@@ -279,6 +279,8 @@ typedef struct dentry {
 #define FILE_OPEN_CREATE 0x01  // 打开文件时, 若文件不存在则创建新的
 #define FILE_OPEN_READ   0x02  // 打开文件时, 要求文件可读
 #define FILE_OPEN_WRITE  0x04  // 打开文件时, 要求文件可写
+#define FILE_OPEN_TRUNC  0x08  // Astra拓展: 打开时清空数据文件的内容 (要求同时可写)
+#define FILE_OPEN_APPEND 0x10  // Astra拓展: 每次写入都写在文件当时的末尾
 
 #define FILE_LSEEK_SET   0     // file->offset = lseek_offset
 #define FILE_LSEEK_ADD   1     // file->offset += lseek_offset
@@ -304,6 +306,7 @@ typedef struct file {
     inode_t *ip;        // 对应的inode (type == FILE_TYPE_INODE时有效)
     bool readable;      // 是否可读
     bool writbale;      // 是否可写
+    bool append;        // 以追加方式打开 (FILE_OPEN_APPEND)
     uint32 offset;      // 读/写指针的偏移量
     uint32 ref;         // 引用数 (lk_file_table保护)
 } file_t;

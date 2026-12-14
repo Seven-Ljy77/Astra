@@ -52,8 +52,19 @@ static int copy(char *src, char *dst)
 		return -1;
 	}
 
-	sys_unlink(dst); // 没有O_TRUNC: 先删除再创建达到覆盖的效果
-	uint32 out = sys_open(dst, OPEN_CREATE | OPEN_WRITE);
+	/* 目标和源是同一个文件(路径写法不同, 或者互为硬链接)时, 清空目标就把源也清掉了 */
+	file_stat_t dst_st;
+	uint32 probe = sys_open(dst, OPEN_READ);
+	if (probe != (uint32)-1) {
+		int same = sys_fstat(probe, &dst_st) != (uint32)-1 && dst_st.inode_num == st.inode_num;
+		sys_close(probe);
+		if (same) {
+			fprintf(STDERR, "cp: %s and %s are the same file\n", src, dst);
+			sys_close(in);
+			return -1;
+		}
+	}
+	uint32 out = sys_open(dst, OPEN_CREATE | OPEN_WRITE | OPEN_TRUNC);
 	if (out == (uint32)-1) {
 		fprintf(STDERR, "cp: cannot create %s\n", dst);
 		sys_close(in);

@@ -67,6 +67,7 @@ void inode_delete(inode_t *ip);
 uint32 inode_read_data(inode_t *ip, uint32 offset, uint32 len, void *dst, bool is_user_dst);
 uint32 inode_write_data(inode_t *ip, uint32 offset, uint32 len, void *src, bool is_user_src);
 uint32 inode_data_block(inode_t *ip, uint32 logical_block_num, bool alloc);
+void inode_truncate(inode_t *ip);
 void inode_print(inode_t *ip, char* name);
 
 /* dentry.c: 关于目录项和文件路径 */
@@ -89,6 +90,7 @@ uint32 path_unlink(char *path);
 void file_init();
 file_t* file_alloc();
 file_t* file_open(char *path, uint32 open_mode);
+void file_truncate(file_t *file);
 void file_close(file_t *file);
 uint32 file_read(file_t* file, uint32 len, uint64 dst, bool is_user_dst);
 uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src);

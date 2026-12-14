@@ -340,8 +340,7 @@ static int save(void)
 		set_msg("no file name (use :w name)", 0, 0);
 		return -1;
 	}
-	sys_unlink(filename); // 没有O_TRUNC: 先删除再创建
-	uint32 fd = sys_open(filename, OPEN_CREATE | OPEN_WRITE);
+	uint32 fd = sys_open(filename, OPEN_CREATE | OPEN_WRITE | OPEN_TRUNC);
 	if (fd == (uint32)-1) {
 		set_msg("cannot write \"", filename, "\"");
 		return -1;

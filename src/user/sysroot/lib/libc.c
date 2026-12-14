@@ -155,7 +155,6 @@ int fstat(int fd, struct stat *st)
 
 /*
 	open: 把POSIX的标志转换成Astra的打开模式
-	Astra没有O_TRUNC和O_APPEND: 截断用"先删除再创建", 追加用打开后移动到文件末尾
 */
 int open(const char *path, int flags, ...)
 {
@@ -166,13 +165,12 @@ int open(const char *path, int flags, ...)
 	if (acc == O_WRONLY || acc == O_RDWR)
 		mode |= 4;   /* OPEN_WRITE */
 	if ((flags & O_TRUNC) && acc != O_RDONLY)
-		__syscall(SYS_unlink, path);
+		mode |= 8;   /* OPEN_TRUNC */
+	if (flags & O_APPEND)
+		mode |= 16;  /* OPEN_APPEND */
 	if (flags & O_CREAT)
 		mode |= 1;   /* OPEN_CREATE */
-	int fd = sys_ret(__syscall(SYS_open, path, mode), ENOENT);
-	if (fd >= 0 && (flags & O_APPEND))
-		lseek(fd, 0, SEEK_END);
-	return fd;
+	return sys_ret(__syscall(SYS_open, path, mode), ENOENT);
 }
 
 int creat(const char *path, int mode)

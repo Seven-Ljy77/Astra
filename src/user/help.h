@@ -40,6 +40,8 @@ typedef enum {false = 0, true = 1} bool;
 #define OPEN_CREATE 0x01       // 打开文件时, 若文件不存在则创建新的
 #define OPEN_READ   0x02       // 打开文件时, 要求文件可读
 #define OPEN_WRITE  0x04       // 打开文件时, 要求文件可写
+#define OPEN_TRUNC  0x08       // 打开时清空文件内容 (要求同时可写; 只对数据文件起作用)
+#define OPEN_APPEND 0x10       // 每次写入都写在文件当时的末尾 (只对数据文件起作用)
 
 #define LSEEK_SET     0        // file->offset = lseek_offset
 #define LSEEK_ADD     1        // file->offset += lseek_offset

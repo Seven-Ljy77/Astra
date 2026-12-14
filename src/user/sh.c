@@ -449,17 +449,10 @@ static void run_child(cmd_t *c)
 		sys_close(fd);
 	}
 	if (c->out_file != NULL) {
-		if (!c->append)
-			sys_unlink(c->out_file); // 没有O_TRUNC: 先删除再创建, 达到覆盖的效果
-		uint32 fd = sys_open(c->out_file, OPEN_CREATE | OPEN_WRITE);
+		uint32 fd = sys_open(c->out_file, OPEN_CREATE | OPEN_WRITE | (c->append ? OPEN_APPEND : OPEN_TRUNC));
 		if (fd == (uint32)-1) {
 			fprintf(STDERR, "sh: cannot create %s\n", c->out_file);
 			sys_exit(1);
-		}
-		if (c->append) { // 追加: 定位到文件末尾
-			file_stat_t st;
-			if (sys_fstat(fd, &st) != (uint32)-1)
-				sys_lseek(fd, st.size, LSEEK_SET);
 		}
 		sys_dup2(fd, STDOUT);
 		sys_close(fd);
