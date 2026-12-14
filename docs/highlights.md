@@ -25,7 +25,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
    | `NO_BORROW=1` | 磁盘缓冲区不向用户区借页 |
 
    文档里的数据都是实际运行得到的。
-3. **测试与代码一起写**。每个拓展都有自己的测试程序（`test_5` ~ `test_19`），并纳入一条命令的回归测试（`make test`），在 GitHub Actions 上随每次推送运行。修复缺陷时先写能复现问题的测试，在修复前的内核上确认失败，再修复。
+3. **测试与代码一起写**。每个拓展都有自己的测试程序（`test_5` ~ `test_20`），并纳入一条命令的回归测试（`make test`），在 GitHub Actions 上随每次推送运行。修复缺陷时先写能复现问题的测试，在修复前的内核上确认失败，再修复。
 
 模块组织沿用课程框架的目录结构（`src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}`），新增的功能放进对应模块，模块之间的依赖方向保持不变（见 [architecture.md](architecture.md)）。
 
@@ -66,6 +66,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | `test_17` | 作业控制 | 16 |
 | `test_18` | 线程 | 24 |
 | `test_19` | 超过一个块的目录 | 19 |
+| `test_20` | 打开时清空与追加写 | 14 |
 
 另外还有几项测试：
 

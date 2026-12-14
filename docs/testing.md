@@ -8,13 +8,13 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 
 | 命令 | 内容 | 判断标准 | 本机耗时（参考） |
 | --- | --- | --- | --- |
-| `make test` | 依次构建并运行 `/test/test_1` ~ `test_19`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 189 秒 |
-| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 185 秒 |
-| `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 187 秒 |
-| `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 81 秒 |
+| `make test` | 依次构建并运行 `/test/test_1` ~ `test_20`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 209 秒 |
+| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 209 秒 |
+| `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 204 秒 |
+| `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 94 秒 |
 | `make crashtest` | 断电实验（拓展九），每隔 5 次写盘取一个断电点 | 每个断电点重启后都处于完整状态，两次 `fsck` 都是 `CLEAN` | 46 秒 |
-| `make crashtest ALL=1` | 断电实验，全部断电点 | 同上 | 182 秒 |
-| `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 21 秒 |
+| `make crashtest ALL=1` | 断电实验，全部断电点 | 同上 | 188 秒 |
+| `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 22 秒 |
 | `make gcc-asmcheck` | 在宿主机上比较 `/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
 | `cargo test --target x86_64-unknown-linux-gnu`（在 `src/kernel/rust` 下） | Rust ELF 解析的单元测试，在宿主机上运行（拓展六） | 全部通过 | 未单独计时 |
 

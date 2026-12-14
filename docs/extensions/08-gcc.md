@@ -133,7 +133,7 @@ asmcheck: identical (1908 bytes of .text, 477 source lines)
 | 部分 | 内容 |
 | --- | --- |
 | 启动与退出 | `crt0.s` 的 `_start` 调用 `__libc_start_main(argc, argv)`，后者调用 `main` 再调用 `exit`；`exit` 依次运行 `atexit` 注册的函数、刷新所有输出缓冲 |
-| 系统调用包装 | `read/write/open/close/lseek/dup/dup2/pipe/fork/execv/execvp/wait/waitpid/getpid/sleep/unlink/link/mkdir/chdir/getcwd/stat/fstat/kill/signal/raise`：参数顺序按 POSIX，在内部转换成 Astra 的约定（例如 Astra 的 `read` 是 `(fd, len, addr)`）；`open` 的 `O_TRUNC` 用"先删除再创建"实现，`O_APPEND` 用打开后移到末尾实现；`fork` 和 `execv` 之前先刷新输出缓冲，避免同一段输出被父子进程各输出一次 |
+| 系统调用包装 | `read/write/open/close/lseek/dup/dup2/pipe/fork/execv/execvp/wait/waitpid/getpid/sleep/unlink/link/mkdir/chdir/getcwd/stat/fstat/kill/signal/raise`：参数顺序按 POSIX，在内部转换成 Astra 的约定（例如 Astra 的 `read` 是 `(fd, len, addr)`）；`open` 的 `O_TRUNC`、`O_APPEND` 转换成内核的 `OPEN_TRUNC`、`OPEN_APPEND`（内核支持之前用"先删除再创建"和"打开后移到末尾"代替）；`fork` 和 `execv` 之前先刷新输出缓冲，避免同一段输出被父子进程各输出一次 |
 | 内存 | `malloc/free/calloc/realloc`：K&R《C 程序设计语言》8.7 节的空闲链表算法（首次适配、按地址排序、释放时合并相邻块），用 `brk` 扩展堆 |
 | 输入输出 | 带缓冲的 `FILE`（标准输出行缓冲、标准错误不缓冲、文件全缓冲）；`fopen` 的 `r/w/a` 与 `+` 模式、`fgets/fputs/fread/fwrite/fseek/ftell/ungetc`；`printf` 系列支持 `-+ #0` 标志、宽度、精度、`*`、`hh/h/l/ll/z` 和 `d i u x X o c s p %`；`scanf` 系列支持 `d i u x o c s n` 和 `*` |
 | 其他 | `string.h`、`ctype.h`、`strtol/strtoul/atoi`、`qsort`（快速排序，小区间插入排序）、`bsearch`、`rand/srand`（C 标准中的示例实现）、`assert`、`errno` 与 `strerror/perror` |
@@ -145,7 +145,7 @@ asmcheck: identical (1908 bytes of .text, 477 source lines)
 ```
 /
 ├── bin/     sh ls cat vim ... gcc
-├── test/    test_1 ~ test_19
+├── test/    test_1 ~ test_20
 ├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
 ├── lib/     crt0.s libc.c
 ├── demo/    hello.c sort.c files.c pipe.c signal.c calc.c life.c wordfreq.c bench.c  以及它们的参照版本 *.ref
