@@ -44,7 +44,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 | 主题 | 命令 | 观察什么 | 预期现象 |
 | --- | --- | --- | --- |
 | 写时复制 | `make run PROG=test_6`，再加 `EAGER_FORK=1` | 输出中 fork 的耗时与消耗的用户页 | 写时复制约 0.9 ms、1 页；立即复制约 4~5 ms、2056 页（[第 1 章](extensions/01-cow-lazy.md)） |
-| 调度与响应时间 | `make run PROG=test_8`，再加 `SCHED=rr` | 交互进程 `sleep(1)` 的平均与最长耗时 | MLFQ 平均、最长都是 100 ms；轮转平均 180~200 ms、最长 300 ms（[第 3 章](extensions/03-mlfq.md)） |
+| 调度与响应时间 | `make run PROG=test_8`，再加 `SCHED=rr` | 交互进程 `sleep(1)` 的平均与最长耗时 | MLFQ 平均、最长都是 100 ms；轮转平均 160~205 ms（各次运行有波动）、最长 300 ms（[第 3 章](extensions/03-mlfq.md)） |
 | 崩溃一致性 | `make crashtest`；`scripts/crashtest.sh 0 out` | 每个断电点重启后 `fsck` 的结论 | 有日志时 0 个断电点不一致；直接写盘时 109 个中 97 个不一致（[第 9 章](extensions/09-fs-log.md)） |
 | 日志的写盘次数 | `make run`，在 shell 中运行 `fsbench`；再加 `FSLOG=0` | 每项工作负载的写盘次数与耗时 | 写 1MB 文件：日志 550 次、直接写盘 1276 次（[第 9 章](extensions/09-fs-log.md)） |
 | 磁盘缓冲区借用户页 | `make run`，在 shell 中运行 `fsbench`；再加 `NO_BORROW=1` | 最后一项 `read an 8MB file twice` | 不借页要读盘约 4100 次，借页后 0 次（[第 10 章](extensions/10-oom.md)） |
