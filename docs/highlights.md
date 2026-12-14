@@ -29,6 +29,8 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 
 模块组织沿用课程框架的目录结构（`src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}`），新增的功能放进对应模块，模块之间的依赖方向保持不变（见 [architecture.md](architecture.md)）。
 
+12 项拓展之后、比赛提交之前，又去掉了基础版本文件系统的两处限制：目录可以占多个块，内核支持 `O_TRUNC` / `O_APPEND`（见 [design.md 2.1 节](design.md)）。
+
 ## 2 重点与创新点
 
 | 方面 | 内容 | 章节 |
@@ -97,19 +99,19 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 
 ## 5 代码规模
 
-以下按 `git ls-files` 统计源码行数（含注释与空行，统计于 2026-12-13）：
+以下按 `git ls-files` 统计源码行数（含注释与空行，统计于 2026-12-14）：
 
 | 部分 | 行数 |
 | --- | --- |
-| 内核 C 与汇编（`src/kernel`，不含 Rust） | 12824 |
+| 内核 C 与汇编（`src/kernel`，不含 Rust） | 12907 |
 | 内核 Rust（`src/kernel/rust/src`） | 568 |
 | C 编译器（`src/user/gcc`） | 8365 |
-| 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 4421 |
-| 其他用户程序与测试（`src/user`） | 7265 |
-| 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 947 |
-| 测试脚本（`scripts`） | 656 |
+| 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 4419 |
+| 其他用户程序与测试（`src/user`） | 7685 |
+| 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 966 |
+| 测试脚本（`scripts`） | 661 |
 
-基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 34132 行；截至 2026-12-13（提交 `8e608ea`），`base-lab9` 之后有 84 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
+基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 34651 行；截至 2026-12-14（提交 `a172058`），`base-lab9` 之后有 91 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
 
 ---
 

@@ -121,6 +121,8 @@
 | `sys_memstat` | `src/kernel/syscall/sysfunc.c` | 返回空闲页数与缺页统计 |
 | `#ifdef EAGER_FORK` | `src/kernel/mem/uvm.c` | 对照实验：回到立即复制 |
 
+> 后续变化：[第 12 章](12-threads.md)加入线程后，`user_va_to_pa` 改为 `user_page_pin`：查页表的同时钉住页面，防止拷贝期间另一个线程把它释放。缺页时调用 `uvm_fault` 的做法不变。本章其他地方提到 `user_va_to_pa` 时指的是本章完成时的代码。
+
 ## 1.7 测试：`test_6`
 
 运行：`make run PROG=test_6`。检查项（实际输出全部为 `[ ok ]`，最后是 `all checks passed`）：

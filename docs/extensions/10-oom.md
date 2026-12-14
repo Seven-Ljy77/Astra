@@ -61,6 +61,8 @@ for (int i = 0; i < 30; i++)
 | 系统调用 | `sys_exec` 参数缓冲区、`/dev/zero` 的读缓冲区 | 返回 -1 / 读到 0 字节 |
 | 陷阱 | `trap_user.c` | `uvm_fault` 返回 `UVM_NOMEM` 时打印原因并 `proc_exit(-1)` |
 
+> 后续变化：[第 12 章](12-threads.md)把地址空间拆成 `mm_t` 后，`proc_pgtbl_init` 的工作由 `mm_alloc` 完成，失败时同样返回 NULL。
+
 顺带修复了栈增长的一个旧 bug：`uvm_ustack_grow` 一次可能要增长多页，原来中途申请失败时直接返回 -1，已经映射的那几页留在页表里，`ustack_npage` 却没有更新。下次再增长到这里，`vm_mappages` 发现这一页已经有映射，触发 `assert` panic。现在失败时撤销本次新增的所有页面。（这个 bug 是读代码发现的，要在一次系统调用的缺页中恰好碰到内存不足才会触发，没有单独构造测试。）
 
 ## 10.4 磁盘缓冲区交还页面

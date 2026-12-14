@@ -106,8 +106,11 @@ OpenSBI (M-mode)
 
 ```
 VA_MAX - 4KB   TRAMPOLINE        与内核页表映射同一物理页 (只有内核可访问)
-VA_MAX - 8KB   TRAPFRAME         本进程的 trapframe
-               ↓ 用户栈          从 TRAPFRAME 向下, 缺页时按需增长, 最多 16MB
+VA_MAX - 8KB   TRAPFRAME         主线程的 trapframe (槽位 0)
+               其余线程的 trapframe  共 16 个槽位, 每个一页, 向下排列 (拓展十二)
+USTACK_TOP     ─────────
+               ↓ 主线程用户栈    从 USTACK_TOP 向下, 缺页时按需增长 (其他线程的栈在 mmap 区域)
+                                 与上面的槽位合计不超过 16MB
 MMAP_END       ─────────
                mmap 区域         [MMAP_BEGIN, MMAP_END) 共 64MB, 懒分配
 MMAP_BEGIN     ─────────
@@ -154,7 +157,7 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 ```
 系统调用   sys_open / sys_read / sys_write / sys_pipe ...     syscall/sysfunc.c
 文件层     file_t (N_FILE = 128): 数据文件、目录、设备、管道   fs/fs.c  fs/pipe.c  fs/device.c
-路径与目录 path_to_inode, dentry_search/add/delete           fs/dentry.c
+路径与目录 path_to_inode, dentry_search/create/delete           fs/dentry.c
 inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode.c
 分配       inode 位图 / 数据块位图, 空闲计数                  fs/bitmap.c
 日志       begin_op/end_op, log_write, 提交与启动时重放       fs/log.c
