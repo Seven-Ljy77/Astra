@@ -69,6 +69,10 @@ void main(int argc, char *argv[])
 	for (int i = 0; i < 100; i++) {
 		name_of(path, i);
 		fd = sys_open(path, OPEN_CREATE | OPEN_WRITE);
+		if (fd == (uint32)-1) { // 建不成就停下: 否则测到的是更少文件的数据
+			fprintf(STDERR, "fsbench: cannot create %s\n", path);
+			sys_exit(1);
+		}
 		sys_write(fd, 100, buf);
 		sys_close(fd);
 	}
