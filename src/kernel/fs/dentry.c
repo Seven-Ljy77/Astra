@@ -52,6 +52,20 @@ static dentry_t *dir_next(dir_iter_t *it)
 	return de;
 }
 
+/*
+	Astra拓展: 名字空间锁
+	只有unlink和rename会拿着一个inode锁去等另一个已经公开的inode (父目录和子节点, rename还有
+	两个父目录), 它们都先拿这把锁, 所以任何时刻最多一个执行流这样做, 加锁顺序不会形成环。
+	其余路径不受影响: 查找和读写一次只锁一个inode; 创建虽然拿着父目录锁新inode的锁,
+	但新inode还没有目录项指向它, 不会有别人持有。
+*/
+static sleeplock_t lk_namespace;
+
+void dentry_init()
+{
+	sleeplock_init(&lk_namespace, "namespace");
+}
+
 /*----------------dentry的查找、增加、删除操作-----------------*/
 
 /*
@@ -188,6 +202,24 @@ uint32 dentry_delete(inode_t *ip, char *name)
 	}
 	dir_end(&it);
 	return inode_num;
+}
+
+/*
+	Astra拓展: 把名为name的目录项改为指向inode_num (原地修改, 不需要新的空间, 所以不会失败于磁盘满)
+	调用者保证目录项存在, 并持有ip->slk
+*/
+static void dentry_replace(inode_t *ip, char *name, uint32 inode_num)
+{
+	dir_iter_t it = {.ip = ip};
+	dentry_t *de;
+	while ((de = dir_next(&it)) != NULL) {
+		if (de->name[0] != 0 && strncmp(de->name, name, MAXLEN_FILENAME) == 0) {
+			de->inode_num = inode_num;
+			log_write(it.buf);
+			break;
+		}
+	}
+	dir_end(&it);
 }
 
 /* 目录里除了"."和".."以外是否还有目录项 (注意: 调用者需要持有ip->slk) */
@@ -565,11 +597,13 @@ uint32 path_unlink(char *path)
 		return (uint32)-1;
 	}
 
-	/* 加锁顺序: 先父目录, 再子节点 */
+	/* 加锁顺序: 名字空间锁, 父目录, 子节点 */
+	sleeplock_acquire(&lk_namespace);
 	inode_lock(parent);
 	uint32 inode_num = parent->disk_info.type == INODE_TYPE_DIR ? dentry_search(parent, name) : INVALID_INODE_NUM;
 	if (inode_num == INVALID_INODE_NUM) {
 		inode_unlock(parent);
+		sleeplock_release(&lk_namespace);
 		inode_put(parent);
 		return (uint32)-1;
 	}
@@ -581,6 +615,7 @@ uint32 path_unlink(char *path)
 	if (ip->disk_info.type == INODE_TYPE_DIR && !dentry_is_empty(ip)) {
 		inode_unlock(ip);
 		inode_unlock(parent);
+		sleeplock_release(&lk_namespace);
 		inode_put(ip);
 		inode_put(parent);
 		return (uint32)-1;
@@ -595,7 +630,103 @@ uint32 path_unlink(char *path)
 
 	inode_unlock(ip);
 	inode_unlock(parent);
+	sleeplock_release(&lk_namespace);
 	inode_put(ip);     /* nlink == 0 且这是最后一个引用时, 在这里释放磁盘资源 */
 	inode_put(parent);
 	return 0;
+}
+
+/* "."和".."不能作为rename的源或目标 */
+static bool is_dot_name(char *name)
+{
+	return strncmp(name, ".", MAXLEN_FILENAME) == 0 || strncmp(name, "..", MAXLEN_FILENAME) == 0;
+}
+
+/*
+	Astra拓展: 把old_path改名为new_path; new_path已经存在时被替换
+	整个过程在调用者的一个文件系统操作(事务)里, 并且一直持有两个父目录的锁, 所以:
+	  - 断电后要么全部生效, 要么完全没有发生
+	  - 别的进程查找new_path时, 只能看到旧文件或新文件, 不会看到"不存在"
+	不支持目录(源或目标是目录都失败)。源和目标是同一个文件时什么也不做, 返回成功
+	成功返回0, 失败返回-1, 失败时目录内容不变
+*/
+uint32 path_rename(char *old_path, char *new_path)
+{
+	char old_name[MAXLEN_FILENAME], new_name[MAXLEN_FILENAME];
+	uint32 ret = (uint32)-1;
+
+	inode_t *old_dir = path_to_parent_inode(old_path, old_name);
+	if (old_dir == NULL)
+		return (uint32)-1;
+	inode_t *new_dir = path_to_parent_inode(new_path, new_name);
+	if (new_dir == NULL) {
+		inode_put(old_dir);
+		return (uint32)-1;
+	}
+	inode_t *ip = NULL, *target = NULL;
+	bool same_dir = old_dir == new_dir;
+
+	sleeplock_acquire(&lk_namespace);
+	inode_lock(old_dir);
+	if (!same_dir)
+		inode_lock(new_dir);
+
+	if (is_dot_name(old_name) || is_dot_name(new_name))
+		goto out;
+	/* nlink == 0: 目录已经被删除, 不能再往里加东西 */
+	if (old_dir->disk_info.type != INODE_TYPE_DIR || new_dir->disk_info.type != INODE_TYPE_DIR ||
+		new_dir->disk_info.nlink == 0)
+		goto out;
+
+	uint32 inum = dentry_search(old_dir, old_name);
+	uint32 target_inum = dentry_search(new_dir, new_name);
+	if (inum == INVALID_INODE_NUM)
+		goto out;
+	/* 源或目标是两个父目录之一: 一定是目录, 而且它的锁已经在手里, 不能再锁 */
+	if (inum == old_dir->inode_num || inum == new_dir->inode_num ||
+		target_inum == old_dir->inode_num || target_inum == new_dir->inode_num)
+		goto out;
+
+	ip = inode_get(inum);
+	inode_lock(ip);
+	bool is_dir = ip->disk_info.type == INODE_TYPE_DIR;
+	inode_unlock(ip);
+	if (is_dir)
+		goto out;
+	if (target_inum == inum) {
+		ret = 0; /* 同一个文件: POSIX规定两个名字都保留 */
+		goto out;
+	}
+
+	if (target_inum != INVALID_INODE_NUM) {
+		target = inode_get(target_inum);
+		inode_lock(target);
+		if (target->disk_info.type == INODE_TYPE_DIR) {
+			inode_unlock(target);
+			goto out;
+		}
+		dentry_replace(new_dir, new_name, inum);
+		target->disk_info.nlink--;
+		inode_rw(target, true);
+		inode_unlock(target);
+	} else if (dentry_create(new_dir, inum, new_name) == (uint32)-1) {
+		goto out; /* 名字不合法或磁盘满: 什么都还没改 */
+	}
+
+	/* 源文件多了一个名字又少了一个名字, nlink不变 */
+	dentry_delete(old_dir, old_name);
+	ret = 0;
+
+out:
+	if (!same_dir)
+		inode_unlock(new_dir);
+	inode_unlock(old_dir);
+	sleeplock_release(&lk_namespace);
+	if (ip != NULL)
+		inode_put(ip);
+	if (target != NULL)
+		inode_put(target); /* nlink == 0 且没有别人打开时, 在这里释放磁盘资源 */
+	inode_put(new_dir);
+	inode_put(old_dir);
+	return ret;
 }

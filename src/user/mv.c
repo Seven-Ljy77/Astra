@@ -5,12 +5,12 @@
  * mv: 移动/重命名文件
  *   mv src dst        dst存在(且是普通文件)则被替换
  *   mv src... dir     移动到目录dir下, 文件名不变
- * 实现: 先link(src, dst)建立新的目录项, 再unlink(src), 文件数据不需要复制
- * 文件系统不允许对目录建立硬链接, 因此目录不能用mv移动
+ * 实现: rename系统调用, 只改目录项, 文件数据不需要复制
+ * rename不支持目录, 因此目录不能用mv移动
  */
 #include "help.h"
 
-static int file_type(char *path, uint32 *inum) // 不存在返回-1; inum非空时取得inode号
+static int file_type(char *path) // 不存在返回-1
 {
 	uint32 fd = sys_open(path, OPEN_READ);
 	if (fd == (uint32)-1)
@@ -19,16 +19,13 @@ static int file_type(char *path, uint32 *inum) // 不存在返回-1; inum非空�
 		return -1;
 	file_stat_t st;
 	int t = sys_fstat(fd, &st) == (uint32)-1 ? -1 : (int)st.type;
-	if (t >= 0 && inum)
-		*inum = st.inode_num;
 	sys_close(fd);
 	return t;
 }
 
 static int move(char *src, char *dst)
 {
-	uint32 src_ino = 0, dst_ino = 0;
-	int st = file_type(src, &src_ino);
+	int st = file_type(src);
 	if (st < 0) {
 		fprintf(STDERR, "mv: cannot find %s\n", src);
 		return -1;
@@ -37,17 +34,9 @@ static int move(char *src, char *dst)
 		fprintf(STDERR, "mv: %s is a directory (not supported)\n", src);
 		return -1;
 	}
-	int dt = file_type(dst, &dst_ino);
-	if (dt >= 0 && dst_ino == src_ino)
-		return 0; /* 同一个文件(写法可能不同, 或者互为硬链接): 删掉目标就把它丢了 */
-	if (dt == TYPE_DATA)
-		sys_unlink(dst);
-	if (sys_link(src, dst) == (uint32)-1) {
-		fprintf(STDERR, "mv: cannot create %s\n", dst);
-		return -1;
-	}
-	if (sys_unlink(src) == (uint32)-1) {
-		fprintf(STDERR, "mv: cannot remove %s\n", src);
+	/* 内核一次完成改名: 目标存在时被替换, 中途断电或出错都不会把目标弄丢 */
+	if (sys_rename(src, dst) != 0) {
+		fprintf(STDERR, "mv: cannot rename %s to %s\n", src, dst);
 		return -1;
 	}
 	return 0;
@@ -61,7 +50,7 @@ void main(int argc, char *argv[])
 		sys_exit(1);
 	}
 	char *dst = argv[argc - 1];
-	int dst_is_dir = file_type(dst, 0) == TYPE_DIR;
+	int dst_is_dir = file_type(dst) == TYPE_DIR;
 	if (argc > 3 && !dst_is_dir) {
 		fprintf(STDERR, "mv: %s is not a directory\n", dst);
 		sys_exit(1);

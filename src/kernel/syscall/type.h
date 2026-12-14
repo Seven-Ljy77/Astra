@@ -76,8 +76,9 @@
 #define SYS_thread_join 58      // 等待并回收同一进程的线程
 #define SYS_gettid 59           // 当前线程号
 #define SYS_futex 60            // 在用户地址上等待/唤醒, 用户态互斥锁与条件变量的基础
+#define SYS_rename 61           // 原子地改名/替换文件 (Astra拓展)
 
-#define SYS_MAX_NUM 60
+#define SYS_MAX_NUM 61
 
 #define WAIT_NOHANG 1           // sys_waitpid的选项: 没有已退出的子进程时立即返回0
 #define WAIT_UNTRACED 2         // sys_waitpid的选项: 也报告被停止的子进程 (作业控制)

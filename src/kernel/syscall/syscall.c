@@ -74,6 +74,7 @@ static uint64 (*syscalls[])(void) = {
     [SYS_thread_join] sys_thread_join,
     [SYS_gettid] sys_gettid,
     [SYS_futex] sys_futex,
+    [SYS_rename] sys_rename,
 };
 
 /*
@@ -91,6 +92,7 @@ static const bool in_fs_op[SYS_MAX_NUM + 1] = {
     [SYS_print_cwd] true,
     [SYS_link] true,
     [SYS_unlink] true,
+    [SYS_rename] true,
     [SYS_dup2] true,
     [SYS_getcwd] true,
 };

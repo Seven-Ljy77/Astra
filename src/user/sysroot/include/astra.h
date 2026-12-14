@@ -26,6 +26,7 @@ long __syscall(long num, ...);
 #define SYS_chdir 19
 #define SYS_link 21
 #define SYS_unlink 22
+#define SYS_rename 61
 #define SYS_memstat 35
 #define SYS_pipe 36
 #define SYS_dup2 37

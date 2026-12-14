@@ -38,6 +38,7 @@ uint64 sys_chdir();
 uint64 sys_print_cwd();
 uint64 sys_link();
 uint64 sys_unlink();
+uint64 sys_rename();
 // Lab7 新增: 磁盘管理
 uint64 sys_alloc_block();
 uint64 sys_free_block();

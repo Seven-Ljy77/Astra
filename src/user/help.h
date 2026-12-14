@@ -170,6 +170,7 @@ uint32 sys_chdir(char *new_path);
 uint32 sys_print_cwd();
 uint32 sys_link(char *old_path, char *new_path);
 uint32 sys_unlink(char *path);
+uint32 sys_rename(char *old_path, char *new_path);
 uint32 sys_memstat(memstat_t *st);
 uint32 sys_pipe(uint32 fds[2]);
 uint32 sys_dup2(uint32 old_fd, uint32 new_fd);

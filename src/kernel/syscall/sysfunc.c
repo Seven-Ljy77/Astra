@@ -594,6 +594,22 @@ uint64 sys_link()
 }
 
 /*
+    改名 (Astra拓展)
+    char *old_path
+    char *new_path
+    成功返回0, 失败返回-1
+*/
+uint64 sys_rename()
+{
+    char old_path[STR_MAXLEN + 1];
+    char new_path[STR_MAXLEN + 1];
+
+    if (arg_str(0, old_path, sizeof(old_path)) < 0 || arg_str(1, new_path, sizeof(new_path)) < 0)
+        return -1;
+    return path_rename(old_path, new_path) == 0 ? 0 : -1;
+}
+
+/*
     删除链接 (可能触发删除文件)
     char *path
     成功返回0, 失败返回-1

@@ -84,6 +84,8 @@ uint32 inode_to_path(inode_t *ip, char *path, uint32 len);
 inode_t* path_create_inode(char *path, uint16 type, uint16 major, uint16 minor);
 uint32 path_link(char *old_path, char *new_path);
 uint32 path_unlink(char *path);
+uint32 path_rename(char *old_path, char *new_path);
+void dentry_init();
 
 /* fs.c: 文件系统 */
 

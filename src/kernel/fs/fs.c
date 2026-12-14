@@ -320,6 +320,7 @@ void fs_init()
 
 	/* 4. 初始化inode缓存和file_table */
 	inode_init();
+	dentry_init();
 	file_init();
 
 #ifdef FS_SELFTEST

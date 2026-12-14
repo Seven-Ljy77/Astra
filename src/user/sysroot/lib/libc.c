@@ -1117,20 +1117,15 @@ int remove(const char *path)
 
 int rename(const char *oldpath, const char *newpath)
 {
-	/* 先确认源可以改名, 再动目标: 源不存在或是目录时link一定失败, 不能先把目标删了 */
-	struct stat from, to;
+	/* 内核完成整个改名; 这里只为了给出和原来一样的errno */
+	struct stat from;
 	if (stat(oldpath, &from) < 0)
 		return -1;
 	if (S_ISDIR(from.st_mode)) {
 		errno = EPERM;
 		return -1;
 	}
-	if (stat(newpath, &to) == 0 && to.st_ino == from.st_ino)
-		return 0; /* 同一个文件 */
-	unlink(newpath);
-	if (link(oldpath, newpath) < 0)
-		return -1;
-	return unlink(oldpath);
+	return sys_ret(__syscall(SYS_rename, oldpath, newpath), EINVAL);
 }
 
 void perror(const char *msg)
