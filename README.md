@@ -15,14 +15,14 @@ Rust 工具链（rustup 安装，需要 `riscv64gc-unknown-none-elf` 目标：`r
 
 ```bash
 make run                  # 默认进入 /bin/sh, 可用 ls cat cp mv vim 等工具 (都在 /bin)
-make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_18)
+make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_19)
 make run SCHED=rr         # 使用基础版本的轮转调度器 (默认是 MLFQ)
 make run RUST=0           # 不编译 Rust 模块 (src/kernel/rust)
 make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
 make run FSLOG=0          # 文件系统不使用日志, 每次修改直接写盘 (与基础版本相同)
 make run-keep             # 用上一次的磁盘映像启动 (make run 每次都会重新生成磁盘)
 make fsck                 # 在宿主机上检查磁盘映像的一致性
-make test                 # 回归: 依次运行 test_1 ~ test_18 (另有 make labtest、make crashtest、make jobtest, 见 docs/testing.md)
+make test                 # 回归: 依次运行 test_1 ~ test_19 (另有 make labtest、make crashtest、make jobtest, 见 docs/testing.md)
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
 

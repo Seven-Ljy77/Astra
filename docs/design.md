@@ -41,6 +41,7 @@
   | C 库写 `stderr` 逐字节 `write`，内核给每次 `write` 加 `ERROR: ` 前缀 | 输出变成 `ERROR: vERROR: a…` | `fprintf`、`fwrite` 一次写出 |
 
   `rename` 仍然是 `unlink`、`link`、`unlink` 三步，不是原子的：中途断电或出错时目标可能已经被删除。
+- **目录支持多个块**（2026-12-14）。课程框架中一个目录只占一个块，最多 64 项。现在目录数据和普通文件一样经 `index[]` 分块（布局见 [architecture.md](architecture.md) 6.2 节），同时改了 `mkfs`、`fsck`，以及原先按固定大小缓冲区读目录的 `ls` 和 shell 补全。`test_19`（19 项）在修改前的内核上有 16 项 FAIL，修改后全部通过。
 - **清理**：去掉遗留的调试输出和过时的注释。
 
 ### 2.2 拓展改造
@@ -67,7 +68,7 @@
 
 每次较大的改动之后跑一轮完整回归。现在这些步骤都由脚本完成（`make test`、`make labtest`、`make crashtest`、`make jobtest`，见 [testing.md](testing.md)），并在 GitHub Actions 上随每次推送自动运行：
 
-- `test_1` ~ `test_18` 在默认、`RUST=0`、`FSLOG=0` 三种构建下全部通过。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
+- `test_1` ~ `test_19` 在默认、`RUST=0`、`FSLOG=0` 三种构建下全部通过。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
 - lab7/lab8 的测试 `TEST=1~7` 的输出与保存的标准输出一致，标准输出与加日志之前的版本一致。
 - 自动化之后的第一轮回归发现了 virtio 驱动中断处理的一个竞争，已修复，见 [testing.md 第 4 节](testing.md)。
 
@@ -93,19 +94,19 @@
 
 ### 3.1 源码中的标注
 
-每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 138 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
+每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 139 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
 
 | 种类 | 文件头写法 | 文件 |
 | --- | --- | --- |
 | 课程框架，基本保持原样 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。本项目基本保持原样。` | 下表中与框架相同的行 ≥ 90% 的文件；`test_1~4.c` 注明"教师提供的测试程序，原样保留" |
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
-| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 64 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_18` |
+| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 65 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_19` |
 
 设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile` 以课程框架的为基础，增加了 Rust 链接、回归测试、对照开关等目标。
 
 ### 3.2 课程框架文件逐个对照
 
-方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13。
+方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13；目录改为多块后，`dentry.c`、`inode.c`、`fs/method.h`、`mkfs.c` 四行于 2026-12-14 重算。
 
 | 文件 | 引入 | 有效行数 | 与框架相同的行 |
 | --- | --- | --- | --- |
@@ -163,15 +164,15 @@
 | `src/kernel/fs/bitmap.c` | lab7 | 138 | 42% |
 | `src/kernel/fs/buffer.c` | lab7 | 259 | 27% |
 | `src/kernel/fs/fs.c` | lab7 | 234 | 14% |
-| `src/kernel/fs/method.h` | lab7 | 88 | 73% |
+| `src/kernel/fs/method.h` | lab7 | 89 | 73% |
 | `src/kernel/fs/mod.h` | lab7 | 4 | 100% |
 | `src/kernel/fs/sdio.c` | lab7 | 357 | 100% |
 | `src/kernel/fs/type.h` | lab7 | 454 | 83% |
 | `src/kernel/fs/virtio.c` | lab7 | 207 | 82% |
-| `src/mkfs/mkfs.c` | lab7 | 334 | 52% |
+| `src/mkfs/mkfs.c` | lab7 | 332 | 53% |
 | `src/mkfs/mkfs.h` | lab7 | 111 | 69% |
-| `src/kernel/fs/dentry.c` | lab8 | 405 | 29% |
-| `src/kernel/fs/inode.c` | lab8 | 318 | 31% |
+| `src/kernel/fs/dentry.c` | lab8 | 420 | 24% |
+| `src/kernel/fs/inode.c` | lab8 | 323 | 30% |
 | `src/kernel/fs/device.c` | lab9 | 121 | 48% |
 | `src/kernel/lib/console.c` | lab9 | 182 | 51% |
 | `src/kernel/proc/exec.c` | lab9 | 235 | 34% |
@@ -215,7 +216,7 @@
   - 发现时间片记账问题之后，选择"按实际运行时间记账"，而不是放宽测试。
 
   以上都是作者的决定。在此基础上，AI 完成了以下工作：
-  - 设计并实现各拓展的代码与测试：`test_6` ~ `test_18`、按键脚本测试、`cargo test` 单元测试；
+  - 设计并实现各拓展的代码与测试：`test_6` ~ `test_19`、按键脚本测试、`cargo test` 单元测试；
   - 拓展五、六：Rust 模块的构建接入（crate 配置、FFI 约定、`kprintln!`、panic 桥接、Makefile 改造）；分析基础版本 ELF 加载的缺陷，实现 Rust 的 ELF 校验模块，在 Rust 与 C 两种构建下实测对比；
   - 拓展七：内核 `signal.c`，以及控制台、shell、`kill`、`ps` 的改造；
   - 拓展八：C 编译器的全部模块（汇编器、预处理器、语法分析、代码生成、ELF 输出、C 库与头文件），以及 `mkfs` 的间接映射与示例程序。验证方式：用 GNU as 交叉验证汇编器，用宿主机原生 GCC 验证测试的预期值，用宿主机 riscv64 GCC 编译参照版本做对比测试；

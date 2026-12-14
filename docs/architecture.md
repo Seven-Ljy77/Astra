@@ -14,7 +14,7 @@ flowchart TB
         SH["sh / vim / ls cat grep ...<br/>src/user"]
         GCC["gcc 编译器<br/>src/user/gcc"]
         LIBC["系统调用封装 syscall.c<br/>磁盘上的 libc.c"]
-        TEST["test_1 ~ test_18"]
+        TEST["test_1 ~ test_19"]
     end
 
     subgraph K["内核 (S-mode)"]
@@ -176,13 +176,13 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 ```
 
 - `index[0..9]` 直接映射（40KB），`index[10..11]` 一级间接（+8MB），`index[12]` 二级间接。
-- 目录的数据只占一个块，每项 64 字节（名字最长 60 字节），所以一个目录最多 64 项。
+- 目录的数据是一串 64 字节的目录项（名字最长 59 字节），和普通文件一样通过 `index[]` 找到各个块，目录项不跨块。`size` 是用到过的范围：前面的块都已分配，其中名字为空的槽位是空闲的，新目录项优先复用。删除目录项不缩小目录，整个目录删除时才归还所有块。课程框架的做法是目录只占一个块（最多 64 项），本项目改为多块；内核（`fs/dentry.c`）、`mkfs` 和 `fsck` 按同一布局处理。`sys_get_dentries` 仍然一次从头返回，缓冲区装不下的部分不返回，所以 `ls` 和 shell 补全按目录的 `size` 申请缓冲区。
 - 根目录是 0 号 inode。设备文件（`/dev/stdin` 等）是 `type = DEVICE` 的 inode，用主设备号区分驱动。
 - 修改通过日志写入：一个系统调用的修改是一个操作，多个操作合并成一个事务，提交时先写日志、再写回原位置；断电后启动时重放已提交的事务，每个事务要么完整生效，要么完全不生效（[拓展九](extensions/09-fs-log.md)）。`make run FSLOG=0` 可以换回基础版本的直接写盘。
 
 ### 6.3 磁盘映像的内容
 
-`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc）、`/test`（test_1 ~ test_18）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试），`/dev` 由内核启动时创建。
+`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc）、`/test`（test_1 ~ test_19）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试），`/dev` 由内核启动时创建。
 
 ## 7 测试一览
 
@@ -203,4 +203,5 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 | `test_17` | 作业控制：停止与继续、`waitpid` 报告停止、系统调用重新执行、孤儿进程、`SIGTTIN` | [拓展十一](extensions/11-job-control.md) |
 | `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |
 | `test_18` | 线程：创建与回收、退出语义、futex/互斥锁/条件变量、并发缺页、`munmap` 后的 TLB 刷新、并行加速、停止整个进程、多线程进程的 fork/exec | [拓展十二](extensions/12-threads.md) |
+| `test_19` | 超过一个块的目录：创建、查找、读目录、槽位复用、间接块、反查路径、非空判断、`ls` | 本文 6.2 节 |
 | `scripts/jobctl.sh` | 作业控制的按键测试：Ctrl-Z、`jobs`、`ps`、`bg`、`fg` | [拓展十一](extensions/11-job-control.md) |

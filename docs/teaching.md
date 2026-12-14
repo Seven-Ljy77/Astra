@@ -71,7 +71,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 | 中 | 每核一组就绪队列，加上负载均衡 | `proc/sched.c` | `test_8` 的数据在两种实现下对比 |
 | 中 | futex 按地址哈希分桶，唤醒时不再扫描整个进程表 | `proc/thread.c` 的 `futex_wake` | `test_18` 的互斥锁测试计时对比 |
 | 中 | TLB 刷新只发给运行过这个地址空间的核，并使用 ASID | `mem/mm.c` 的 `mm_tlb_shootdown` | `test_18` 第 7 项仍然通过；可以统计 IPI 次数 |
-| 高 | 目录支持多个块（现在一个目录最多 64 个目录项） | `fs/dentry.c` | 在一个目录里创建 100 个文件；`fsck` 检查一致性 |
+| 高 | 删除目录项后归还目录末尾的空块（现在目录只增不减） | `fs/dentry.c`、`fs/inode.c` | 建几百个文件再删掉，用 `ls` 看目录的 `size` 是否变小；`make fsck` 仍然 `CLEAN` |
 | 高 | fork 时立即复制被钉住的页面，修正第 12 章记录的 `read` 与 `fork` 并发问题 | `mem/pmem.c` 的引用计数、`mem/uvm.c` 的 `uvm_copy_pgtbl` | 构造一个线程 `read` 时另一个线程 `fork` 的测试 |
 
 做练习时，先 `make test` 确认所有测试通过，改完后再跑一次，就能发现改动是否破坏了别的功能。
