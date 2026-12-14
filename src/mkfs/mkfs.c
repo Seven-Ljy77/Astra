@@ -192,6 +192,7 @@ void inode_append(inode_disk_t *ip, void *data, unsigned int len)
             memcpy(data_buf + offset, data_new, cut_len);
         } else { /* new block */
             cut_len = MIN(BLOCK_SIZE, len);
+            memset(data_buf, 0, BLOCK_SIZE); /* 目录的空闲槽位必须是0, 不能留下缓冲区里的旧内容 */
             memcpy(data_buf, data_new, cut_len);
         }
         block_rw(file_block(ip, tmp, false), data_buf, true);
@@ -352,11 +353,11 @@ int main(int argc, char* argv[])
         return -1;
     }
 
-    /* step-5: 填写每个目录的目录项: ".", "..", 然后是它的孩子 (内核要求目录只占一个块) */
+    /* step-5: 填写每个目录的目录项: ".", "..", 然后是它的孩子 (超过一个块时inode_append会继续分配) */
     for (int d = 0; d < nnode; d++) {
         if (!nodes[d].is_dir)
             continue;
-        dentry_t dentry[DENTRY_PER_BLOCK];
+        static dentry_t dentry[MAX_NODES + 2];
         int n = 0;
         memset(dentry, 0, sizeof(dentry)); /* name没写满的部分也要是0, 否则会把栈上的垃圾数据写进磁盘 */
         dentry[n].inode_num = xint(nodes[d].inode_num);
@@ -366,10 +367,6 @@ int main(int argc, char* argv[])
         for (int i = 1; i < nnode; i++) {
             if (nodes[i].parent != d)
                 continue;
-            if (n == (int)DENTRY_PER_BLOCK) {
-                fprintf(stderr, "mkfs: too many entries in directory %s\n", nodes[d].name);
-                exit(1);
-            }
             dentry[n].inode_num = xint(nodes[i].inode_num);
             strcpy(dentry[n++].name, nodes[i].name);
         }

@@ -140,11 +140,18 @@ static char *path_dirs[] = {"/bin", "/test"};
 /* 把目录dir中以base开头的名字追加到matches[] (调用者负责清零nmatch, 重名只保留一个) */
 static void collect(char *dir, char *base)
 {
-	static dentry_t de[64];
 	uint32 fd = sys_open(dir, OPEN_READ);
 	if (fd == (uint32)-1)
 		return;
-	uint32 bytes = sys_get_dentries(fd, de, sizeof(de));
+	/* 目录可能很大: 按它的大小临时向堆申请缓冲区, 用完归还 */
+	file_stat_t st;
+	uint64 heap = sys_brk(0);
+	if (sys_fstat(fd, &st) == (uint32)-1 || st.type != TYPE_DIR || sys_brk(heap + st.size) == (uint64)-1) {
+		sys_close(fd);
+		return;
+	}
+	dentry_t *de = (dentry_t *)heap;
+	uint32 bytes = sys_get_dentries(fd, de, st.size);
 	sys_close(fd);
 	int bl = strlen(base);
 	for (uint32 i = 0; i < bytes / sizeof(dentry_t) && nmatch < 32; i++) {
@@ -160,6 +167,7 @@ static void collect(char *dir, char *base)
 		if (!dup)
 			strcpy(matches[nmatch++], name);
 	}
+	sys_brk(heap);
 }
 
 static void complete(void)

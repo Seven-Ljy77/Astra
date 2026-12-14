@@ -200,6 +200,16 @@ static uint32 locate_or_add_block(uint32 *inode_index, uint32 logical_block_num)
 	return locate_block(inode_index, logical_block_num, true);
 }
 
+/*
+	Astra拓展: 返回inode的第logical_block_num个数据块 (目录按块访问自己的数据)
+	含义同locate_block; alloc为真时index[]可能被修改, 调用者负责把inode写回磁盘
+*/
+uint32 inode_data_block(inode_t *ip, uint32 logical_block_num, bool alloc)
+{
+	assert(sleeplock_holding(&ip->slk), "inode_data_block: slk not held");
+	return locate_block(ip->disk_info.index, logical_block_num, alloc);
+}
+
 /*---------------------关于inode的管理: get dup lock unlock put----------------------*/
 
 /* 

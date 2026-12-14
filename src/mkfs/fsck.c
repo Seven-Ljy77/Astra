@@ -166,13 +166,20 @@ static int use_block(unsigned int inum, unsigned int block_num)
     return 1;
 }
 
+/* 目录的数据块按逻辑顺序记下来, 供之后读目录项 (dir_blocks为NULL时不记录) */
+static unsigned int *dir_blocks;
+static unsigned int dir_nblocks;
+
 /* 递归登记索引块下的所有块, 返回其中数据块的个数; level 0 表示 block_num 本身是数据块 */
 static unsigned int walk_index(unsigned int inum, unsigned int block_num, int level)
 {
     if (!use_block(inum, block_num))
         return 0;
-    if (level == 0)
+    if (level == 0) {
+        if (dir_blocks != NULL)
+            dir_blocks[dir_nblocks++] = block_num;
         return 1;
+    }
     unsigned int *entries = malloc(BLOCK_SIZE);
     read_block(block_num, entries);
     unsigned int count = 0;
@@ -219,7 +226,12 @@ static void visit(unsigned int inum, unsigned int parent)
         return;
     }
 
+    dir_nblocks = 0;
+    if (di.type == INODE_TYPE_DIR)
+        dir_blocks = malloc((size_t)sb.data_blocks * sizeof(unsigned int));
     unsigned int nblocks = walk_blocks(inum, &di);
+    unsigned int *blocks = dir_blocks;
+    dir_blocks = NULL;
     if (di.type == INODE_TYPE_DATA) {
         unsigned int expect = COUNT_BLOCKS(di.size, BLOCK_SIZE);
         if (nblocks != expect)
@@ -227,15 +239,24 @@ static void visit(unsigned int inum, unsigned int parent)
         return;
     }
 
-    /* 目录: 只用 index[0], 一个块 */
-    if (di.index[0] == 0)
+    /* 目录: 数据块数与size一致 (size是用到过的范围, 是目录项大小的整数倍) */
+    unsigned int expect = COUNT_BLOCKS(di.size, BLOCK_SIZE);
+    if (nblocks != expect || di.size % sizeof(dentry_t) != 0)
+        problem("directory inode %u has %u data blocks and size %u", inum, nblocks, di.size);
+    if (nblocks == 0) {
+        free(blocks);
         return;
+    }
     dentry_t *de = malloc(BLOCK_SIZE);
-    read_block(di.index[0], de);
     int has_dot = 0, has_dotdot = 0;
-    for (unsigned int i = 0; i < DENTRY_PER_BLOCK; i++) {
+    for (unsigned int n = 0; n < nblocks * DENTRY_PER_BLOCK; n++) {
+        unsigned int i = n % DENTRY_PER_BLOCK;
+        if (i == 0)
+            read_block(blocks[n / DENTRY_PER_BLOCK], de);
         if (de[i].name[0] == 0)
             continue;
+        if (n >= di.size / sizeof(dentry_t))
+            problem("directory inode %u has an entry beyond its size", inum);
         unsigned int child = de[i].inode_num;
         if (child >= sb.total_inodes) {
             problem("directory inode %u has an entry pointing to invalid inode %u", inum, child);
@@ -264,6 +285,7 @@ static void visit(unsigned int inum, unsigned int parent)
         }
     }
     free(de);
+    free(blocks);
     if (!has_dot || !has_dotdot)
         problem("directory inode %u is missing \".\" or \"..\"", inum);
 }

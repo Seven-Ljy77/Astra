@@ -12,9 +12,8 @@ typedef struct {
 	uint32 type, size, inum;
 } entry_t;
 
-#define MAX_ENTRIES 256
-static entry_t ents[MAX_ENTRIES];
-static int nent;
+static entry_t *ents; // 在堆上按目录项个数申请
+static int nent, max_ent;
 
 static int stat_entry(char *path, char *name)
 {
@@ -29,7 +28,7 @@ static int stat_entry(char *path, char *name)
 		return -1;
 	}
 	sys_close(fd);
-	if (nent == MAX_ENTRIES)
+	if (nent == max_ent)
 		return -1;
 	entry_t *e = &ents[nent++];
 	int n = 0;
@@ -101,7 +100,6 @@ static void print_all(void)
 void main(int argc, char *argv[])
 {
 	char *dir = argc > 1 ? argv[1] : ".";
-	static dentry_t de[MAX_ENTRIES];
 	char path[MAXLEN_STR + 1];
 
 	uint32 fd = sys_open(dir, OPEN_READ);
@@ -111,6 +109,17 @@ void main(int argc, char *argv[])
 		sys_exit(1);
 	}
 
+	/* 目录的size是它用到过的范围, 按它申请的缓冲区一定装得下所有目录项 */
+	max_ent = st.type == TYPE_DIR ? st.size / sizeof(dentry_t) : 1;
+	uint64 need = max_ent * (sizeof(entry_t) + sizeof(dentry_t));
+	uint64 heap = sys_brk(0);
+	if (sys_brk(heap + need) == (uint64)-1) {
+		fprintf(STDERR, "ls: out of memory\n");
+		sys_exit(1);
+	}
+	ents = (entry_t *)heap;
+	dentry_t *de = (dentry_t *)(ents + max_ent);
+
 	if (st.type != TYPE_DIR) {
 		sys_close(fd);
 		if (stat_entry(dir, dir) == 0)
@@ -118,7 +127,7 @@ void main(int argc, char *argv[])
 		sys_exit(0);
 	}
 
-	uint32 len = sys_get_dentries(fd, de, sizeof(de));
+	uint32 len = sys_get_dentries(fd, de, max_ent * sizeof(dentry_t));
 	sys_close(fd);
 	for (uint32 i = 0; i < len / sizeof(dentry_t); i++) {
 		if (strcmp(de[i].name, ".") == 0 || strcmp(de[i].name, "..") == 0)

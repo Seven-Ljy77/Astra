@@ -66,6 +66,7 @@ void inode_put(inode_t* ip);
 void inode_delete(inode_t *ip);
 uint32 inode_read_data(inode_t *ip, uint32 offset, uint32 len, void *dst, bool is_user_dst);
 uint32 inode_write_data(inode_t *ip, uint32 offset, uint32 len, void *src, bool is_user_src);
+uint32 inode_data_block(inode_t *ip, uint32 logical_block_num, bool alloc);
 void inode_print(inode_t *ip, char* name);
 
 /* dentry.c: 关于目录项和文件路径 */

@@ -6,16 +6,51 @@
 #include "mod.h"
 
 /*
-	出于简化目的的假设:
-	如果inode_disk.type == INODE_TYPE_DIR
-	那么inode_disk.size <= BLOCKSIZE (只有inode_disk.index[0]有效)
-	也就是说, 单个目录最多包含BLOCKSIZE / sizeof(dentry)个目录项
+	目录的布局 (Astra拓展: 目录可以占多个块)
+	目录的数据是一串定长的dentry, 通过inode的index[]找到各个块, 与普通文件相同 (直接块和间接块都可以用)
+	BLOCK_SIZE是sizeof(dentry_t)的整数倍, 所以目录项不会跨块
 
-	另外, INODE_TYPE_DATA要求数据之间没有空隙
-	但是对于INODE_TYPE_DIR来说是无法做到的(目录项的删除很常见)
-	因此, ip->size代表block中已经使用的空间大小
+	INODE_TYPE_DATA要求数据之间没有空隙, 但目录做不到这一点(删除目录项很常见)
+	因此, ip->size代表目录里用到过的范围: 前COUNT_BLOCKS(size)个块都已分配(没有空洞),
+	其中name[0] == 0的槽位是空闲的; 删除不缩小目录, 空出的槽位留给以后创建的目录项
 */
 
+/* 依次访问目录[0, size)中的每个槽位; 同一时刻只持有一个buffer */
+typedef struct dir_iter {
+	inode_t *ip;
+	uint32 next;     /* 下一个槽位在目录中的偏移 */
+	buffer_t *buf;   /* 当前槽位所在的块 */
+} dir_iter_t;
+
+static void dir_end(dir_iter_t *it)
+{
+	if (it->buf != NULL) {
+		buffer_put(it->buf);
+		it->buf = NULL;
+	}
+}
+
+/*
+	返回下一个槽位(指向buffer内部), 它在目录中的偏移是 it->next - sizeof(dentry_t)
+	走到末尾返回NULL (此时已经释放buffer); 提前结束遍历的调用者要自己调用dir_end
+*/
+static dentry_t *dir_next(dir_iter_t *it)
+{
+	if (it->next >= it->ip->disk_info.size) {
+		dir_end(it);
+		return NULL;
+	}
+	if (it->next % BLOCK_SIZE == 0) {
+		dir_end(it);
+		uint32 block_num = inode_data_block(it->ip, it->next / BLOCK_SIZE, false);
+		if (block_num == (uint32)-1)
+			return NULL;
+		it->buf = buffer_get(block_num);
+	}
+	dentry_t *de = (dentry_t *)(it->buf->data + it->next % BLOCK_SIZE);
+	it->next += sizeof(dentry_t);
+	return de;
+}
 
 /*----------------dentry的查找、增加、删除操作-----------------*/
 
@@ -30,20 +65,16 @@ uint32 dentry_search(inode_t *ip, char *name)
 	assert(sleeplock_holding(&ip->slk), "dentry_search: slk!");
 	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_search: not dir!");
 
-	/* 目录还没有分配过block, 自然没有任何目录项 */
-	if (ip->disk_info.index[0] == 0)
-		return INVALID_INODE_NUM;
-
 	uint32 inode_num = INVALID_INODE_NUM;
-	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
-	for (dentry_t *de = (dentry_t *)buf->data; de < (dentry_t *)(buf->data + BLOCK_SIZE); de++) {
-		/* name[0] == 0 代表空闲槽位; 目录允许有空洞, 所以必须扫描整个block而不是只扫描[0, size) */
+	dir_iter_t it = {.ip = ip};
+	dentry_t *de;
+	while ((de = dir_next(&it)) != NULL) {
 		if (de->name[0] != 0 && strncmp(de->name, name, MAXLEN_FILENAME) == 0) {
 			inode_num = de->inode_num;
 			break;
 		}
 	}
-	buffer_put(buf);
+	dir_end(&it);
 	return inode_num;
 }
 
@@ -59,12 +90,10 @@ uint32 dentry_search_2(inode_t *ip, uint32 inode_num, char *name)
 	assert(sleeplock_holding(&ip->slk), "dentry_search_2: slk!");
 	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_search_2: not dir!");
 
-	if (ip->disk_info.index[0] == 0)
-		return (uint32)-1;
-
 	uint32 name_len = (uint32)-1;
-	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
-	for (dentry_t *de = (dentry_t *)buf->data; de < (dentry_t *)(buf->data + BLOCK_SIZE); de++) {
+	dir_iter_t it = {.ip = ip};
+	dentry_t *de;
+	while ((de = dir_next(&it)) != NULL) {
 		if (de->name[0] == 0 || de->inode_num != inode_num)
 			continue;
 		if (strncmp(de->name, ".", MAXLEN_FILENAME) == 0 || strncmp(de->name, "..", MAXLEN_FILENAME) == 0)
@@ -73,7 +102,7 @@ uint32 dentry_search_2(inode_t *ip, uint32 inode_num, char *name)
 		memmove(name, de->name, name_len + 1);
 		break;
 	}
-	buffer_put(buf);
+	dir_end(&it);
 	return name_len;
 }
 
@@ -93,45 +122,43 @@ uint32 dentry_create(inode_t *ip, uint32 inode_num, char *name)
 	if (name_len == 0 || name_len >= MAXLEN_FILENAME)
 		return (uint32)-1;
 
-	/* 目录的第一个block是在需要时才分配的 */
-	if (ip->disk_info.index[0] == 0) {
-		uint32 block_num = bitmap_alloc_block();
-		if (block_num == (uint32)-1)
-			return (uint32)-1;
-		buffer_t *zero = buffer_get_zeroed(block_num); /* 旧数据会被当成有效目录项, 必须清零 (不必先读盘) */
-		log_write(zero);
-		buffer_put(zero);
-		ip->disk_info.index[0] = block_num;
-	}
-
-	uint32 offset = (uint32)-1;
-	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
-
 	/* 一次扫描同时完成: 重名检查 + 寻找第一个空闲槽位 */
-	for (dentry_t *de = (dentry_t *)buf->data; de < (dentry_t *)(buf->data + BLOCK_SIZE); de++) {
+	uint32 offset = (uint32)-1;
+	dir_iter_t it = {.ip = ip};
+	dentry_t *de;
+	while ((de = dir_next(&it)) != NULL) {
 		if (de->name[0] == 0) {
 			if (offset == (uint32)-1)
-				offset = (uint32)((uint8 *)de - buf->data);
+				offset = it.next - sizeof(dentry_t);
 		} else if (strncmp(de->name, name, MAXLEN_FILENAME) == 0) {
-			buffer_put(buf);
+			dir_end(&it);
 			return (uint32)-1; /* 重名 */
 		}
 	}
 
-	/* 没有空闲槽位 */
-	if (offset == (uint32)-1) {
-		buffer_put(buf);
+	/* 中间没有空闲槽位: 接在末尾 */
+	if (offset == (uint32)-1)
+		offset = ip->disk_info.size;
+
+	/*
+		槽位所在的块还没有时在这里分配 (新块已清零, 旧数据不会被当成目录项)
+		分配数据块可能失败于索引块分配之后, 所以失败时也要写回inode, 让索引块不成为泄漏的块
+	*/
+	uint32 block_num = inode_data_block(ip, offset / BLOCK_SIZE, true);
+	if (block_num == (uint32)-1) {
+		inode_rw(ip, true);
 		return (uint32)-1;
 	}
 
-	dentry_t *slot = (dentry_t *)(buf->data + offset);
+	buffer_t *buf = buffer_get(block_num);
+	dentry_t *slot = (dentry_t *)(buf->data + offset % BLOCK_SIZE);
 	memset(slot, 0, sizeof(dentry_t));
 	memmove(slot->name, name, name_len);
 	slot->inode_num = inode_num;
 	log_write(buf);
 	buffer_put(buf);
 
-	/* size是目录里已经使用的空间范围, index[0]/size可能变化了, 写回inode */
+	/* index[]和size可能变化了, 写回inode */
 	if (offset + sizeof(dentry_t) > ip->disk_info.size)
 		ip->disk_info.size = offset + sizeof(dentry_t);
 	inode_rw(ip, true);
@@ -148,21 +175,32 @@ uint32 dentry_delete(inode_t *ip, char *name)
 	assert(sleeplock_holding(&ip->slk), "dentry_delete: slk!");
 	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_delete: not dir!");
 
-	if (ip->disk_info.index[0] == 0)
-		return INVALID_INODE_NUM;
-
 	uint32 inode_num = INVALID_INODE_NUM;
-	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
-	for (dentry_t *de = (dentry_t *)buf->data; de < (dentry_t *)(buf->data + BLOCK_SIZE); de++) {
+	dir_iter_t it = {.ip = ip};
+	dentry_t *de;
+	while ((de = dir_next(&it)) != NULL) {
 		if (de->name[0] != 0 && strncmp(de->name, name, MAXLEN_FILENAME) == 0) {
 			inode_num = de->inode_num;
 			memset(de, 0, sizeof(dentry_t)); /* 整个槽位清零, name[0] == 0 即空闲 */
-			log_write(buf);
+			log_write(it.buf);
 			break;
 		}
 	}
-	buffer_put(buf);
+	dir_end(&it);
 	return inode_num;
+}
+
+/* 目录里除了"."和".."以外是否还有目录项 (注意: 调用者需要持有ip->slk) */
+static bool dentry_is_empty(inode_t *ip)
+{
+	uint32 count = 0;
+	dir_iter_t it = {.ip = ip};
+	dentry_t *de;
+	while ((de = dir_next(&it)) != NULL) {
+		if (de->name[0] != 0)
+			count++;
+	}
+	return count <= 2;
 }
 
 /*
@@ -175,12 +213,10 @@ uint32 dentry_transmit(inode_t *ip, uint64 dst, uint32 len, bool is_user_dst)
 	assert(sleeplock_holding(&ip->slk), "dentry_transmit: slk!");
 	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_transmit: not dir!");
 
-	if (ip->disk_info.index[0] == 0)
-		return 0;
-
 	uint32 total = 0;
-	buffer_t *buf = buffer_get(ip->disk_info.index[0]);
-	for (dentry_t *de = (dentry_t *)buf->data; de < (dentry_t *)(buf->data + BLOCK_SIZE); de++) {
+	dir_iter_t it = {.ip = ip};
+	dentry_t *de;
+	while ((de = dir_next(&it)) != NULL) {
 		if (de->name[0] == 0)
 			continue;
 		if (len - total < sizeof(dentry_t))
@@ -193,7 +229,7 @@ uint32 dentry_transmit(inode_t *ip, uint64 dst, uint32 len, bool is_user_dst)
 			memmove((void *)(dst + total), de, sizeof(dentry_t));
 		total += sizeof(dentry_t);
 	}
-	buffer_put(buf);
+	dir_end(&it);
 	return total;
 }
 
@@ -203,23 +239,19 @@ void dentry_print(inode_t *ip)
 	assert(sleeplock_holding(&ip->slk), "dentry_print: slk!");
 	assert(ip->disk_info.type == INODE_TYPE_DIR, "dentry_print: not dir!");
 
-	dentry_t *de;
-	buffer_t *buf;
-
 	if (ip->disk_info.index[0] == 0)
 		panic("dentry_print: invalid index[0]!");
 	
 	printf("inode_num = %d, dentries:\n", ip->inode_num);
 
-	buf = buffer_get(ip->disk_info.index[0]);
-	for (de = (dentry_t*)(buf->data); de < (dentry_t*)(buf->data + BLOCK_SIZE); de++)
-	{
+	dir_iter_t it = {.ip = ip};
+	dentry_t *de;
+	while ((de = dir_next(&it)) != NULL) {
 		if (de->name[0] != 0) {
 			printf("dentry: offset = %d, inode_num = %d, name = %s\n",
-				(uint32)((uint8*)de - buf->data), de->inode_num, de->name);
+				(uint32)(it.next - sizeof(dentry_t)), de->inode_num, de->name);
 		}
 	}
-	buffer_put(buf);
 
 	printf("\n");
 }
@@ -545,24 +577,13 @@ uint32 path_unlink(char *path)
 	inode_t *ip = inode_get(inode_num);
 	inode_lock(ip);
 
-	/* 目录必须是空的: 除了"."和".."以外没有其他有效目录项 */
-	if (ip->disk_info.type == INODE_TYPE_DIR) {
-		uint32 count = 0;
-		if (ip->disk_info.index[0] != 0) {
-			buffer_t *buf = buffer_get(ip->disk_info.index[0]);
-			for (dentry_t *de = (dentry_t *)buf->data; de < (dentry_t *)(buf->data + BLOCK_SIZE); de++) {
-				if (de->name[0] != 0)
-					count++;
-			}
-			buffer_put(buf);
-		}
-		if (count > 2) {
-			inode_unlock(ip);
-			inode_unlock(parent);
-			inode_put(ip);
-			inode_put(parent);
-			return (uint32)-1;
-		}
+	/* 目录必须是空的 */
+	if (ip->disk_info.type == INODE_TYPE_DIR && !dentry_is_empty(ip)) {
+		inode_unlock(ip);
+		inode_unlock(parent);
+		inode_put(ip);
+		inode_put(parent);
+		return (uint32)-1;
 	}
 
 	dentry_delete(parent, name);
