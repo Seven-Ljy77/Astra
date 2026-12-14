@@ -1,4 +1,5 @@
 #!/bin/bash
+# 来源: 本项目原创。GPL v2。
 # 回归测试: 依次构建并启动 /test/test_N, 根据 initcode 打印的结论判断是否通过
 #
 # 用法: scripts/regress.sh [make 参数...]

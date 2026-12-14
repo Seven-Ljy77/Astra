@@ -1,3 +1,4 @@
+# 来源: ECNU-OSLAB-2026 课程框架（lab1 引入），GPL v2。本项目基本保持原样。
 # 这个文件负责公共的配置
 
 TOOLPREFIX = riscv64-linux-gnu-

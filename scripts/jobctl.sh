@@ -1,4 +1,5 @@
 #!/bin/bash
+# 来源: 本项目原创。GPL v2。
 # 作业控制的按键测试 (拓展十一): 启动 shell, 用命名管道模拟键盘输入 Ctrl-Z、jobs、ps、bg、fg、Ctrl-C,
 # 检查 shell 与内核的输出
 #

@@ -1,4 +1,5 @@
 #!/bin/bash
+# 来源: 本项目原创。GPL v2。
 # 断电实验 (Astra 拓展九): 在工作负载 /bin/crash 的第 N 次写盘之后"断电", 检查磁盘是否一致
 #
 # 用法: scripts/crashtest.sh <FSLOG=0|1> <输出目录> [N 的列表, 默认 0 到写盘总数]

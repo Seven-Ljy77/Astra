@@ -1,3 +1,4 @@
+# 来源: ECNU-OSLAB-2026 课程框架（lab1 引入），GPL v2。本项目在框架基础上增加了 Rust 链接、用户程序与磁盘映像、回归测试、对照开关等目标。
 .DEFAULT_GOAL := cr
 PLATFORM ?= qemu
 ifneq ($(PLATFORM),qemu)
