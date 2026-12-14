@@ -40,9 +40,7 @@
   | `fork` 复制页表与复制内存记录之间放开了地址空间锁 | 300 次 `fork` 中 87 次子进程重新映射到旧内容 | 两步在同一次持锁内完成 |
   | C 库写 `stderr` 逐字节 `write`，内核给每次 `write` 加 `ERROR: ` 前缀 | 输出变成 `ERROR: vERROR: a…` | `fprintf`、`fwrite` 一次写出 |
 
-  `rename` 仍然是 `unlink`、`link`、`unlink` 三步，不是原子的：中途断电或出错时目标可能已经被删除。
-- **目录支持多个块**（2026-12-14）。课程框架中一个目录只占一个块，最多 64 项。现在目录数据和普通文件一样经 `index[]` 分块（布局见 [architecture.md](architecture.md) 6.2 节），同时改了 `mkfs`、`fsck`，以及原先按固定大小缓冲区读目录的 `ls` 和 shell 补全。`test_19`（19 项）在修改前的内核上有 16 项 FAIL，修改后全部通过。
-- **打开时清空与追加写**（2026-12-14）。原来内核只认创建、读、写，shell、`cp`、`vim`、gcc 和 C 库用"先删除再创建"代替清空，用打开后移到末尾代替追加。这样做的结果是：覆盖写换了一个新文件（硬链接停在旧内容上），`> /dev/null` 把设备节点删掉换成普通文件，多个进程追加同一个文件时互相覆盖。现在内核支持 `OPEN_TRUNC`、`OPEN_APPEND`（见 [architecture.md](architecture.md) 6.2 节），上述程序改用它们；`cp` 同时增加了"源和目标是同一个文件"的检查，否则清空目标就把源清掉了。`test_20`（14 项）在修改前的内核上有 12 项 FAIL，修改后全部通过。
+  这时 `rename` 仍然是 `unlink`、`link`、`unlink` 三步，不是原子的；后来改为一个系统调用（[拓展十三](extensions/13-fs-semantics.md)）。
 - **清理**：去掉遗留的调试输出和过时的注释。
 
 ### 2.2 拓展改造
@@ -61,9 +59,10 @@
 | [十 内存耗尽时不 panic](extensions/10-oom.md) | 原来页表页（内核页）耗尽时内核 panic，普通用户程序就能触发。现在 `vm_mappages` 可以失败并撤销，错误逐层传回 fork/exec/brk/缺页；内核页或用户页耗尽时磁盘缓冲区交还不活跃的页面（回收函数由 fs 注册给 mem），内核页不够时缓冲区向用户区借页；顺带修复栈增长中途失败后的重复映射 | `test_16` |
 | [十一 作业控制](extensions/11-job-control.md) | 进程新增 STOPPED 状态与停止/继续信号；`waitpid(WAIT_UNTRACED)` 报告停止；进程在等待中被 Ctrl-Z 停止时，继续之后重新执行系统调用（把 pc 退回到 `ecall`），而不是返回"读到 0 字节"；后台进程读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`。shell 支持 Ctrl-Z、`fg`、`bg`、`jobs` | `test_17`、`make jobtest` |
 | [十二 线程](extensions/12-threads.md) | 把进程拆成共享资源（引用计数的 `mm_t`、`files_t`）与执行流；每个线程一个 trapframe 槽位，trampoline 不变；`clone/thread_exit/thread_join/gettid`，exit 与致命信号结束整个进程；地址空间加锁、拷贝用户数据时钉住页面、撤销映射后通过 SBI 刷新其他核的 TLB（有对照实验）；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | `test_18` |
+| [十三 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；`O_TRUNC`、`O_APPEND`；原子的 `rename`（一个日志事务内完成，名字空间锁避免死锁） | `test_19` ~ `test_21`、断电实验 |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest / jobtest` 一条命令完成回归、lab 测试的标准输出比对、断电实验与按键测试；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
-各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~12 章，汇总见 [highlights.md](highlights.md)。
+各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~13 章，汇总见 [highlights.md](highlights.md)。
 
 ### 2.3 回归测试
 
@@ -91,23 +90,23 @@
 | RISC-V 指令集手册、RISC-V ELF psABI、System V ELF 规范 | 汇编器的指令编码、调用约定、ELF 文件格式；ELF 校验（拓展六） | 公开规范 |
 | K&R《The C Programming Language》8.7 节 | C 库 `malloc` 的空闲链表算法（重新实现） | 书中算法 |
 
-- 每一项具体借鉴了什么，见[第 13 章"引用说明"](extensions/13-references.md)。
+- 每一项具体借鉴了什么，见[第 14 章"引用说明"](extensions/14-references.md)。
 
 ### 3.1 源码中的标注
 
-每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 140 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
+每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 141 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
 
 | 种类 | 文件头写法 | 文件 |
 | --- | --- | --- |
 | 课程框架，基本保持原样 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。本项目基本保持原样。` | 下表中与框架相同的行 ≥ 90% 的文件；`test_1~4.c` 注明"教师提供的测试程序，原样保留" |
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
-| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 66 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_20` |
+| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 67 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_21` |
 
 设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh` 与 CI 配置为本项目原创，同样在文件头注明。
 
 ### 3.2 课程框架文件逐个对照
 
-方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13；目录改为多块后，`dentry.c`、`inode.c`、`fs/method.h`、`mkfs.c` 以及本次增加打开标志改到的行于 2026-12-14 重算。
+方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13；目录改为多块后，`dentry.c`、`inode.c`、`fs/method.h`、`mkfs.c` 以及本次增加打开标志改到的行于 2026-12-14 重算；增加 `rename` 改到的行于 2026-12-15 重算。
 
 | 文件 | 引入 | 有效行数 | 与框架相同的行 |
 | --- | --- | --- | --- |
@@ -152,34 +151,34 @@
 | `src/user/initcode.c` | lab4 | 167 | 10% |
 | `src/user/sys.h` | lab4 | 24 | 100% |
 | `src/user/syscall_arch.h` | lab4 | 56 | 100% |
-| `src/user/syscall_num.h` | lab4 | 60 | 36% |
+| `src/user/syscall_num.h` | lab4 | 61 | 36% |
 | `user.ld` | lab4 | 28 | 100% |
 | `src/kernel/mem/mmap.c` | lab5 | 44 | 61% |
 | `src/kernel/mem/uvm.c` | lab5 | 557 | 11% |
-| `src/kernel/syscall/method.h` | lab5 | 70 | 40% |
+| `src/kernel/syscall/method.h` | lab5 | 71 | 39% |
 | `src/kernel/syscall/mod.h` | lab5 | 7 | 85% |
-| `src/kernel/syscall/syscall.c` | lab5 | 175 | 36% |
-| `src/kernel/syscall/sysfunc.c` | lab5 | 752 | 20% |
-| `src/kernel/syscall/type.h` | lab5 | 98 | 27% |
+| `src/kernel/syscall/syscall.c` | lab5 | 177 | 35% |
+| `src/kernel/syscall/sysfunc.c` | lab5 | 762 | 20% |
+| `src/kernel/syscall/type.h` | lab5 | 99 | 27% |
 | `src/kernel/lock/sleeplock.c` | lab6 | 33 | 27% |
 | `src/kernel/fs/bitmap.c` | lab7 | 138 | 42% |
 | `src/kernel/fs/buffer.c` | lab7 | 259 | 27% |
-| `src/kernel/fs/fs.c` | lab7 | 252 | 13% |
-| `src/kernel/fs/method.h` | lab7 | 91 | 71% |
+| `src/kernel/fs/fs.c` | lab7 | 253 | 13% |
+| `src/kernel/fs/method.h` | lab7 | 93 | 69% |
 | `src/kernel/fs/mod.h` | lab7 | 4 | 100% |
 | `src/kernel/fs/sdio.c` | lab7 | 357 | 100% |
 | `src/kernel/fs/type.h` | lab7 | 457 | 82% |
 | `src/kernel/fs/virtio.c` | lab7 | 207 | 82% |
 | `src/mkfs/mkfs.c` | lab7 | 332 | 53% |
 | `src/mkfs/mkfs.h` | lab7 | 111 | 69% |
-| `src/kernel/fs/dentry.c` | lab8 | 420 | 24% |
+| `src/kernel/fs/dentry.c` | lab8 | 518 | 20% |
 | `src/kernel/fs/inode.c` | lab8 | 332 | 30% |
 | `src/kernel/fs/device.c` | lab9 | 121 | 48% |
 | `src/kernel/lib/console.c` | lab9 | 182 | 51% |
 | `src/kernel/proc/exec.c` | lab9 | 235 | 34% |
 | `src/user/help.c` | lab9 | 178 | 60% |
-| `src/user/help.h` | lab9 | 207 | 40% |
-| `src/user/syscall.c` | lab9 | 176 | 52% |
+| `src/user/help.h` | lab9 | 208 | 39% |
+| `src/user/syscall.c` | lab9 | 178 | 51% |
 | `src/user/test_1.c` | lab9 | 19 | 100% |
 | `src/user/test_2.c` | lab9 | 45 | 100% |
 | `src/user/test_3.c` | lab9 | 54 | 100% |
@@ -217,7 +216,7 @@
   - 发现时间片记账问题之后，选择"按实际运行时间记账"，而不是放宽测试。
 
   以上都是作者的决定。在此基础上，AI 完成了以下工作：
-  - 设计并实现各拓展的代码与测试：`test_6` ~ `test_20`、按键脚本测试、`cargo test` 单元测试；
+  - 设计并实现各拓展的代码与测试：`test_6` ~ `test_21`、按键脚本测试、`cargo test` 单元测试；
   - 拓展五、六：Rust 模块的构建接入（crate 配置、FFI 约定、`kprintln!`、panic 桥接、Makefile 改造）；分析基础版本 ELF 加载的缺陷，实现 Rust 的 ELF 校验模块，在 Rust 与 C 两种构建下实测对比；
   - 拓展七：内核 `signal.c`，以及控制台、shell、`kill`、`ps` 的改造；
   - 拓展八：C 编译器的全部模块（汇编器、预处理器、语法分析、代码生成、ELF 输出、C 库与头文件），以及 `mkfs` 的间接映射与示例程序。验证方式：用 GNU as 交叉验证汇编器，用宿主机原生 GCC 验证测试的预期值，用宿主机 riscv64 GCC 编译参照版本做对比测试；

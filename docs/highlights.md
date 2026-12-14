@@ -6,7 +6,7 @@
 
 ## 1 设计思路
 
-Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)）出发，做了 12 项拓展。选题和做法遵循三条原则：
+Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)）出发，做了 13 项拓展。选题和做法遵循三条原则：
 
 1. **从基础版本的具体问题出发**。每一章都先写"基础版本怎么做、问题在哪里"，再写"现在怎么做"。例如：
    - fork 要复制全部数据页（拓展一）；
@@ -25,11 +25,9 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
    | `NO_BORROW=1` | 磁盘缓冲区不向用户区借页 |
 
    文档里的数据都是实际运行得到的。
-3. **测试与代码一起写**。每个拓展都有自己的测试程序（`test_5` ~ `test_20`），并纳入一条命令的回归测试（`make test`），在 GitHub Actions 上随每次推送运行。修复缺陷时先写能复现问题的测试，在修复前的内核上确认失败，再修复。
+3. **测试与代码一起写**。每个拓展都有自己的测试程序（`test_5` ~ `test_21`），并纳入一条命令的回归测试（`make test`），在 GitHub Actions 上随每次推送运行。修复缺陷时先写能复现问题的测试，在修复前的内核上确认失败，再修复。
 
 模块组织沿用课程框架的目录结构（`src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}`），新增的功能放进对应模块，模块之间的依赖方向保持不变（见 [architecture.md](architecture.md)）。
-
-12 项拓展之后、比赛提交之前，又去掉了基础版本文件系统的两处限制：目录可以占多个块，内核支持 `O_TRUNC` / `O_APPEND`（见 [design.md 2.1 节](design.md)）。
 
 ## 2 重点与创新点
 
@@ -39,6 +37,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | 内存 | 内存耗尽时不 panic：页表页分配失败时错误逐层传回 fork/exec/brk/缺页；内核页或用户页不足时磁盘缓冲区交还页面（回收函数由 fs 注册给 mem，模块依赖方向不变）；缓冲区在内核页不够时借用空闲的用户页，8MB 文件读两遍从读盘 4103 次降到 0 次 | [第 10 章](extensions/10-oom.md) |
 | 调度 | MLFQ：4 级队列、唤醒放队头、IPI 抢占其他核上的低优先级进程、空闲核 `wfi`；时间片按实际运行时间扣除（而不是按时钟滴答抽样） | [第 3 章](extensions/03-mlfq.md) |
 | 文件系统 | 日志：提交记录带校验和（4KB 的块写入不是原子的）、位图块在日志中单独预留（删除大文件不会撑爆日志）、延迟提交与 `update` 进程；断电注入（`CRASH=1`）+ 宿主机 `fsck` + 对每一个可能的断电点自动做实验 | [第 9 章](extensions/09-fs-log.md) |
+| 文件系统 | 语义补全：多块目录、`O_TRUNC`/`O_APPEND`、原子的 `rename`（改名期间读者总能看到旧文件或新文件，断电后只有改名前后两种状态） | [第 13 章](extensions/13-fs-semantics.md) |
 | 进程 | 信号与进程组、Ctrl-C 只中断前台任务；作业控制：停止/继续、被停止打断的系统调用继续后重新执行（把 pc 退回到 `ecall`）、Ctrl-Z/`fg`/`bg` | [第 7 章](extensions/07-signal.md)、[第 11 章](extensions/11-job-control.md) |
 | 进程 | 线程：把进程拆成引用计数的 `mm_t`/`files_t` 与执行流；trapframe 按槽位映射，trampoline 一行未改；拷贝用户数据时钉住页面；撤销映射后通过 SBI 刷新其他核的 TLB；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | [第 12 章](extensions/12-threads.md) |
 | 语言 | Rust 与 C 链接进同一个内核：`no_std` 静态库、双向 FFI、输出与 panic 桥接；exec 的 ELF 解析用 Rust 重写，边界与溢出全部检查 | [第 5 章](extensions/05-rust-build.md)、[第 6 章](extensions/06-rust-elf.md) |
@@ -69,11 +68,12 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | `test_18` | 线程 | 24 |
 | `test_19` | 超过一个块的目录 | 19 |
 | `test_20` | 打开时清空与追加写 | 14 |
+| `test_21` | 原子改名 | 17 |
 
 另外还有几项测试：
 
 - `make labtest`：lab7/lab8 的内核自测 `TEST=1~7`，与保存的标准输出逐行比对。
-- `make crashtest`：断电实验，日志版本 16 个抽样断电点全部一致。
+- `make crashtest`：断电实验，日志版本 20 个抽样断电点全部一致。
 - `make jobtest`：作业控制的按键测试，13 项。
 - `make gcc-asmcheck`：汇编器与 GNU as 逐字节对比。
 - `cargo test`：Rust ELF 解析的单元测试。
@@ -91,7 +91,7 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 | 文件系统：直接写盘 vs 日志 | 写 1MB 文件的写盘次数 / 耗时 | 1276 次 / 156 ms | 550 次 / 85 ms | [第 9 章](extensions/09-fs-log.md) |
 | | 创建 100 个小文件 | 812 次 / 116 ms | 232 次 / 64 ms | |
 | | 删除它们 | 767 次 / 98 ms | 18 次 / 20 ms | |
-| | 断电后 `fsck` 报告不一致的断电点 | 109 个中 97 个 | 76 个中 0 个 | |
+| | 断电后 `fsck` 报告不一致的断电点 | 127 个中 112 个 | 100 个中 0 个 | |
 | ELF 解析：C vs Rust | `test_10` 18 个畸形 ELF 用例中失败的 | 6 个 | 0 个 | [第 6 章](extensions/06-rust-elf.md) |
 | 线程：1 个 vs 2 个（2 核） | 同样的计算（40 亿次乘加）耗时 | 28~30 滴答 | 14~15 滴答 | [第 12 章](extensions/12-threads.md) |
 | 线程：不刷新 vs 刷新其他核的 TLB | `munmap` 后另一个线程的写入 | 3 次中 1 次写进已释放的页面、1 次破坏内核空闲链表导致 panic | 5 次都立即缺页 | [第 12 章](extensions/12-threads.md) |

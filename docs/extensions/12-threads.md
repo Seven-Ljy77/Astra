@@ -1,4 +1,4 @@
-> [← 上一章](11-job-control.md) · [文档索引](../README.md) · [下一章 →](13-references.md)
+> [← 上一章](11-job-control.md) · [文档索引](../README.md) · [下一章 →](13-fs-semantics.md)
 
 # 12 线程
 
@@ -292,4 +292,4 @@ all checks passed
 
 ---
 
-> [← 上一章](11-job-control.md) · [文档索引](../README.md) · [下一章 →](13-references.md)
+> [← 上一章](11-job-control.md) · [文档索引](../README.md) · [下一章 →](13-fs-semantics.md)
