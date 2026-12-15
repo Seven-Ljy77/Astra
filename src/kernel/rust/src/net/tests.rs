@@ -751,6 +751,21 @@ fn tcp_zero_window_is_probed() {
 }
 
 #[test]
+fn tcp_peer_that_never_reads_cannot_hold_a_closed_connection() {
+    let mut p = Pair::new(13);
+    let (c, _, _) = p.connect();
+    for _ in 0..10 {
+        let _ = p.write_a(c, &[1; 5000]);
+        p.settle();
+    }
+    p.a.close(&mut p.pa, c);
+    p.pass(30_000);
+    assert_eq!(p.a.tcp_in_use(), 1); // 先等一段时间
+    p.pass(120_000);
+    assert_eq!(p.a.tcp_in_use(), 0);
+}
+
+#[test]
 fn tcp_small_reads_do_not_cause_small_segments() {
     let mut p = Pair::new(8);
     let (c, s, _) = p.connect();

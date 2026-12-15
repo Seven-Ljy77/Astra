@@ -676,7 +676,7 @@ impl Stack {
             }
             let why = if k.state == SynRcvd { Reason::Refused } else { Reason::Reset };
             if k.state == TimeWait || k.state == LastAck || k.state == Closing {
-                k.state = Closed; // 数据都已经交付, 不算错误
+                k.state = Closed; // 双方都已经关闭, 没有人在等结果
                 k.timer = 0;
                 k.s_len = 0;
             } else {
@@ -731,8 +731,10 @@ impl Stack {
             }
             self.tcp_wake(phy, c);
         } else if s.ack == k.snd_una {
-            if k.snd_wnd == 0 {
-                k.tries = 0; // 对方还在, 只是窗口没有打开: 一直探测下去
+            if k.snd_wnd == 0 && k.owner != 0 {
+                // 对方还在, 只是窗口没有打开: 一直探测下去
+                // 程序已经关闭的连接除外, 否则对方一直不读就能永远占住它
+                k.tries = 0;
             }
             if len == 0 && s.wnd == k.snd_wnd && k.snd_max != k.snd_una && k.snd_wnd != 0 {
                 // 连续 3 个重复的确认: 有一段丢了而后面的到了, 不必等超时
