@@ -82,8 +82,9 @@
 #define SYS_sendto 64           // 发送一个报文
 #define SYS_recvfrom 65         // 接收一个报文, 可以设置超时
 #define SYS_netinfo 66          // 网络配置、统计与ARP缓存
+#define SYS_bind 67             // 绑定本地端口
 
-#define SYS_MAX_NUM 66
+#define SYS_MAX_NUM 67
 
 #define WAIT_NOHANG 1           // sys_waitpid的选项: 没有已退出的子进程时立即返回0
 #define WAIT_UNTRACED 2         // sys_waitpid的选项: 也报告被停止的子进程 (作业控制)

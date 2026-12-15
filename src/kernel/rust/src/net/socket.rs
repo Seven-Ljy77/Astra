@@ -18,6 +18,7 @@ pub const PKT_MAX: usize = MTU - IP_HLEN;
 pub enum Kind {
     Free = 0,
     Icmp = 1,
+    Udp = 2,
 }
 
 /// 报文的来源 (与 C 的 netaddr_t 布局一致, 整数都是主机字节序)
@@ -42,6 +43,8 @@ pub struct Socket {
     pub kind: Kind,
     /// 本地端口; ICMP 套接字用它作为报文的标识符
     pub port: u16,
+    /// 对方回答"这个端口没有人接收": 下一次接收时报告一次
+    pub refused: bool,
     head: u8,
     tail: u8,
     count: u8,
@@ -56,7 +59,7 @@ pub struct SocketTable {
 
 impl SocketTable {
     pub const fn new() -> Self {
-        const S: Socket = Socket { kind: Kind::Free, port: 0, head: 0, tail: 0, count: 0 };
+        const S: Socket = Socket { kind: Kind::Free, port: 0, refused: false, head: 0, tail: 0, count: 0 };
         const P: Pkt = Pkt { next: 0, len: 0, from: NetAddr { ip: 0, port: 0, ttl: 0 }, data: [0; PKT_MAX] };
         SocketTable { socks: [S; N_SOCK], pkts: [P; N_PKT], free: 0, next_port: 0 }
     }
@@ -84,8 +87,18 @@ impl SocketTable {
     pub fn open(&mut self, kind: Kind) -> Option<usize> {
         let i = self.socks.iter().position(|s| s.kind == Kind::Free)?;
         let port = self.pick_port(kind);
-        self.socks[i] = Socket { kind, port, head: 0, tail: 0, count: 0 };
+        self.socks[i] = Socket { kind, port, refused: false, head: 0, tail: 0, count: 0 };
         Some(i)
+    }
+
+    /// 换成指定的端口; 已经有同类套接字在用时返回 false
+    pub fn bind(&mut self, i: usize, port: u16) -> bool {
+        let kind = self.socks[i].kind;
+        if self.find(kind, port).is_some_and(|j| j != i) {
+            return false;
+        }
+        self.socks[i].port = port;
+        true
     }
 
     pub fn close(&mut self, i: usize) {

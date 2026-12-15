@@ -319,10 +319,14 @@ fn random_frames_do_not_panic() {
     let (mut s, mut phy) = stack(true);
     let k = s.socks.open(Kind::Icmp).unwrap();
     let id = s.socks.socks[k].port;
+    let k = s.socks.open(Kind::Udp).unwrap();
+    let u = s.socks.socks[k].port;
     let samples = [
         arp(2, GW_MAC, GW, ME, MY_MAC),
         ip_frame(GW, ME, PROTO_ICMP, &icmp(0, id, 7, b"payload")),
         ip_frame(GW, ME, PROTO_ICMP, &icmp(3, 0, 0, &ip_frame(ME, GW, 1, &icmp(8, id, 1, b""))[14..])),
+        ip_frame(GW, ME, PROTO_UDP, &udp(GW, ME, 53, u, b"datagram")),
+        ip_frame(GW, ME, PROTO_ICMP, &icmp(3, 0, 0, &ip_frame(ME, GW, PROTO_UDP, &udp(ME, GW, u, 53, b""))[14..])),
     ];
     let mut x = 0x2545_f491_4f6c_dd1du64;
     let mut rnd = || {
@@ -342,4 +346,93 @@ fn random_frames_do_not_panic() {
         phy.sent.clear();
         phy.lo.clear();
     }
+}
+
+fn udp(src: u32, dst: u32, sport: u16, dport: u16, data: &[u8]) -> Vec<u8> {
+    let mut d = vec![0; UDP_HLEN];
+    put16(&mut d, 0, sport);
+    put16(&mut d, 2, dport);
+    put16(&mut d, 4, (UDP_HLEN + data.len()) as u16);
+    d.extend_from_slice(data);
+    let c = l4_checksum(src, dst, PROTO_UDP, &d);
+    put16(&mut d, 6, c);
+    d
+}
+
+#[test]
+fn udp_loopback_and_ports() {
+    let (mut s, mut phy) = stack(false);
+    let a = s.socks.open(Kind::Udp).unwrap();
+    let b = s.socks.open(Kind::Udp).unwrap();
+    assert_eq!(s.bind(a, 53), Ok(53));
+    assert_eq!(s.bind(b, 53), Err(NetErr::AddrInUse));
+    assert_eq!(s.bind(a, 53), Ok(53)); // 重复绑定同一个端口没有关系
+    let bport = s.bind(b, 0).unwrap() as u16;
+    let mut buf = [0; 2000];
+    let mut from = NetAddr::default();
+    for n in [0, 1, 7, 512, PKT_MAX - UDP_HLEN] {
+        let msg: Vec<u8> = (0..n).map(|i| i as u8).collect();
+        assert_eq!(s.send_to(&mut phy, b, &msg, NetAddr { ip: LOCALHOST, port: 53, ttl: 0 }), Ok(n));
+        drain(&mut s, &mut phy);
+        assert_eq!(s.recv_from(a, &mut buf, &mut from), Ok(n));
+        assert_eq!((&buf[..n], from.ip, from.port), (&msg[..], LOCALHOST, bport));
+    }
+    let big = vec![0; PKT_MAX - UDP_HLEN + 1];
+    assert_eq!(s.send_to(&mut phy, b, &big, NetAddr { ip: LOCALHOST, port: 53, ttl: 0 }), Err(NetErr::TooBig));
+    assert_eq!(s.send_to(&mut phy, b, b"x", to(LOCALHOST)), Err(NetErr::Invalid));
+    // ICMP 套接字没有端口
+    let c = s.socks.open(Kind::Icmp).unwrap();
+    assert_eq!(s.bind(c, 80), Err(NetErr::Invalid));
+}
+
+#[test]
+fn udp_rejects_damaged_datagrams() {
+    let (mut s, mut phy) = stack(true);
+    let a = s.socks.open(Kind::Udp).unwrap();
+    s.bind(a, 1000).unwrap();
+    let d = udp(GW, ME, 7, 1000, b"abcde");
+    let mut buf = [0; 100];
+    let mut from = NetAddr::default();
+    for bit in 0..d.len() * 8 {
+        let mut x = d.clone();
+        x[bit / 8] ^= 1 << (bit % 8);
+        s.input(&mut phy, &ip_frame(GW, ME, PROTO_UDP, &x));
+        assert_eq!(s.recv_from(a, &mut buf, &mut from), Err(NetErr::Again), "bit {bit}");
+    }
+    for n in 0..d.len() {
+        s.input(&mut phy, &ip_frame(GW, ME, PROTO_UDP, &d[..n]));
+        assert_eq!(s.recv_from(a, &mut buf, &mut from), Err(NetErr::Again));
+    }
+    // 没有计算校验和的报文是合法的; 末尾多余的字节忽略
+    let mut x = d.clone();
+    put16(&mut x, 6, 0);
+    x.extend_from_slice(b"padding");
+    s.input(&mut phy, &ip_frame(GW, ME, PROTO_UDP, &x));
+    assert_eq!(s.recv_from(a, &mut buf, &mut from), Ok(5));
+    assert_eq!((&buf[..5], from.ip, from.port), (&b"abcde"[..], GW, 7));
+}
+
+#[test]
+fn udp_unused_port_is_reported_to_the_sender() {
+    let (mut s, mut phy) = stack(true);
+    // 本机: 一来一回都经过回环
+    let a = s.socks.open(Kind::Udp).unwrap();
+    s.send_to(&mut phy, a, b"anyone?", NetAddr { ip: LOCALHOST, port: 9, ttl: 0 }).unwrap();
+    drain(&mut s, &mut phy);
+    assert_eq!(phy.woken, [a]);
+    let mut from = NetAddr::default();
+    assert_eq!(s.recv_from(a, &mut [0; 10], &mut from), Err(NetErr::Refused));
+    assert_eq!(s.recv_from(a, &mut [0; 10], &mut from), Err(NetErr::Again)); // 只报告一次
+
+    // 别人发到没有人接收的端口: 回一个引用原报文的 ICMP
+    s.input(&mut phy, &arp(2, GW_MAC, GW, ME, MY_MAC));
+    s.arp.lookup(GW, &[0; 60], 0);
+    s.input(&mut phy, &arp(2, GW_MAC, GW, ME, MY_MAC));
+    phy.sent.clear();
+    let f = ip_frame(GW, ME, PROTO_UDP, &udp(GW, ME, 7, 9, b"hello"));
+    s.input(&mut phy, &f);
+    let ip = parse_ipv4(&phy.sent[0][ETH_HLEN..]).unwrap();
+    assert_eq!((ip.dst, ip.proto, ip.payload[0], ip.payload[1]), (GW, PROTO_ICMP, 3, 3));
+    assert_eq!(checksum(ip.payload), 0);
+    assert_eq!(ip.payload[8..], f[ETH_HLEN..ETH_HLEN + IP_HLEN + 8]);
 }

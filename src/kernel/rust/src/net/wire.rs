@@ -1,5 +1,5 @@
 // 来源: 本项目原创，拓展十五（网络）。GPL v2。
-// 参考: 报文格式依据 RFC 826 (ARP)、RFC 791 (IPv4)、RFC 792 (ICMP)、RFC 1071 (校验和)。
+// 参考: 报文格式依据 RFC 826 (ARP)、RFC 791 (IPv4)、RFC 792 (ICMP)、RFC 768 (UDP)、RFC 1071 (校验和)。
 
 //! 报文的读写: 大端整数、校验和、以太网与 IPv4 头部
 
@@ -14,6 +14,9 @@ pub const ETHERTYPE_IP: u16 = 0x0800;
 pub const ETHERTYPE_ARP: u16 = 0x0806;
 
 pub const PROTO_ICMP: u8 = 1;
+pub const PROTO_UDP: u8 = 17;
+/// UDP 头部的长度
+pub const UDP_HLEN: usize = 8;
 
 pub const BROADCAST_MAC: [u8; 6] = [0xff; 6];
 pub const BROADCAST_IP: u32 = 0xffff_ffff;
@@ -63,8 +66,18 @@ pub fn checksum(b: &[u8]) -> u16 {
     fold(sum(0, b))
 }
 
+/// UDP、TCP 的校验和: 除报文本身外, 还覆盖一个由两端地址、协议号和长度组成的伪头部
+/// 对一个含有正确校验和的报文计算, 结果是 0
+pub fn l4_checksum(src: u32, dst: u32, proto: u8, b: &[u8]) -> u16 {
+    let mut acc = (src >> 16) + (src & 0xffff) + (dst >> 16) + (dst & 0xffff);
+    acc += proto as u32 + b.len() as u32;
+    fold(sum(acc, b))
+}
+
 /// 已经检查过的 IPv4 报文
 pub struct Ipv4<'a> {
+    /// IP 头部 (含选项): 回复 ICMP 错误时要引用它
+    pub header: &'a [u8],
     pub src: u32,
     pub dst: u32,
     pub proto: u8,
@@ -90,6 +103,7 @@ pub fn parse_ipv4(b: &[u8]) -> Option<Ipv4<'_>> {
         return None; // MF 置位或者偏移不为 0
     }
     Some(Ipv4 {
+        header: &b[..hlen],
         src: get32(b, 12),
         dst: get32(b, 16),
         proto: b[9],

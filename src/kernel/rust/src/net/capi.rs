@@ -135,6 +135,7 @@ pub unsafe extern "C" fn rs_net_tick() {
 pub unsafe extern "C" fn rs_net_open(kind: u32) -> i32 {
     let kind = match kind {
         1 => Kind::Icmp,
+        2 => Kind::Udp,
         _ => return NetErr::Invalid as i32,
     };
     with_net(|s, _| s.socks.open(kind)).map_or(NetErr::Invalid as i32, |i| i as i32)
@@ -143,6 +144,12 @@ pub unsafe extern "C" fn rs_net_open(kind: u32) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn rs_net_close(sock: i32) {
     with_net(|s, _| s.socks.close(sock as usize));
+}
+
+/// 返回绑定后的端口号, 失败返回负数
+#[no_mangle]
+pub unsafe extern "C" fn rs_net_bind(sock: i32, port: u16) -> i64 {
+    code(with_net(|s, _| s.bind(sock as usize, port)))
 }
 
 #[no_mangle]

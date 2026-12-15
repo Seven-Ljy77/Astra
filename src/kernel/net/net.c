@@ -89,6 +89,15 @@ void net_close(int sock)
     spinlock_release(&net_lk);
 }
 
+/* 绑定本地端口, 返回端口号 */
+int64 net_bind(int sock, uint16 port)
+{
+    spinlock_acquire(&net_lk);
+    int64 ret = rs_net_bind(sock, port);
+    spinlock_release(&net_lk);
+    return ret;
+}
+
 int64 net_sendto(int sock, uint32 len, uint64 src, netaddr_t *to)
 {
     if (len > NET_MSG_MAX)
@@ -153,6 +162,7 @@ void net_intr(void) {}
 void net_timer_tick(void) {}
 int net_open(uint32 type, file_t **pfile) { return NET_EINVAL; }
 void net_close(int sock) {}
+int64 net_bind(int sock, uint16 port) { return NET_EINVAL; }
 int64 net_sendto(int sock, uint32 len, uint64 src, netaddr_t *to) { return NET_EINVAL; }
 int64 net_recvfrom(int sock, uint32 len, uint64 dst, netaddr_t *from, uint64 timeout) { return NET_EINVAL; }
 void net_getinfo(netinfo_t *info) { memset(info, 0, sizeof(*info)); }

@@ -79,6 +79,7 @@ static uint64 (*syscalls[])(void) = {
     [SYS_sendto] sys_sendto,
     [SYS_recvfrom] sys_recvfrom,
     [SYS_netinfo] sys_netinfo,
+    [SYS_bind] sys_bind,
 #ifdef PANIC_TEST
     [SYS_panictest] sys_panictest,
 #endif

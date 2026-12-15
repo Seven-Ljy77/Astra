@@ -1165,7 +1165,7 @@ uint64 sys_panictest()
 
 /*
     创建套接字
-    uint32 type (SOCK_ICMP)
+    uint32 type (SOCK_ICMP、SOCK_UDP)
     成功返回文件描述符, 用close关闭
 */
 uint64 sys_socket()
@@ -1182,6 +1182,21 @@ uint64 sys_socket()
         return (uint64)NET_EINVAL;
     }
     return fd;
+}
+
+/*
+    绑定本地端口 (只用于UDP; 没有绑定的套接字使用创建时自动选好的端口)
+    uint32 fd, uint32 port (0表示保留自动选好的)
+    成功返回端口号; 端口被占用返回NET_EADDRINUSE
+*/
+uint64 sys_bind()
+{
+    file_t *file;
+    uint32 port;
+    arg_uint32(1, &port);
+    if (arg_fd(0, NULL, &file) < 0 || file->type != FILE_TYPE_SOCK || port > 0xffff)
+        return (uint64)NET_EINVAL;
+    return net_bind(file->sock, port);
 }
 
 /*

@@ -84,3 +84,4 @@ uint64 sys_socket();
 uint64 sys_sendto();
 uint64 sys_recvfrom();
 uint64 sys_netinfo();
+uint64 sys_bind();

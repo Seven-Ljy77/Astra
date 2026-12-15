@@ -1,5 +1,5 @@
 // 来源: 本项目原创，拓展十五（网络）。GPL v2。
-// 参考: RFC 791 (IPv4)、RFC 792 (ICMP)、RFC 1122 (主机的要求)。
+// 参考: RFC 791 (IPv4)、RFC 792 (ICMP)、RFC 768 (UDP)、RFC 1122 (主机的要求)。
 
 //! 网络协议栈 (Astra 拓展)
 //!
@@ -41,6 +41,8 @@ pub enum NetErr {
     Again = -2,      // 现在没有数据 (C 一侧据此睡眠, 超时后把它返回给用户)
     Unreachable = -4, // 没有网卡, 到不了这个地址
     TooBig = -5,     // 一个报文放不下
+    AddrInUse = -6,  // 端口已经被占用
+    Refused = -7,    // 对方的端口没有人接收
 }
 
 /// 计数器 (与 C 的 netstat_t 布局一致)
@@ -175,6 +177,7 @@ impl Stack {
         }
         match ip.proto {
             PROTO_ICMP => self.input_icmp(phy, &ip),
+            PROTO_UDP => self.input_udp(phy, &ip),
             _ => false,
         }
     }
@@ -207,10 +210,62 @@ impl Stack {
                     return false;
                 }
                 let inner = &orig[hlen..];
-                orig[9] == PROTO_ICMP && inner[0] == ICMP_ECHO && self.deliver_icmp(phy, get16(inner, 4), ip)
+                match orig[9] {
+                    PROTO_ICMP => inner[0] == ICMP_ECHO && self.deliver_icmp(phy, get16(inner, 4), ip),
+                    PROTO_UDP if m[0] == ICMP_UNREACHABLE => {
+                        // UDP 没有连接, 只能在下一次接收时告诉发送者
+                        let Some(s) = self.socks.find(Kind::Udp, get16(inner, 0)) else {
+                            return false;
+                        };
+                        self.socks.socks[s].refused = true;
+                        phy.wake(s);
+                        true
+                    }
+                    _ => false,
+                }
             }
             _ => false,
         }
+    }
+
+    fn input_udp(&mut self, phy: &mut dyn Phy, ip: &Ipv4) -> bool {
+        let d = ip.payload;
+        if d.len() < UDP_HLEN {
+            return false;
+        }
+        let len = get16(d, 4) as usize;
+        if len < UDP_HLEN || len > d.len() {
+            return false;
+        }
+        let d = &d[..len];
+        // 校验和为 0 表示发送者没有计算
+        if get16(d, 6) != 0 && l4_checksum(ip.src, ip.dst, PROTO_UDP, d) != 0 {
+            return false;
+        }
+        let Some(s) = self.socks.find(Kind::Udp, get16(d, 2)) else {
+            self.send_unreachable(phy, ip);
+            return false;
+        };
+        let from = NetAddr { ip: ip.src, port: get16(d, 0), ttl: ip.ttl as u16 };
+        let ok = self.socks.push(s, &d[UDP_HLEN..], from);
+        if ok {
+            phy.wake(s);
+        }
+        ok
+    }
+
+    /// 回答"端口不可到达" (类型 3 代码 3), 引用原报文的 IP 头部和前 8 个字节
+    fn send_unreachable(&mut self, phy: &mut dyn Phy, ip: &Ipv4) {
+        let h = ip.header.len();
+        let out = &mut self.tx[L4..L4 + 8 + h + 8];
+        out[..8].fill(0);
+        out[0] = ICMP_UNREACHABLE;
+        out[1] = 3;
+        out[8..8 + h].copy_from_slice(ip.header);
+        out[8 + h..].copy_from_slice(&ip.payload[..8]);
+        let c = checksum(out);
+        put16(out, 2, c);
+        let _ = self.send_ip(phy, ip.dst, ip.src, PROTO_ICMP, 16 + h); // 尽力而为
     }
 
     fn deliver_icmp(&mut self, phy: &mut dyn Phy, id: u16, ip: &Ipv4) -> bool {
@@ -317,6 +372,17 @@ impl Stack {
 
     /* ---------------- 套接字 ---------------- */
 
+    /// 绑定端口, 返回实际使用的端口; port 为 0 时保留创建套接字时选好的临时端口
+    pub fn bind(&mut self, s: usize, port: u16) -> Result<usize, NetErr> {
+        if self.socks.socks[s].kind != Kind::Udp {
+            return Err(NetErr::Invalid);
+        }
+        if port != 0 && !self.socks.bind(s, port) {
+            return Err(NetErr::AddrInUse);
+        }
+        Ok(self.socks.socks[s].port as usize)
+    }
+
     /// 发送一个报文
     /// ICMP 套接字: data 是完整的回显请求, 标识符和校验和由这里填写, 所以收到的应答一定能找到发送者
     pub fn send_to(&mut self, phy: &mut dyn Phy, s: usize, data: &[u8], to: NetAddr) -> Result<usize, NetErr> {
@@ -339,11 +405,38 @@ impl Stack {
                 self.send_ip(phy, src, to.ip, PROTO_ICMP, data.len())?;
                 Ok(data.len())
             }
+            Kind::Udp => {
+                let len = UDP_HLEN + data.len();
+                if to.port == 0 {
+                    return Err(NetErr::Invalid);
+                }
+                if len > PKT_MAX {
+                    return Err(NetErr::TooBig);
+                }
+                let src = self.source_for(to.ip)?;
+                let out = &mut self.tx[L4..L4 + len];
+                put16(out, 0, sock.port);
+                put16(out, 2, to.port);
+                put16(out, 4, len as u16);
+                put16(out, 6, 0);
+                out[UDP_HLEN..].copy_from_slice(data);
+                // 结果恰好是 0 时写成 0xffff (反码表示中两者相等), 因为 0 表示没有计算
+                let c = l4_checksum(src, to.ip, PROTO_UDP, out);
+                put16(out, 6, if c == 0 { 0xffff } else { c });
+                self.send_ip(phy, src, to.ip, PROTO_UDP, len)?;
+                Ok(data.len())
+            }
             Kind::Free => Err(NetErr::Invalid),
         }
     }
 
     pub fn recv_from(&mut self, s: usize, buf: &mut [u8], from: &mut NetAddr) -> Result<usize, NetErr> {
-        self.socks.pop(s, buf, from).ok_or(NetErr::Again)
+        if let Some(n) = self.socks.pop(s, buf, from) {
+            return Ok(n);
+        }
+        if core::mem::take(&mut self.socks.socks[s].refused) {
+            return Err(NetErr::Refused);
+        }
+        Err(NetErr::Again)
     }
 }
