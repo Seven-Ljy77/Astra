@@ -56,7 +56,7 @@ cd src/kernel/rust && cargo build --release --target riscv64gc-unknown-none-elf 
 - **C 调用 Rust**：Rust 用 `#[no_mangle] pub extern "C" fn` 导出函数，C 侧的声明集中在 `src/kernel/rust/mod.h`，并用 `#ifdef ASTRA_RUST` 包住，保证 `RUST=0` 时仍能编译。
 - **Rust 调用 C**：在 `src/kernel/rust/src/ffi.rs` 里用 `extern "C"` 声明，签名必须与 C 的头文件一致。这些调用都是 `unsafe` 的，因为编译器无法检查 C 一侧的约定；`unsafe` 只出现在这些边界上，每处都注明了为什么安全。
 - **不使用堆**：只用 `core`，不用 `alloc`，需要缓冲区时用栈上的定长数组。
-- **不使用浮点**：内核在进程切换和 trap 时都不保存浮点寄存器，所以 C 和 Rust 的内核代码都不能使用浮点运算。用 `--gc-sections` 链接后，内核中浮点指令的数量为 0（用 `objdump` 检查）。
+- **不使用浮点**：陷入内核时不保存浮点寄存器，里面一直是用户进程的值（见 [architecture.md 第 5.1 节](../architecture.md#51-浮点现场)），所以 C 和 Rust 的内核代码都不能使用浮点运算。用 `--gc-sections` 链接后，内核中只有 `proc/fpu.S` 的 `fpu_store` 和 `fpu_load` 含有浮点指令，它们负责保存和恢复用户的浮点寄存器（用 `objdump` 检查）。
 - **`memset` / `memmove` 改为标准签名**：Rust 编译出的代码会按标准 C 的签名调用 `memset(void *, int, size_t)` 和 `memmove(void *, const void *, size_t)`，并把内核自己的实现链接进来。原来 Astra 的版本是 `void memset(void *, uint8, uint32)`，长度只有 32 位，也没有返回值。现在改成 `void *memset(void *, int, unsigned long)` 和 `void *memmove(void *, const void *, unsigned long)`，实现逻辑不变，C 侧原有的调用不用改。
 
 ## 5.4 输出与 panic

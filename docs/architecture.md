@@ -146,9 +146,23 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 
 - 进程表是静态数组 `proc_list[N_PROC]`（`N_PROC = 32`），状态为 `UNUSED → RUNNABLE ⇄ RUNNING → SLEEPING / ZOMBIE`，以及作业控制的 `STOPPED`（[拓展十一](extensions/11-job-control.md)）。每个表项是一个线程：同一进程的线程共用引用计数的 `mm_t`（地址空间）与 `files_t`（打开文件表、工作目录），线程组信息记在组长上（[拓展十二](extensions/12-threads.md)）。
 - 每个核运行一个 `proc_scheduler()` 循环：从 MLFQ 中取出进程，用 `swtch` 切换到它的内核上下文；进程通过 `proc_sched()` 切回调度器。
-- 调度策略（`proc/sched.c`，[拓展三](extensions/03-mlfq.md)）：4 级队列，用完时间片降级，睡眠后保持级别并放到队头，周期性提升；唤醒高优先级进程时用 IPI 通知正在运行低优先级进程的核；没有进程可运行时执行 `wfi`。编译时加 `SCHED=rr` 可换回基础版本的轮转调度。
+- 调度策略（`proc/sched.c`，[拓展三](extensions/03-mlfq.md)）：4 级队列，用完时间片降级（同一级内累计用时，睡眠不刷新），睡眠后保持级别并放到队头，被抢占的也回到队头，周期性提升；唤醒高优先级进程时用 IPI 通知正在运行低优先级进程的核；没有进程可运行时执行 `wfi`。编译时加 `SCHED=rr` 可换回基础版本的轮转调度。
 - 时钟中断每 `INTERVAL = 1e6` 个周期一次（约 0.1 秒，一个"滴答"），只有 0 号核累加全局滴答数。
-- 睡眠与唤醒使用 xv6 风格的 `proc_sleep(chan, lock) / proc_wakeup(chan)`；信号（[拓展七](extensions/07-signal.md)）可以打断可中断的等待。
+- 睡眠与唤醒使用 xv6 风格的 `proc_sleep(chan, lock) / proc_wakeup(chan)`；信号（[拓展七](extensions/07-signal.md)）可以打断可中断的等待，这些等待使用 `proc_sleep_intr`，在进程锁内检查信号再睡下，不会漏掉同时到来的信号（[7.12 节](extensions/07-signal.md)）。
+
+### 5.1 浮点现场
+
+内核本身不使用浮点指令，所以陷入内核时不保存 f0~f31 和 fcsr，它们一直留在寄存器里；`trapframe` 和 `trampoline.S` 也不用改。需要处理的是换进程运行和内核要读写这些值的时候（`proc/proc.c` 的 `fpu_save / fpu_restore / fpu_reset`，存取寄存器的汇编在 `proc/fpu.S`）：
+
+| 时机 | 处理 |
+| --- | --- |
+| 离开 CPU（`proc_sched`） | `sstatus.FS` 为 Dirty（上次装入之后改过）才存到 `p->fpu`，并记下 `fpu_in_mem` |
+| 返回用户态（`trap_user_return`） | `fpu_in_mem` 为真时重新装入，把 `FS` 设为 Clean。进程可能换了核，原来那个核的寄存器也可能被别的进程用过，所以只要离开过 CPU 就要装入 |
+| `fork`、`clone` | 先 `fpu_save`，再复制给子进程或新线程 |
+| `exec`、新进程 | 清零 |
+| 信号投递、`sigreturn` | 存进 sigframe、从 sigframe 恢复 |
+
+`sstatus.FS` 由硬件维护：用户程序写浮点寄存器之后它从 Clean 变成 Dirty。因此不用浮点的进程切换时不需要保存，只有装入的开销。由 `test_11` 检查（[7.10 节](extensions/07-signal.md)）。
 
 ## 6 文件系统
 
@@ -201,10 +215,10 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 | `test_5` | 错误路径与内存边界（47 项） | [design.md](design.md) |
 | `test_6` | 写时复制与懒分配 | [拓展一](extensions/01-cow-lazy.md) |
 | `test_7` | 管道、`dup2`、`getcwd`、shell 的 `&&` | [拓展二](extensions/02-pipe-shell.md) |
-| `test_8` | MLFQ 调度 | [拓展三](extensions/03-mlfq.md) |
+| `test_8` | MLFQ 调度；时间片不能靠睡眠刷新 | [拓展三](extensions/03-mlfq.md) |
 | `test_9` | 系统信息、`kill`、`waitpid` | [拓展四](extensions/04-proc-mgmt.md) |
 | `test_10` | 18 个畸形 ELF 用例 | [拓展六](extensions/06-rust-elf.md) |
-| `test_11` | 信号、进程组 | [拓展七](extensions/07-signal.md) |
+| `test_11` | 信号、进程组；浮点现场；信号与睡眠的竞争 | [拓展七](extensions/07-signal.md) |
 | `test_12` ~ `test_14` | 汇编器、C 语言 459 项检查、与 GCC 编译结果对比 | [拓展八](extensions/08-gcc.md) |
 | `test_15` | 文件系统日志：合并写入、大写入拆分、并发写入、删除 | [拓展九](extensions/09-fs-log.md) |
 | `test_16` | 内核页、用户页耗尽时 fork 失败、进程被终止而内核继续运行；磁盘缓冲区借用户页、交还页面 | [拓展十](extensions/10-oom.md) |

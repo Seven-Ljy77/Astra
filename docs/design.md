@@ -41,6 +41,13 @@
   | C 库写 `stderr` 逐字节 `write`，内核给每次 `write` 加 `ERROR: ` 前缀 | 输出变成 `ERROR: vERROR: a…` | `fprintf`、`fwrite` 一次写出 |
 
   这时 `rename` 仍然是 `unlink`、`link`、`unlink` 三步，不是原子的；后来改为一个系统调用（[拓展十三](extensions/13-fs-semantics.md)）。
+- **第四轮审查**（2026-12-15）修正了进程管理的 3 项缺陷，`test_11` 增加 7 项检查、`test_8` 增加 2 项，同样先在修正前的内核上确认失败。它们都是已有机制的错误，没有增加新功能，所以不另开一章，细节写在对应的章节里：
+
+  | 问题 | 修正前实测 | 修正 | 说明 |
+  | --- | --- | --- | --- |
+  | 信号恰好落在"检查信号"与"睡下"之间时只标记、不唤醒，`SIGKILL` 也杀不掉进程 | 3 次运行都出现，最早第 1 轮、最晚第 1714 轮 | 可中断的睡眠 `proc_sleep_intr`，在进程锁内检查信号再睡下 | [7.12 节](extensions/07-signal.md) |
+  | 进程切换、信号投递不保存浮点寄存器 | 4 个进程的浮点寄存器全部被别的进程改写 | 按 `sstatus.FS` 按需保存与恢复，sigframe 包含浮点寄存器 | [architecture.md 5.1 节](architecture.md#51-浮点现场)、[7.12 节](extensions/07-signal.md) |
+  | 每次唤醒都刷新 MLFQ 时间片，在用完之前睡眠就能永远留在 0 级 | 10 秒内各得 77 滴答，一直计算的进程各得 23 | 同一级内累计用时；被抢占的进程回到队头用完剩下的时间片 | [3.12 节](extensions/03-mlfq.md) |
 - **清理**：去掉遗留的调试输出和过时的注释。
 
 ### 2.2 拓展改造
@@ -94,26 +101,26 @@
 
 ### 3.1 源码中的标注
 
-每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 141 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
+每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 142 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
 
 | 种类 | 文件头写法 | 文件 |
 | --- | --- | --- |
 | 课程框架，基本保持原样 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。本项目基本保持原样。` | 下表中与框架相同的行 ≥ 90% 的文件；`test_1~4.c` 注明"教师提供的测试程序，原样保留" |
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
-| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 67 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_21` |
+| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 68 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`、`fpu.S`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_21` |
 
 设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
 
 ### 3.2 课程框架文件逐个对照
 
-方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13；目录改为多块后，`dentry.c`、`inode.c`、`fs/method.h`、`mkfs.c` 以及本次增加打开标志改到的行于 2026-12-14 重算；增加 `rename` 改到的行于 2026-12-15 重算。
+方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13；目录改为多块后，`dentry.c`、`inode.c`、`fs/method.h`、`mkfs.c` 以及本次增加打开标志改到的行于 2026-12-14 重算；增加 `rename` 和第四轮审查改到的行于 2026-12-15 重算。
 
 | 文件 | 引入 | 有效行数 | 与框架相同的行 |
 | --- | --- | --- | --- |
 | `kernel.ld` | lab1 | 48 | 100% |
 | `src/kernel/arch/method.h` | lab1 | 114 | 96% |
 | `src/kernel/arch/mod.h` | lab1 | 3 | 100% |
-| `src/kernel/arch/type.h` | lab1 | 61 | 95% |
+| `src/kernel/arch/type.h` | lab1 | 64 | 90% |
 | `src/kernel/boot/entry.S` | lab1 | 57 | 100% |
 | `src/kernel/boot/start.c` | lab1 | 15 | 46% |
 | `src/kernel/lib/cpu.c` | lab1 | 11 | 100% |
@@ -141,13 +148,13 @@
 | `src/kernel/trap/timer.c` | lab3 | 41 | 46% |
 | `src/kernel/trap/trap.S` | lab3 | 81 | 97% |
 | `src/kernel/trap/trap_kernel.c` | lab3 | 126 | 69% |
-| `src/kernel/proc/method.h` | lab4 | 56 | 25% |
+| `src/kernel/proc/method.h` | lab4 | 61 | 21% |
 | `src/kernel/proc/mod.h` | lab4 | 7 | 71% |
-| `src/kernel/proc/proc.c` | lab4 | 718 | 9% |
+| `src/kernel/proc/proc.c` | lab4 | 772 | 8% |
 | `src/kernel/proc/swtch.S` | lab4 | 34 | 100% |
-| `src/kernel/proc/type.h` | lab4 | 247 | 55% |
+| `src/kernel/proc/type.h` | lab4 | 257 | 54% |
 | `src/kernel/trap/trampoline.S` | lab4 | 112 | 100% |
-| `src/kernel/trap/trap_user.c` | lab4 | 109 | 14% |
+| `src/kernel/trap/trap_user.c` | lab4 | 110 | 14% |
 | `src/user/initcode.c` | lab4 | 167 | 10% |
 | `src/user/sys.h` | lab4 | 24 | 100% |
 | `src/user/syscall_arch.h` | lab4 | 56 | 100% |
@@ -175,7 +182,7 @@
 | `src/kernel/fs/inode.c` | lab8 | 332 | 30% |
 | `src/kernel/fs/device.c` | lab9 | 121 | 48% |
 | `src/kernel/lib/console.c` | lab9 | 182 | 51% |
-| `src/kernel/proc/exec.c` | lab9 | 235 | 34% |
+| `src/kernel/proc/exec.c` | lab9 | 236 | 34% |
 | `src/user/help.c` | lab9 | 178 | 60% |
 | `src/user/help.h` | lab9 | 208 | 39% |
 | `src/user/syscall.c` | lab9 | 178 | 51% |
@@ -234,6 +241,7 @@
   - 第三轮审查中 AI 找出缺陷并在 QEMU 中复现，作者确定修复顺序、优先级和验证方法，AI 按此实现（第 2.1 节）；
   - 之后按作者确定的清单，AI 扩大磁盘缓冲区并让它借用空闲的用户页（第 10 章），给 shell 加上 `&&`（第 2 章），并对照代码核对全部文档；
   - 拓展十三：目录改为多块、`O_TRUNC` / `O_APPEND`、原子的 `rename`，各自先写测试、在修改前的实现上确认失败。
+  - 第四轮审查中 AI 通读内核代码，找出 3 项进程管理的缺陷并在 QEMU 中复现；作者决定先修这 3 项，AI 实现修正与测试并更新文档（第 2.1 节）。
 
 ### 4.3 如何保证结果可信
 
