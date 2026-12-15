@@ -17,6 +17,7 @@
  *
  * 可中断的等待 (管道、控制台、sleep、wait) 在 proc_signal_pending 为真时提前返回,
  * 于是系统调用结束、返回用户态, 信号得到投递。原来的kill就是发送SIGKILL。
+ * 这些等待用 proc_sleep_intr 睡眠: 它在p->lk内再检查一次信号, 信号不会落在"检查"与"睡下"之间而丢失唤醒。
  *
  * 进程组: 每个进程有pgid, fork继承。shell把一行命令启动的进程放进同一个组,
  * 控制台记录前台进程组, Ctrl-C把SIGINT发给这个组的全部进程 (见lib/console.c)。

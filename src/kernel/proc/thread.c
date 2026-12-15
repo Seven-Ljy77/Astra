@@ -130,7 +130,7 @@ int proc_thread_join(int tid, uint64 user_addr)
             proc_mark_interrupted();
             return -1;
         }
-        proc_sleep(&leader->nlive, &leader->lk);
+        proc_sleep_intr(&leader->nlive, &leader->lk);
     }
 }
 
@@ -173,7 +173,7 @@ int futex_wait(uint64 addr, uint32 val)
         return -1;
     }
     p->futex_addr = addr;
-    proc_sleep(&futex_chan, &futex_lk); /* 被futex_wake或信号叫醒 */
+    proc_sleep_intr(&futex_chan, &futex_lk); /* 被futex_wake或信号叫醒 */
     p->futex_addr = 0;
     spinlock_release(&futex_lk);
     return 0;

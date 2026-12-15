@@ -748,7 +748,7 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
             spinlock_release(&parent->lk);
             return -1;
         }
-        if (me->sig_pending & ~me->sig_blocked) { // 有信号要处理: 不再等待 (读自己的信号不需要锁: 只是提前检查)
+        if (me->sig_pending & ~me->sig_blocked) { // 有信号要处理: 不再等待 (这里不加锁只是提前检查, 睡下之前由proc_sleep_intr在锁内再查一次)
             spinlock_release(&parent->lk);
             proc_mark_interrupted();
             return -1;
@@ -758,7 +758,7 @@ int proc_waitpid(int pid, uint64 user_addr, bool nohang, bool untraced)
             return 0;
         }
 
-        proc_sleep(parent , &parent->lk);
+        proc_sleep_intr(parent, &parent->lk);
     }
 }
 
@@ -797,9 +797,19 @@ static void group_free_threads(proc_t *leader)
     }
 }
 
+/* 当前进程睡在sleep_space上, 被唤醒后返回 (持有p->lk) */
+static void sleep_locked(proc_t *p, void *sleep_space)
+{
+    p->sleep_space = sleep_space;
+    p->state = SLEEPING;
+    proc_sched();
+    p->sleep_space = NULL;
+}
+
 /*
     进程等待sleep_space对应的资源, 进入睡眠状态
     RUNNING -> SLEEPING
+    用于不可被信号打断的等待 (磁盘I/O、睡眠锁、日志); 可以被打断的等待用proc_sleep_intr
 */
 void proc_sleep(void *sleep_space, spinlock_t *lock)
 {
@@ -810,11 +820,37 @@ void proc_sleep(void *sleep_space, spinlock_t *lock)
         spinlock_release(lock);
     }
 
-    p->sleep_space = sleep_space;
-    p->state = SLEEPING;
-    proc_sched();
+    sleep_locked(p, sleep_space);
 
-    p->sleep_space = NULL;
+    if (lock != &p->lk) {
+        spinlock_release(&p->lk);
+        spinlock_acquire(lock);
+    }
+}
+
+/*
+    可被信号打断的睡眠: 有信号要处理时不睡, 立即返回 (调用者的等待循环会重新检查信号)
+    只在睡眠之前用proc_signal_pending检查是不够的: 信号可能恰好落在"检查"与"睡下"之间, 这时进程还是RUNNING,
+    发送者只标记、不唤醒, 进程随后睡下就再也没有人叫醒它 (连SIGKILL也杀不掉)。
+    发送者在p->lk内标记信号并检查状态, 所以这里在同一段持有p->lk的临界区里检查信号、改成SLEEPING:
+    信号要么在检查之前(不睡), 要么在睡下之后(发送者负责叫醒)
+*/
+void proc_sleep_intr(void *sleep_space, spinlock_t *lock)
+{
+    proc_t *p = myproc();
+
+    if (lock != &p->lk)
+        spinlock_acquire(&p->lk);
+    if (p->sig_pending & ~p->sig_blocked) {
+        if (lock != &p->lk)
+            spinlock_release(&p->lk);
+        return;
+    }
+    if (lock != &p->lk)
+        spinlock_release(lock);
+
+    sleep_locked(p, sleep_space);
+
     if (lock != &p->lk) {
         spinlock_release(&p->lk);
         spinlock_acquire(lock);

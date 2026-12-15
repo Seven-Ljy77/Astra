@@ -63,7 +63,7 @@ void timer_wait(uint64 ntick)
             proc_mark_interrupted();         // 被停止、继续之后重新睡 ntick 个滴答
             break;
         }
-        proc_sleep(&system_timer, &system_timer.lk);
+        proc_sleep_intr(&system_timer, &system_timer.lk);
     }
 
     spinlock_release(&system_timer.lk);

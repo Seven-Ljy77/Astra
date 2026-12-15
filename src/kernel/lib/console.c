@@ -100,7 +100,7 @@ uint32 cons_read(uint32 len, uint64 dst, bool is_user_dst)
 					proc_mark_interrupted(); // 例如Ctrl-Z: 继续运行后重新读
 				return read_len;
 			}
-			proc_sleep(&cons.read_idx, &cons.lk);
+			proc_sleep_intr(&cons.read_idx, &cons.lk);
 		}
 		
 		c = cons.buf[cons.read_idx++ % CONSOLE_INPUT_BUF];
@@ -251,7 +251,7 @@ uint32 cons_wait(uint32 ticks)
 	uint64 deadline = timer_get_ticks() + ticks;
 	while (cons.read_idx == cons.writ_idx && timer_get_ticks() < deadline && !proc_signal_pending(myproc())) {
 		cons.timed_waiters++;
-		proc_sleep(&cons.read_idx, &cons.lk); // 输入到来(cons_edit)或时钟滴答(cons_timer_tick)都会唤醒
+		proc_sleep_intr(&cons.read_idx, &cons.lk); // 输入到来(cons_edit)或时钟滴答(cons_timer_tick)都会唤醒
 		cons.timed_waiters--;
 	}
 	uint32 n = cons.writ_idx - cons.read_idx;

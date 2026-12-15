@@ -86,7 +86,7 @@ uint32 pipe_read(pipe_t *pp, uint32 len, uint64 dst, bool is_user_dst)
 			proc_mark_interrupted();
 			return 0;
 		}
-		proc_sleep(&pp->nread, &pp->lk);
+		proc_sleep_intr(&pp->nread, &pp->lk);
 	}
 
 	while (total < len && pp->nread != pp->nwrite) {
@@ -126,7 +126,7 @@ uint32 pipe_write(pipe_t *pp, uint32 len, uint64 src, bool is_user_src)
 		}
 		if (pp->nwrite - pp->nread == PIPE_SIZE) { /* 满了: 叫醒读者, 自己睡眠 */
 			proc_wakeup(&pp->nread);
-			proc_sleep(&pp->nwrite, &pp->lk);
+			proc_sleep_intr(&pp->nwrite, &pp->lk);
 			continue;
 		}
 
