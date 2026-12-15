@@ -33,6 +33,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 | 线程、同步、多核 | [第 12 章](extensions/12-threads.md) | `mem/mm.c`、`proc/thread.c`（futex）、`user/thread.c`（互斥锁与条件变量） |
 | 文件系统、崩溃一致性 | [第 9 章](extensions/09-fs-log.md)、[第 13 章](extensions/13-fs-semantics.md) | `fs/log.c`（全部日志逻辑约 300 行）、`fs/dentry.c` |
 | 程序加载、ELF | [第 6 章](extensions/06-rust-elf.md) | `rust/src/elf.rs`、`proc/exec.c` |
+| 解释器、垃圾回收 | [第 16 章](extensions/16-python.md) | `user/python/gc.c`、`vm.c` 的 `exec` |
 | 编译与链接 | [第 8 章](extensions/08-gcc.md) | `user/gcc/` 各模块，从 `main.c` 开始 |
 
 每个源码文件开头都注明了它来自课程框架还是本项目新增（见 [design.md 第 3 节](design.md#3-引用来源与授权)）。对照课程框架的原始版本，可以看出实验中完成了哪些部分。
@@ -57,6 +58,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 
 - `vim hello.c`，写完后 `gcc hello.c -o hello`，再运行 `./hello`：在自己的内核里编辑、编译、运行 C 程序（[第 8 章](extensions/08-gcc.md)）。
 - 运行一个长时间的命令，按 Ctrl-Z 停止，`jobs` 查看，`bg` 放到后台，`fg` 调回前台，Ctrl-C 结束（[第 11 章](extensions/11-job-control.md)）。
+- `python` 进入交互模式；`python /demo/mandel.py`、`cat 文件 | python /demo/words.py`（[第 16 章](extensions/16-python.md)）。
 - `ps`、`free`、`df` 查看进程、内存和磁盘（[第 4 章](extensions/04-proc-mgmt.md)）。
 
 ## 4 练习题

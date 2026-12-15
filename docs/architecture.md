@@ -14,7 +14,7 @@ flowchart TB
         SH["sh / vim / ls cat grep ...<br/>src/user"]
         GCC["gcc 编译器<br/>src/user/gcc"]
         LIBC["系统调用封装 syscall.c<br/>磁盘上的 libc.c"]
-        TEST["test_1 ~ test_21"]
+        TEST["test_1 ~ test_21、test_23"]
     end
 
     subgraph K["内核 (S-mode)"]
@@ -209,7 +209,7 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 
 ### 6.3 磁盘映像的内容
 
-`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc）、`/test`（test_1 ~ test_21）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试），`/dev` 由内核启动时创建。
+`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc、python）、`/test`（test_1 ~ test_21、test_23）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试）、`/pylib`（Python 标准库）、`/pytest`（解释器测试），`/dev` 由内核启动时创建。
 
 ## 7 出错时：panic 与调用栈
 
@@ -263,6 +263,7 @@ all cpus halted
 | `test_19` | 超过一个块的目录：创建、查找、读目录、槽位复用、间接块、反查路径、非空判断、`ls` | [拓展十三](extensions/13-fs-semantics.md) |
 | `test_20` | `O_TRUNC`、`O_APPEND`：清空后仍是同一个文件并归还数据块、并发追加、shell 重定向与 `cp` | [拓展十三](extensions/13-fs-semantics.md) |
 | `test_21` | 原子改名：覆盖已有目标、各种失败情形、跨目录、并发读者、反方向改名 | [拓展十三](extensions/13-fs-semantics.md) |
+| `test_23` | Python 解释器：11 个程序的输出与 CPython 逐字节比较、命令行、Ctrl-C、内存用尽 | [拓展十六](extensions/16-python.md) |
 | `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |
 | `scripts/panictest.sh` | 四种内核 panic：打印原因与调用栈，之后所有核停下 | 第 7 节 |
 | `scripts/jobctl.sh` | 作业控制的按键测试：Ctrl-Z、`jobs`、`ps`、`bg`、`fg` | [拓展十一](extensions/11-job-control.md) |

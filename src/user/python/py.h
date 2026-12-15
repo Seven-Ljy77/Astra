@@ -4,7 +4,7 @@
 /*
 	Astra的Python解释器 /bin/python —— 各模块共用的声明
 
-	源代码 --lex.c--> 记号 --parse.c--> 语法树 --compile.c--> 字节码 --vm.c--> 执行
+	源代码 --parse.c--> 记号与语法树 --compile.c--> 字节码 --vm.c--> 执行
 
 	  sys.c       平台层: Astra的系统调用, 或者宿主机的标准C库 (PY_HOST, 用于开发和对比测试)
 	  gc.c        内存: 保守式标记-清除垃圾回收

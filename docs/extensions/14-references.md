@@ -1,4 +1,4 @@
-> [← 上一章](13-fs-semantics.md) · [文档索引](../README.md)
+> [← 上一章](13-fs-semantics.md) · [文档索引](../README.md) · [下一章 →](16-python.md)
 
 # 14 引用说明
 
@@ -14,8 +14,9 @@
 - 作业控制（[第 11 章](11-job-control.md)）的语义——停止信号与 `SIGCONT`、`waitpid` 的 `WUNTRACED` 与 `0x7f` 形式的停止状态、后台进程读终端收到 `SIGTTIN`、孤儿进程组收到 `SIGHUP` + `SIGCONT`、shell 的 `jobs/fg/bg` 与"There are stopped jobs"提醒——依据 POSIX 与 Linux 的公开文档（`signal(7)`、`waitpid(2)`、`credentials(7)`）以及 bash 的行为；被停止打断的系统调用重新执行（把 pc 退回到 `ecall`）借鉴了 Linux `ERESTARTSYS` 的思路。代码为本项目自行编写。
 - 线程（[第 12 章](12-threads.md)）：线程组、`exit` 结束整个进程、发给进程的信号由一个线程处理、停止与继续作用于整个进程等语义依据 POSIX 线程与 Linux 的公开文档（`clone(2)`、`pthreads(7)`、`signal(7)`）；把共享资源拆成带引用计数的 `mm`、文件表沿用 Linux `mm_struct` / `files_struct` 的思路；futex 的接口语义依据 Linux `futex(2)`，用户态互斥锁的算法来自 Ulrich Drepper《Futexes Are Tricky》中的 mutex2；远程 TLB 刷新使用 RISC-V SBI 规范的 RFENCE 扩展（`sbi_remote_sfence_vma`，由 OpenSBI 实现）。代码为本项目自行编写。
 - 文件系统语义（[第 13 章](13-fs-semantics.md)）：`rename` 的行为（替换已有目标、同一文件时什么都不做）与 `O_TRUNC`、`O_APPEND` 的语义依据 POSIX 与 Linux 的公开文档（`rename(2)`、`open(2)`）；用一把锁串行化跨目录改名的做法沿用 Linux `s_vfs_rename_mutex` 的思路；目录项按块扫描的做法与 MIT xv6 的目录相似。代码为本项目自行编写。
+- Python 解释器（[第 16 章](16-python.md)）：语言与标准库的行为依据《Python 语言参考》《Python 标准库》3.10 版，并以 CPython 3.10 的实际输出为准；字典的“紧凑数组 + 下标表”布局、数值的哈希规则、`random` 的种子与取值方式与 CPython 公开的行为相同；保守式标记-清除出自 Boehm 与 Weiser（1988），MT19937 出自 Matsumoto 与 Nishimura（1998），C3 方法解析顺序、Knuth《The Art of Computer Programming》的长除法算法 D、双倍精度（double-double）算术都是公开的算法。代码、标准库模块与测试程序均为本项目自行编写，没有复制 CPython 的代码；`/pytest` 下的预期输出由 CPython 运行本项目的测试程序生成。
 - 其余内容为本项目原创。
 
 ---
 
-> [← 上一章](13-fs-semantics.md) · [文档索引](../README.md)
+> [← 上一章](13-fs-semantics.md) · [文档索引](../README.md) · [下一章 →](16-python.md)
