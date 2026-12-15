@@ -78,6 +78,8 @@ void trap_kernel_inithart()
 // 内核态trap处理的核心逻辑
 void trap_kernel_handler()
 {
+    panic_check(); // 别的核panic后用IPI通知到这里
+
     // 进入陷阱时，CPU 会自动填入这四个寄存器
     uint64 sepc = r_sepc();       // 记录了发生异常时的PC值
     uint64 sstatus = r_sstatus(); // 与特权模式和中断相关的状态信息
@@ -125,6 +127,7 @@ void trap_kernel_handler()
             }
 
             default: // 例外处理
+                panic_enter();
                 printf("\nunexpected interrupt: %s\n", interrupt_info[trap_id]);
                 printf("trap_id = %d, sepc = %p, stval = %p\n", trap_id, sepc, stval);
                 panic("trap_kernel_handler");
@@ -137,6 +140,7 @@ void trap_kernel_handler()
         {
 
         default: // 例外处理
+            panic_enter();
             printf("\nunexpected exception: %s\n", exception_info[trap_id]);
             printf("trap_id = %d, sepc = %p, stval = %p\n", trap_id, sepc, stval);
             panic("trap_kernel_handler");

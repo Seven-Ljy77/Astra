@@ -7,7 +7,6 @@
 #include "mod.h"
 
 // from printf.c 终止输出的标志
-extern volatile int panicked;
 
 // uart 初始化
 void uart_init(void)
@@ -43,9 +42,8 @@ void uart_putc_sync(int c)
 	// 关闭中断
 	push_off();
 
-	// 如果错误发生则卡住
-	while (panicked)
-		;
+	// 别的核panic了就停在这里, 不打乱它的输出
+	panic_check();
 
 	// 等待TX队列进入idle状态
 	while ((ReadReg(LSR) & LSR_TX_IDLE) == 0)

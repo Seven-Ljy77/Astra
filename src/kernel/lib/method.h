@@ -9,8 +9,16 @@
 
 void print_init(void);
 void printf(const char *fmt, ...);
+void print_lock_for_test(void);
+
+/* panic.c: 报错、调用栈、停下所有核 */
+
 void panic(const char *s);
 void assert(bool condition, const char *warning);
+void panic_enter(void); // 停下其他核, 之后只有当前核能输出
+void panic_check(void); // 别的核panic了就停下 (trap入口、自旋等锁、串口输出时调用)
+bool panic_owner(void); // 当前核正在处理panic
+int panic_test(int n);  // 触发一次panic (PANIC_TEST=1)
 
 /* console.c: 控制台 (行缓冲的输入输出) */
 

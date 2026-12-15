@@ -3,7 +3,7 @@
  * 框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，
  * 之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。
  */
-/* 标准输出和报错机制 */
+/* 标准输出 (panic与assert在panic.c) */
 #include <stdarg.h>
 #include "mod.h"
 
@@ -70,7 +70,9 @@ static void printptr(uint64 x)
 */
 void printf(const char *fmt, ...)
 {
-    spinlock_acquire(&print_lk);
+    bool locked = !panic_owner(); // 正在panic的核不拿锁: 锁可能在它自己手里, 或者持有者已经停下 (见panic.c)
+    if (locked)
+        spinlock_acquire(&print_lk);
 
     va_list ap;
     va_start(ap , fmt);
@@ -128,26 +130,15 @@ void printf(const char *fmt, ...)
 
     va_end(ap);
 
-    spinlock_release(&print_lk);
+    if (locked)
+        spinlock_release(&print_lk);
 }
 
 
-
-/* 如果发生panic, UART的停止标志 */
-volatile int panicked = 0;
-
-/* 报错并终止输出 */
-void panic(const char *s)
+#ifdef PANIC_TEST
+/* 拿住printf的锁不放 (panic_test用, 模拟printf执行到一半时panic) */
+void print_lock_for_test(void)
 {
-    printf("panic! %s\n", s);
-    panicked = 1;
-    while (1)
-        ;
+    spinlock_acquire(&print_lk);
 }
-
-/* 如果不满足条件, 则调用panic */
-void assert(bool condition, const char *warning)
-{
-    if (!condition)
-        panic(warning);
-}
+#endif

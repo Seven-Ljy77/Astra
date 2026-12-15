@@ -64,3 +64,4 @@
 #define SYS_gettid 59           // 当前线程号
 #define SYS_futex 60            // 在用户地址上等待/唤醒, 用户态互斥锁与条件变量的基础
 #define SYS_rename 61           // 原子地改名/替换文件
+#define SYS_panictest 62        // 触发一次内核panic (只在PANIC_TEST=1时提供)

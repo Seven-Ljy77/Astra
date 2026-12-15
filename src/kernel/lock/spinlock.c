@@ -60,7 +60,9 @@ void spinlock_acquire(spinlock_t *lk)
     // 同一个CPU重复获取同一把锁只会死等自己, 直接报错便于定位
     assert(!spinlock_holding(lk), "spinlock_acquire: already held by this cpu");
 
-    while (__sync_lock_test_and_set(&(lk->locked) , 1) != 0) {} // 这个函数只会强行写入1 , 然后返回旧值 , 如果旧值为 0 说明原本锁空成功上锁
+    while (__sync_lock_test_and_set(&(lk->locked) , 1) != 0)
+        panic_check(); // 持有者可能已经因为panic停下, 不再等
+    // 这个函数只会强行写入1 , 然后返回旧值 , 如果旧值为 0 说明原本锁空成功上锁
 
     __sync_synchronize();
 

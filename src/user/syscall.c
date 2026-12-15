@@ -207,6 +207,11 @@ uint32 sys_rename(char *old_path, char *new_path)
 	return syscall(SYS_rename, old_path, new_path);
 }
 
+uint32 sys_panictest(uint32 n)
+{
+	return syscall(SYS_panictest, n);
+}
+
 /*
 	获取内存统计信息 (空闲页数、写时复制/懒分配缺页次数)
 	成功返回0, 失败返回-1

@@ -1146,3 +1146,17 @@ uint64 sys_crash()
     arg_uint32(0, &n);
     return (uint64)(int64)virtio_crash_arm((int)n);
 }
+
+/*
+    触发一次内核panic, 检查停机与调用栈 (只在PANIC_TEST=1时编译, 编号的含义见lib/panic.c的panic_test)
+    uint32 n
+    编号不存在返回-1
+*/
+#ifdef PANIC_TEST
+uint64 sys_panictest()
+{
+    uint32 n;
+    arg_uint32(0, &n);
+    return (uint64)(int64)panic_test((int)n);
+}
+#endif

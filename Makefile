@@ -156,6 +156,10 @@ endif
 ifeq ($(CRASH),1)
 CFLAGS += -DFS_CRASH
 endif
+#   make run PANIC_TEST=1   提供触发内核panic的系统调用 (/bin/panic), 配合scripts/panictest.sh
+ifeq ($(PANIC_TEST),1)
+CFLAGS += -DPANIC_TEST
+endif
 # Lab8的文件系统自测在内核态运行(TEST=4~7), 见src/kernel/fs/selftest.c
 ifneq ($(filter 4 5 6 7,$(TEST)),)
 CFLAGS += -DFS_SELFTEST
@@ -339,7 +343,8 @@ fsck: $(FSCK)
 #   make labtest                                 lab7/lab8的测试(TEST=1~7)与scripts/expected下的标准输出比对
 #   make crashtest [ALL=1]                       断电实验 (默认每隔5次写盘取一个断电点, ALL=1时取全部)
 #   make jobtest                                 作业控制的按键测试 (Ctrl-Z、jobs、fg、bg, 拓展十一)
-.PHONY: test labtest crashtest jobtest
+#   make panictest                               内核panic: 停下所有核、打印调用栈
+.PHONY: test labtest crashtest jobtest panictest
 test:
 	scripts/regress.sh $(if $(filter command line,$(origin RUST)),RUST=$(RUST)) $(if $(filter command line,$(origin FSLOG)),FSLOG=$(FSLOG))
 labtest:
@@ -348,6 +353,8 @@ crashtest:
 	STEP=$(if $(filter 1,$(ALL)),1,5) scripts/crashtest.sh 1 test-logs/crashtest
 jobtest:
 	scripts/jobctl.sh test-logs/jobctl.log
+panictest:
+	scripts/panictest.sh test-logs/panic
 
 # 清理目标：删除输出目录
 clean:

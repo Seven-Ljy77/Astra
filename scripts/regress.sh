@@ -61,7 +61,11 @@ for n in $TESTS; do
         if qemu_wait 'test sucess|test fail|panic!' "$TIMEOUT"; then
             if grep -qa 'test sucess' "$log"; then res=PASS
             elif grep -qa 'test fail' "$log"; then res=FAIL
-            else res=PANIC; fi
+            else
+                res=PANIC
+                qemu_wait 'all cpus halted' 10   # 等调用栈打印完, 再换成函数名和行号
+                scripts/backtrace.sh "$log" | sed -n '/panic! /,$p' | tee "$OUT/$t.backtrace.txt"
+            fi
         else
             res=TIMEOUT
         fi

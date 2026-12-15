@@ -22,6 +22,8 @@ extern char *exception_info[16]; // 异常错误信息
 // 用户态trap处理的核心逻辑
 void trap_user_handler()
 {
+    panic_check(); // 别的核panic后用IPI通知到这里
+
     // 断言 trap 来自 U-mode
     assert((r_sstatus() & SSTATUS_SPP) == 0 , "trap not from U-mode");
 
