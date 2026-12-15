@@ -8,17 +8,17 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 
 | 命令 | 内容 | 判断标准 | 本机耗时（参考） |
 | --- | --- | --- | --- |
-| `make test` | 依次构建并运行 `/test/test_1` ~ `test_23`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 145 秒 |
-| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 131 秒 |
-| `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 145 秒 |
-| `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 54 秒 |
+| `make test` | 依次构建并运行 `/test/test_1` ~ `test_23`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 162 秒 |
+| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 150 秒 |
+| `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 160 秒 |
+| `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 58 秒 |
 | `make crashtest` | 断电实验（拓展九），每隔 5 次写盘取一个断电点 | 每个断电点重启后都处于完整状态，两次 `fsck` 都是 `CLEAN` | 51 秒 |
 | `make crashtest ALL=1` | 断电实验，全部断电点 | 同上 | 248 秒 |
-| `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 16 秒 |
+| `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 17 秒 |
 | `make panictest` | 用 `PANIC_TEST=1` 构建，触发四种内核 panic（普通、内核非法访问、持有 `printf` 锁、另一个核正在等锁） | 打印原因与调用栈，没有递归，之后没有任何输出 | 14 秒 |
-| `make nettest` | 宿主机与 Astra 用 HTTP 互传文件（拓展十五）；需要 `python3` 和 `curl` | 13 项都通过，文件内容一致 | 9 秒 |
+| `make nettest` | 宿主机与 Astra 用 HTTP 互传文件（拓展十五）；需要 `python3` 和 `curl` | 13 项都通过，文件内容一致 | 12 秒 |
 | `make gcc-asmcheck` | 在宿主机上比较 `/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
-| `make python-check` | 在宿主机上运行 Python 解释器的测试程序（拓展十六） | 输出与预期输出、与宿主机的 CPython 3.10 一致 | 未单独计时 |
+| `make python-check` | 在宿主机上运行 Python 解释器的测试程序（拓展十六） | 输出与预期输出、与宿主机的 CPython 3.10 一致 | 4 秒 |
 | `cargo test --target x86_64-unknown-linux-gnu`（在 `src/kernel/rust` 下） | Rust ELF 解析与网络协议栈的单元测试，在宿主机上运行（拓展六、拓展十五） | 全部通过 | 未单独计时 |
 
 - 表中耗时是 2026-12-16 在开发机（32 线程，并行编译）上跑一轮的数据；`make crashtest ALL=1` 一行是 2026-12-15 的数据，之后没有重跑。

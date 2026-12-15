@@ -27,6 +27,8 @@ make test                 # 回归: 依次运行全部 test_N (另有 make labte
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
 
+全部命令、参数与默认值见 [docs/make.md](docs/make.md)。
+
 Astra 里自带 C 编译器 `/bin/gcc`（拓展八），可以在 shell 中直接编写、编译、运行 C 程序：
 
 ```

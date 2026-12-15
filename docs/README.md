@@ -10,6 +10,7 @@
 | 内核由哪些模块组成、它们怎么配合 | [architecture.md](architecture.md)：分层结构、启动流程、地址空间、系统调用路径、文件系统格式、测试一览 |
 | 课程实验（基础版本）各阶段做了什么 | [labs.md](labs.md)：lab1 ~ lab9 的功能、源码与验证结果 |
 | 在基础版本之上做了哪些拓展 | 下面的[拓展改造](#拓展改造)表，每一章一个文件 |
+| make 有哪些命令和参数、默认值是什么、什么时候要 `make clean` | [make.md](make.md)：参数速查表与常用组合 |
 | 怎么运行测试、CI 做了什么 | [testing.md](testing.md)：`make test / labtest / crashtest / jobtest`、预期失败、GitHub Actions |
 | 用 Astra 讲课或布置练习 | [teaching.md](teaching.md)：按主题的阅读路线、对照开关的课堂实验、练习题 |
 | 比赛要求披露的内容 | [design.md](design.md)：基础版本、增量贡献、回归测试、引用来源、AI 工具使用说明 |
@@ -23,6 +24,7 @@ docs/
 ├── architecture.md      架构总览
 ├── labs.md              lab1 ~ lab9（基础版本 base-lab9）
 ├── design.md            基础版本、增量贡献、引用来源与 AI 工具
+├── make.md              make 命令与参数速查
 ├── testing.md           自动化测试与持续集成
 ├── teaching.md          教学使用指南
 └── extensions/          拓展改造，每章一个文件
@@ -79,7 +81,7 @@ docs/
 | 用户态环境 | [2 管道与 shell](extensions/02-pipe-shell.md)、[8 C 编译器](extensions/08-gcc.md)、[16 Python 解释器](extensions/16-python.md) |
 | Rust | [5 构建接入](extensions/05-rust-build.md)、[6 ELF 解析](extensions/06-rust-elf.md)、[15 网络协议栈](extensions/15-network.md) |
 
-对照开关是编译选项，切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。
+对照开关是编译选项（全部参数与默认值见 [make.md](make.md)），切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。
 
 ## 许可
 

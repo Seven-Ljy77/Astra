@@ -1,4 +1,5 @@
 # 来源: ECNU-OSLAB-2026 课程框架（lab1 引入），GPL v2。本项目在框架基础上增加了 Rust 链接、用户程序与磁盘映像、回归测试、对照开关等目标。
+# 命令与参数的汇总 (含默认值) 见 docs/make.md; 增加或修改参数时请一起更新那里
 .DEFAULT_GOAL := cr
 PLATFORM ?= qemu
 ifneq ($(PLATFORM),qemu)
@@ -139,7 +140,7 @@ endif
 
 # 默认(TEST=0)是Lab9及拓展后的完整系统: 工具在/bin, 测试程序在/test, initcode通过fork+exec启动其中一个
 #   make run                 启动/bin/sh
-#   make run PROG=test_2     启动/test/test_2 (test_1 ~ test_14)
+#   make run PROG=test_2     启动/test/test_2 (test_1 ~ test_23)
 # Lab7/Lab8的实验测试: make run TEST=<编号>, 1~3由src/user/initcode.c解释, 4~7由src/kernel/fs/selftest.c解释
 # 这些测试要求磁盘布局保持原样, 所以磁盘里只放ABCD.txt/abcd.txt, 内核也不创建/dev
 # (切换TEST或PROG后请先make clean)
