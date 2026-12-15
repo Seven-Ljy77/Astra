@@ -176,6 +176,7 @@ void proc_make_first()
     assert(ret == 0, "proc_make_first: out of memory");
     assert(initcode_len <= PGSIZE, "initcode too large");
     memmove(elf_data_pg , initcode , initcode_len);
+    icache_code_written(NULL);
     proczero->tf->sp = USTACK_TOP;
     proczero->tf->user_to_kern_epc = 0x1000;
 

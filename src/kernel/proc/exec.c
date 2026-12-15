@@ -285,6 +285,8 @@ int proc_exec(char *path, char **argv)
 		return -1;
 	}
 
+	icache_code_written(NULL); /* 新代码已经写入内存; 新的地址空间还没有线程在运行 */
+
 	/* step-5: 将参数列表放入用户栈 */
 	sp = prepare_stack(new_pgtbl, argv, &argc);
 	if (sp == (uint64)-1) {

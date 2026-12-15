@@ -12,6 +12,7 @@ sbi_ret_t sbi_ecall(uint64 eid, uint64 fid,
 sbi_ret_t sbi_hart_start(uint64 hartid, uint64 start_addr, uint64 opaque);
 sbi_ret_t sbi_hart_stop(void);
 sbi_ret_t sbi_set_timer(uint64 stime_value);
+sbi_ret_t sbi_remote_fence_i(uint64 hart_mask, uint64 hart_mask_base);
 sbi_ret_t sbi_remote_sfence_vma(uint64 hart_mask, uint64 hart_mask_base, uint64 start_addr, uint64 size);
 sbi_ret_t sbi_send_ipi(uint64 hart_mask, uint64 hart_mask_base);
 sbi_ret_t sbi_system_reset(uint64 reset_type, uint64 reset_reason);
@@ -192,4 +193,10 @@ static inline uint64 r_ra()
 static inline void sfence_vma()
 {
     asm volatile("sfence.vma zero, zero");
+}
+
+// 让这个核之后取指令时能看到此前写入内存的代码
+static inline void fence_i()
+{
+    asm volatile("fence.i");
 }

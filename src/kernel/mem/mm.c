@@ -162,6 +162,38 @@ void mm_tlb_shootdown(mm_t *mm)
 #endif
 }
 
+/*
+    指令缓存一致性 (fence.i)
+    RISC-V不保证取指令能看到此前用普通写指令写入的内容: 物理页原来放过别的程序的代码, exec把它重新分配、
+    写入新代码之后, 某个核的指令缓存里可能还是旧的。fence.i只对执行它的核有效, 而新程序可能在任何一个核上运行。
+    做法: 每次写入代码把全局的代数加1, 每个核返回用户态之前发现自己落后了就执行一次fence.i。
+    代数没有变化时只多一次比较; 不必在exec时打断其他核。
+    (QEMU会自己发现代码被修改, 缺少fence.i不会出错; 真实硬件上才有影响)
+*/
+static volatile uint64 code_gen = 0;
+static uint64 cpu_code_gen[NCPU]; // 每个核上一次fence.i时的代数
+
+void icache_code_written(mm_t *mm)
+{
+    __sync_fetch_and_add(&code_gen, 1); // 带屏障: 看到新代数的核一定能看到此前写入的代码
+    /* 同一进程的其他线程可能正在用户态运行, 不经过返回用户态的检查: 直接让其他核执行 */
+    if (mm != NULL && mm->ref > 1) {
+        uint64 mask = ((1ul << NCPU) - 1) & ~(1ul << mycpuid());
+        sbi_remote_fence_i(mask, 0);
+    }
+}
+
+void icache_sync(void)
+{
+    uint64 gen = code_gen;
+    int cpu = mycpuid();
+    if (cpu_code_gen[cpu] != gen) {
+        __sync_synchronize();
+        fence_i();
+        cpu_code_gen[cpu] = gen;
+    }
+}
+
 /* 使用mm的线程数 */
 int mm_users(mm_t *mm)
 {

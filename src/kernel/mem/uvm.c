@@ -159,6 +159,8 @@ static int cow_break(mm_t *mm, pte_t *pte)
             return UVM_NOMEM;
         memmove(copy, (const void *)pa, PGSIZE);
         uint64 flags = (PTE_FLAGS(*pte) & ~(uint64)PTE_COW) | PTE_W;
+        if (flags & PTE_X) // 代码和数据在同一段的程序 (例如/bin/gcc生成的): 新页面里也有代码
+            icache_code_written(mm);
         *pte = PA_TO_PTE(copy) | flags;
         // 同一地址空间的其他线程可能还缓存着旧页面: 先让它们刷新TLB, 再放弃对共享页面的引用 (Astra拓展十二)
         mm_tlb_shootdown(mm);
@@ -745,6 +747,8 @@ static int copy_range(pgtbl_t old, pgtbl_t new, uint64 begin, uint64 end)
         if (copy == NULL)
             return -1;
         memmove(copy, (const void *)pa, PGSIZE);
+        if (*pte & PTE_X)
+            icache_code_written(NULL);
         if (vm_mappages(new, va, (uint64)copy, PGSIZE, (int)(PTE_FLAGS(*pte) & (PTE_R | PTE_W | PTE_X | PTE_U))) < 0) {
             pmem_free((uint64)copy, false);
             return -1;

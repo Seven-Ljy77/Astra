@@ -53,6 +53,13 @@ sbi_ret_t sbi_remote_sfence_vma(uint64 hart_mask, uint64 hart_mask_base, uint64 
                    hart_mask, hart_mask_base, start_addr, size, 0, 0);
 }
 
+// 请求其他hart执行fence.i (Astra拓展)
+sbi_ret_t sbi_remote_fence_i(uint64 hart_mask, uint64 hart_mask_base)
+{
+  return sbi_ecall(SBI_EXT_RFENCE, SBI_RFENCE_FENCE_I,
+                   hart_mask, hart_mask_base, 0, 0, 0, 0);
+}
+
 // 向hart_mask指定的hart发送处理器间中断 (hart_mask_base是掩码的起始hart编号)
 sbi_ret_t sbi_send_ipi(uint64 hart_mask, uint64 hart_mask_base)
 {

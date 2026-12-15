@@ -55,6 +55,8 @@ void mm_put(mm_t *mm);                 // 引用数-1, 为0时销毁
 uint64 mm_map_tf(mm_t *mm, void *tf);  // 给trapframe分配槽位并映射, 返回虚拟地址, 失败返回0
 void mm_unmap_tf(mm_t *mm, uint64 va); // 撤销trapframe槽位
 int mm_users(mm_t *mm);                // 使用它的线程数
+void icache_code_written(mm_t *mm);    // 往可执行页面写入了代码 (exec、复制可执行页)
+void icache_sync(void);                // 返回用户态之前: 本核还没有看到最近写入的代码就执行fence.i
 void mm_tlb_shootdown(mm_t *mm);       // 页表项被收紧或撤销后: 刷新本核的TLB, 共用的地址空间还要刷新其他核
 int uvm_copy_pgtbl(pgtbl_t old, pgtbl_t new, uint64 heap_top, uint64 ustack_npage, mmap_region_t *mmap);
 

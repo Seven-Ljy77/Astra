@@ -129,6 +129,7 @@ void trap_user_return()
     proc->tf->user_to_kern_trapvector = (uint64)trap_user_handler;
     proc->tf->user_to_kern_hartid = r_tp();
 
+    icache_sync();     // 有新代码写入过内存: 本核取指令前先fence.i
     fpu_restore(proc); // 离开过CPU的进程: 重新装入浮点寄存器, 并让sstatus.FS从Clean开始
 
     // stvec 寄存器保存陷入内核后执行的函数/指令的地址
