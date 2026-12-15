@@ -252,6 +252,7 @@ typedef struct proc
     int prio;           // 当前所在的级别 (0最高)
     int base_prio;      // 基础级别 (nice设置, 被提升时回到这里, fork继承)
     int64 slice_left;   // 当前级别剩余的时间片 (time计数器的周期数, 按实际运行时间扣除)
+    bool slice_expired; // 正要因为时间片用完而让出CPU (排队尾); 为假则是被抢占 (排队头)
     uint64 run_start;   // 这一次开始运行(或上一次记账)时time计数器的值
     uint64 cpu_time;    // 累计占用CPU的时间 (time计数器的周期数; 对外报告时换算成滴答)
     uint64 nsched;      // 被调度运行的次数

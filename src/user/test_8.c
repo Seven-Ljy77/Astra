@@ -6,6 +6,7 @@
 	A. 功能检查: nice / schedstat; 占用CPU的进程被降级, 睡眠的进程保持高优先级; 子进程继承基础优先级
 	B. 对照实验: 4个占满CPU的进程 + 1个不断睡眠/醒来的"交互"进程同时运行, 测量交互进程的唤醒延迟
 	   (make run PROG=test_8 与 make run PROG=test_8 SCHED=rr 的结果对照, 切换前先make clean)
+	C. 时间片不能靠睡眠刷新: 每次快用完时间片就睡1个滴答的进程同样会被降级, 不能比老实计算的进程多占CPU
 */
 #include "help.h"
 
@@ -155,6 +156,53 @@ void main(int argc, char *argv[])
 #ifndef SCHED_RR
 	check(worst < 2 * TICK_US, "MLFQ: sleep(1) of the interactive process never takes more than 2 ticks");
 #endif
+	/* C. 每次只用0.8个滴答就睡眠的进程: 用掉的时间要累计, 不能因为睡眠而重新得到完整的时间片 */
+	sys_close(fds[0]);
+	sys_pipe(fds);
+	if (sys_fork() == 0) {
+		int lowest = 0;
+		/* 5轮就应该降到2级; 期间最多遇到一次周期提升, 所以运行12轮, 取到过的最低级别 */
+		for (int i = 0; i < 12; i++) {
+			burn(80000);
+			sys_sleep(1);
+			schedstat_t cs = self_stat();
+			if (cs.prio > lowest)
+				lowest = cs.prio;
+		}
+		fprintf(STDOUT, "process that sleeps just before its slice ends: lowest level reached %d\n", lowest);
+		sys_exit(lowest >= 2 ? 0 : 1);
+	}
+	sys_wait(&status);
+#ifndef SCHED_RR
+	check(status == 0, "sleeping just before the slice ends does not avoid demotion");
+#endif
+
+	int pids[4];
+	for (int i = 0; i < 4; i++) {
+		if ((pids[i] = sys_fork()) == 0) {
+			while (1) {
+				burn(80000);
+				if (i >= 2)
+					sys_sleep(1);
+			}
+		}
+	}
+	sys_sleep(100);
+	int cpu[4];
+	for (int i = 0; i < 4; i++) {
+		sys_schedstat(pids[i], &st);
+		cpu[i] = (int)st.cpu_ticks;
+	}
+	for (int i = 0; i < 4; i++)
+		sys_kill(pids[i], SIGKILL);
+	for (int i = 0; i < 4; i++)
+		sys_wait(&status);
+	fprintf(STDOUT, "CPU ticks in 10 s: always computing %d %d, sleeping before the slice ends %d %d\n",
+		cpu[0], cpu[1], cpu[2], cpu[3]);
+#ifndef SCHED_RR
+	check(cpu[2] + cpu[3] <= cpu[0] + cpu[1], "they get no more CPU than processes that compute all the time");
+#endif
+
 	fprintf(STDOUT, fails == 0 ? "all checks passed\n" : "%d checks failed\n", fails);
 	sys_exit(fails == 0 ? 0 : 1);
 }

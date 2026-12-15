@@ -13,15 +13,18 @@
  *     时间片按实际运行时间扣除: 进程开始运行和离开CPU时读time计数器, 差值就是这次用掉的时间。
  *     早先的做法是每个时钟滴答把正在运行的进程扣掉整整一个滴答, 只运行了几毫秒就睡眠的进程,
  *     如果恰好被滴答"撞上", 也会被当成用完了0级的整个时间片而降级 (test_8偶尔因此失败)。
- *   - 进程因为等待I/O而睡眠时保持原来的级别; 被唤醒后放到本级队列的队头, 并给它一个新的时间片。
- *     所以交互进程(shell等)总是停留在高级队列, 响应快。
+ *   - 进程因为等待I/O而睡眠时保持原来的级别和剩余的时间片; 被唤醒后放到本级队列的队头。
+ *     每次只运行一小会儿的交互进程(shell等)很久才用完一个时间片, 所以通常停留在高级队列, 响应快。
+ *     时间片在同一级内累计扣除, 睡眠不会刷新它: 早先每次唤醒都给一个新的时间片, 一个进程只要在
+ *     时间片用完之前睡一下, 就能永远留在0级, 比老实计算的进程多占几倍的CPU (见docs/extensions/03-mlfq.md 3.12节)。
+ *   - 被更高级别的进程抢占的进程回到本级队列的队头, 接着用剩下的时间片; 用完时间片的才排到队尾。
  *   - 唤醒或新建了一个比某个核上正在运行的进程优先级更高的进程时, 向那个核(或者空闲核)发处理器间中断(IPI),
  *     对方在中断里让出CPU, 不必等到时间片用完。
  *   - 每隔BOOST_TICKS个滴答把所有进程提回它的基础级别, 防止低级队列的进程饿死。
  *   - 没有可运行进程的核执行wfi睡眠等待中断, 不再空转。
  * 编译时加 SCHED=rr 可以回到基础版本的调度器 (用于对照实验)。
  *
- * 并发: 所有队列、cpu_level[]以及proc_t里的调度字段(prio/base_prio/slice_left/qnext/cpu_time/nsched/run_start)
+ * 并发: 所有队列、cpu_level[]以及proc_t里的调度字段(prio/base_prio/slice_left/slice_expired/qnext/cpu_time/nsched/run_start)
  * 由sched_lk保护。加锁顺序固定为 进程锁(p->lk) -> sched_lk, 所以调度器取到队头之后必须先放开sched_lk, 再去拿进程锁。
  */
 #include "mod.h"
@@ -94,25 +97,41 @@ static void send_ipi(int hart)
     sbi_send_ipi(1UL << hart, 0);
 }
 
+// 用完了当前级别的时间片: 降一级(已经在最低级则不变), 得到新级别的完整时间片 (持有sched_lk)
+static void demote(proc_t *p)
+{
+    if (p->prio < NLEVEL - 1)
+        p->prio++;
+    p->slice_left = SLICE(p->prio);
+}
+
 /*
     进程变为RUNNABLE时加入就绪队列 (调用者持有p->lk, 并且已经把p->state设为RUNNABLE)
     SCHED_NEW:    新进程, 从基础级别开始, 排队尾
-    SCHED_WAKEUP: 睡眠被唤醒, 保持级别, 刷新时间片, 排队头
-    SCHED_YIELD:  被抢占或用完时间片(级别和时间片已经由sched_tick更新), 排队尾
+    SCHED_WAKEUP: 睡眠被唤醒, 保持级别和剩余的时间片, 排队头; 睡眠之前已经用完时间片的, 降一级并排队尾
+    SCHED_YIELD:  用完时间片的(级别和时间片已经由sched_tick更新)排队尾; 被抢占的排队头, 下次接着用剩下的时间片
+                  (如果被抢占也排队尾, 低级队列的进程每次被短暂抢占都会失去剩下的时间片, 让同级里刚醒来的进程占便宜)
 */
 void sched_make_runnable(proc_t *p, int reason)
 {
     int self = mycpuid();
     int target = -1;
+    bool at_head = false;
 
     spinlock_acquire(&sched_lk);
     if (reason == SCHED_NEW) {
         p->prio = p->base_prio;
         p->slice_left = SLICE(p->prio);
     } else if (reason == SCHED_WAKEUP) {
-        p->slice_left = SLICE(p->prio);
+        if (p->slice_left <= 0)
+            demote(p); // 在两次滴答之间用完时间片、又赶在滴答之前睡眠的, 在这里补上降级
+        else
+            at_head = true;
+    } else {
+        at_head = !p->slice_expired;
     }
-    q_push(p, reason == SCHED_WAKEUP);
+    p->slice_expired = false;
+    q_push(p, at_head);
 
     // 找一个正在运行更低优先级进程(或者空闲)的核, 让它尽快来调度
     if (reason != SCHED_YIELD) {
@@ -205,7 +224,7 @@ void sched_run_begin(proc_t *p)
 /*
     进程离开CPU (睡眠、让出、被抢占、退出): 扣除这次用掉的时间 (调度器持有p->lk)
     这里只扣时间不降级: p可能已经按原来的级别排进了队列。剩下的时间片(可能已经是负数)留到下一次运行时
-    由sched_tick处理; 睡眠的进程被唤醒时时间片会被刷新
+    由sched_tick处理, 睡眠的进程则在被唤醒时处理 (sched_make_runnable)
 */
 void sched_run_end(proc_t *p)
 {
@@ -221,9 +240,8 @@ bool sched_tick(proc_t *p)
     spinlock_acquire(&sched_lk);
     charge(p);
     if (p->slice_left <= 0) {
-        if (p->prio < NLEVEL - 1)
-            p->prio++;
-        p->slice_left = SLICE(p->prio);
+        demote(p);
+        p->slice_expired = true;
         yield = true;
     } else {
         yield = higher_waiting(p->prio);

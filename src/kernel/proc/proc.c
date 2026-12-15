@@ -294,6 +294,7 @@ proc_t *proc_alloc(mm_t *share_mm)
         p->qnext = NULL;
         p->prio = p->base_prio = 0;
         p->slice_left = 0;
+        p->slice_expired = false;
         p->cpu_time = 0;
         p->run_start = 0;
         p->nsched = 0;
