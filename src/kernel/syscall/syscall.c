@@ -80,6 +80,10 @@ static uint64 (*syscalls[])(void) = {
     [SYS_recvfrom] sys_recvfrom,
     [SYS_netinfo] sys_netinfo,
     [SYS_bind] sys_bind,
+    [SYS_connect] sys_connect,
+    [SYS_listen] sys_listen,
+    [SYS_accept] sys_accept,
+    [SYS_shutdown] sys_shutdown,
 #ifdef PANIC_TEST
     [SYS_panictest] sys_panictest,
 #endif

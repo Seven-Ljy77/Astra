@@ -420,6 +420,26 @@ int sys_bind(int fd, uint32 port)
 	return (int)syscall(SYS_bind, fd, port);
 }
 
+int sys_connect(int fd, netaddr_t *to, uint32 timeout)
+{
+	return (int)syscall(SYS_connect, fd, to, timeout);
+}
+
+int sys_listen(int fd, uint32 backlog)
+{
+	return (int)syscall(SYS_listen, fd, backlog);
+}
+
+int sys_accept(int fd, netaddr_t *from, uint32 timeout)
+{
+	return (int)syscall(SYS_accept, fd, from, timeout);
+}
+
+int sys_shutdown(int fd)
+{
+	return (int)syscall(SYS_shutdown, fd);
+}
+
 int sys_netinfo(netinfo_t *info)
 {
 	return (int)syscall(SYS_netinfo, info);

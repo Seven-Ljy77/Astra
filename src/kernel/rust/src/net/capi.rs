@@ -172,7 +172,12 @@ pub unsafe extern "C" fn rs_net_recvfrom(sock: i32, buf: *mut u8, cap: u32, from
 /// 连接建立之前返回 NET_EAGAIN, 由 C 一侧睡眠后用同样的参数再次调用
 #[no_mangle]
 pub unsafe extern "C" fn rs_net_connect(sock: i32, to: *const NetAddr) -> i64 {
-    code(with_net(|s, phy| s.tcp_connect(phy, sock as usize, *to)))
+    let mut r = with_net(|s, phy| s.tcp_connect(phy, sock as usize, *to));
+    if r == Err(NetErr::Again) {
+        // 对方是本机时, 回答在 with_net 返回之前就处理完了, 那次唤醒早于 C 一侧的睡眠: 再看一次结果
+        r = with_net(|s, phy| s.tcp_connect(phy, sock as usize, *to));
+    }
+    code(r)
 }
 
 #[no_mangle]

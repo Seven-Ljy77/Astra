@@ -156,6 +156,8 @@ uint32 file_read(file_t* file, uint32 len, uint64 dst, bool is_user_dst)
 		return 0;
 	if (file->type == FILE_TYPE_PIPE)
 		return pipe_read(file->pipe, len, dst, is_user_dst);
+	if (file->type == FILE_TYPE_SOCK)
+		return is_user_dst ? net_read(file->sock, len, dst) : 0;
 
 	inode_t *ip = file->ip;
 	uint32 read_len = 0;
@@ -183,6 +185,8 @@ uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src)
 		return 0;
 	if (file->type == FILE_TYPE_PIPE)
 		return pipe_write(file->pipe, len, src, is_user_src);
+	if (file->type == FILE_TYPE_SOCK)
+		return is_user_src ? net_write(file->sock, len, src) : 0;
 
 	inode_t *ip = file->ip;
 	uint32 write_len = 0;

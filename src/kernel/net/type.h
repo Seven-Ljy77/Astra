@@ -11,6 +11,7 @@
 /* 套接字类型 (sys_socket的参数) */
 #define SOCK_ICMP 1
 #define SOCK_UDP  2
+#define SOCK_TCP  3
 
 #define NET_NSOCK 32            // 套接字总数 (与Rust的N_SOCK一致)
 #define NET_MSG_MAX 1480        // 一个报文最多携带的字节数 (MTU - IP头部)
@@ -23,6 +24,9 @@
 #define NET_EMSGSIZE -5         // 一个报文放不下
 #define NET_EADDRINUSE -6       // 端口已经被占用
 #define NET_EREFUSED -7         // 对方的端口没有人接收
+#define NET_ERESET -8           // 连接被对方中断
+#define NET_ETIMEDOUT -9        // 反复重传都没有回应
+#define NET_ENOSPC -10          // 套接字或连接用完了
 
 /* 地址: 整数都是主机字节序, 例如10.0.2.2是0x0a000202 */
 typedef struct netaddr {

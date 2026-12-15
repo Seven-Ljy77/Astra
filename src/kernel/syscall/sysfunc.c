@@ -1163,6 +1163,17 @@ uint64 sys_panictest()
 
 /*---------------- 网络 (Astra拓展十五, 见net/net.c): 失败返回NET_E*错误码 ----------------*/
 
+/* 给新的套接字分配文件描述符; 分配不到时关闭它 */
+static uint64 sock_fd(file_t *file)
+{
+    uint32 fd = alloc_fd(file);
+    if (fd == (uint32)-1) {
+        file_close(file);
+        return (uint64)NET_ENOSPC;
+    }
+    return fd;
+}
+
 /*
     创建套接字
     uint32 type (SOCK_ICMP、SOCK_UDP)
@@ -1174,18 +1185,11 @@ uint64 sys_socket()
     arg_uint32(0, &type);
     file_t *file;
     int ret = net_open(type, &file);
-    if (ret < 0)
-        return (uint64)(int64)ret;
-    uint32 fd = alloc_fd(file);
-    if (fd == (uint32)-1) {
-        file_close(file);
-        return (uint64)NET_EINVAL;
-    }
-    return fd;
+    return ret < 0 ? (uint64)(int64)ret : sock_fd(file);
 }
 
 /*
-    绑定本地端口 (只用于UDP; 没有绑定的套接字使用创建时自动选好的端口)
+    绑定本地端口 (用于UDP和TCP; 没有绑定的套接字使用创建时自动选好的端口)
     uint32 fd, uint32 port (0表示保留自动选好的)
     成功返回端口号; 端口被占用返回NET_EADDRINUSE
 */
@@ -1200,7 +1204,7 @@ uint64 sys_bind()
 }
 
 /*
-    发送一个报文
+    发送一个报文 (TCP连接: 一段数据, 忽略to的内容, 等到全部放进发送缓冲区)
     uint32 fd, void *buf, uint32 len, netaddr_t *to
     返回发送的字节数; 成功不代表对方收到
 */
@@ -1222,7 +1226,7 @@ uint64 sys_sendto()
 /*
     接收一个报文
     uint32 fd, void *buf, uint32 len, netaddr_t *from (可以为NULL), uint32 timeout (滴答数, 0表示一直等)
-    返回报文的长度 (放不下的部分丢弃); 超时返回NET_EAGAIN, 被信号打断返回NET_EINTR
+    返回报文的长度 (放不下的部分丢弃; TCP连接留到下一次, 对方不再发送时返回0); 超时返回NET_EAGAIN, 被信号打断返回NET_EINTR
 */
 uint64 sys_recvfrom()
 {
@@ -1240,6 +1244,76 @@ uint64 sys_recvfrom()
     if (n >= 0 && uaddr != 0 && uvm_copyout(myproc()->mm->pgtbl, uaddr, (uint64)&from, sizeof(from)) < 0)
         return (uint64)NET_EINVAL;
     return n;
+}
+
+/*
+    建立TCP连接, 等到成功或失败才返回
+    uint32 fd, netaddr_t *to, uint32 timeout (滴答数, 0表示一直等, 协议自己约30秒后放弃)
+    成功返回0; 没有人监听返回NET_EREFUSED, 没有回应返回NET_ETIMEDOUT
+    先到timeout时返回NET_EAGAIN, 连接仍在继续, 可以用同样的地址再次调用
+*/
+uint64 sys_connect()
+{
+    file_t *file;
+    uint64 uaddr;
+    uint32 timeout;
+    netaddr_t to;
+    arg_uint64(1, &uaddr);
+    arg_uint32(2, &timeout);
+    if (arg_fd(0, NULL, &file) < 0 || file->type != FILE_TYPE_SOCK ||
+        uvm_copyin(myproc()->mm->pgtbl, (uint64)&to, uaddr, sizeof(to)) < 0)
+        return (uint64)NET_EINVAL;
+    return net_connect(file->sock, &to, timeout);
+}
+
+/*
+    开始在绑定的端口上接受TCP连接
+    uint32 fd, uint32 backlog (最多有多少个连接等待accept)
+*/
+uint64 sys_listen()
+{
+    file_t *file;
+    uint32 backlog;
+    arg_uint32(1, &backlog);
+    if (arg_fd(0, NULL, &file) < 0 || file->type != FILE_TYPE_SOCK)
+        return (uint64)NET_EINVAL;
+    return net_listen(file->sock, backlog);
+}
+
+/*
+    等待一个新连接, 返回它的文件描述符
+    uint32 fd, netaddr_t *from (对方的地址, 可以为NULL), uint32 timeout (滴答数, 0表示一直等)
+*/
+uint64 sys_accept()
+{
+    file_t *file, *conn;
+    uint64 uaddr;
+    uint32 timeout;
+    netaddr_t from;
+    arg_uint64(1, &uaddr);
+    arg_uint32(2, &timeout);
+    if (arg_fd(0, NULL, &file) < 0 || file->type != FILE_TYPE_SOCK)
+        return (uint64)NET_EINVAL;
+    int ret = net_accept(file->sock, &from, timeout, &conn);
+    if (ret < 0)
+        return (uint64)(int64)ret;
+    if (uaddr != 0 && uvm_copyout(myproc()->mm->pgtbl, uaddr, (uint64)&from, sizeof(from)) < 0) {
+        file_close(conn);
+        return (uint64)NET_EINVAL;
+    }
+    return sock_fd(conn);
+}
+
+/*
+    不再发送: 对方读完已经发出的数据之后读到文件结尾; 仍然可以接收
+    uint32 fd
+*/
+uint64 sys_shutdown()
+{
+    file_t *file;
+    if (arg_fd(0, NULL, &file) < 0 || file->type != FILE_TYPE_SOCK)
+        return (uint64)NET_EINVAL;
+    return net_shutdown(file->sock);
 }
 
 /*

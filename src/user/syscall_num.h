@@ -70,3 +70,7 @@
 #define SYS_recvfrom 65         // 接收一个报文, 可以设置超时
 #define SYS_netinfo 66          // 网络配置、统计与ARP缓存
 #define SYS_bind 67             // 绑定本地端口
+#define SYS_connect 68          // 建立TCP连接
+#define SYS_listen 69           // 开始接受TCP连接
+#define SYS_accept 70           // 取出一个新连接
+#define SYS_shutdown 71         // 不再发送, 仍然可以接收

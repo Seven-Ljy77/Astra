@@ -85,3 +85,7 @@ uint64 sys_sendto();
 uint64 sys_recvfrom();
 uint64 sys_netinfo();
 uint64 sys_bind();
+uint64 sys_connect();
+uint64 sys_listen();
+uint64 sys_accept();
+uint64 sys_shutdown();
