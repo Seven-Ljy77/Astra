@@ -268,6 +268,6 @@ all cpus halted
 | `test_20` | `O_TRUNC`、`O_APPEND`：清空后仍是同一个文件并归还数据块、并发追加、shell 重定向与 `cp` | [拓展十三](extensions/13-fs-semantics.md) |
 | `test_21` | 原子改名：覆盖已有目标、各种失败情形、跨目录、并发读者、反方向改名 | [拓展十三](extensions/13-fs-semantics.md) |
 | `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |
-| `test_22` | 网络：回环、参数检查、超时与信号、经过网卡向网关发回显请求、资源归还 | [拓展十五](extensions/15-network.md) |
+| `test_22` | 网络：回环、参数检查、超时与信号、UDP 与域名查询、经过网卡向网关发回显请求与下载文件、资源归还 | [拓展十五](extensions/15-network.md) |
 | `scripts/panictest.sh` | 四种内核 panic：打印原因与调用栈，之后所有核停下 | 第 7 节 |
 | `scripts/jobctl.sh` | 作业控制的按键测试：Ctrl-Z、`jobs`、`ps`、`bg`、`fg` | [拓展十一](extensions/11-job-control.md) |

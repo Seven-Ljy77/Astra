@@ -62,7 +62,7 @@ for n in $TESTS; do
         continue
     fi
     make clean > /dev/null 2>&1
-    if ! make build PROG=$t "${ARGS[@]}" > "$OUT/$t.build.log" 2>&1; then
+    if ! make -j"$(nproc)" build PROG=$t "${ARGS[@]}" > "$OUT/$t.build.log" 2>&1; then
         res=BUILD-FAIL
     else
         qemu_start "$log" run PROG=$t "${ARGS[@]}"

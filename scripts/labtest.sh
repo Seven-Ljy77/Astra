@@ -43,7 +43,7 @@ for t in $LABS; do
     raw=$OUT/lab_$t.raw
     start=$SECONDS
     make clean > /dev/null 2>&1
-    if ! make build TEST=$t "$@" > "$OUT/lab_$t.build.log" 2>&1; then
+    if ! make -j"$(nproc)" build TEST=$t "$@" > "$OUT/lab_$t.build.log" 2>&1; then
         printf 'TEST=%s  BUILD-FAIL\n' $t; failed=$((failed + 1)); continue
     fi
     qemu_start "$raw" run TEST=$t "$@"
