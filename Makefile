@@ -307,9 +307,13 @@ $(HOST_GCC): $(GCC_C) $(wildcard $(GCCPath)/*.h)
 	gcc -std=gnu11 -Wall -Werror -g -O1 -DGCC_HOST -o $@ $(GCC_C)
 
 # /demo程序的参照版本: <sys/stat.h>这样的头文件在sysroot里存放为sys_stat.h, 这里生成转发用的头文件
-$(TARGET)/ref/%.ref: $(SYSROOT)/demo/%.c $(SYSROOT)/lib/libc.c $(SYSROOT)/lib/crt0.s $(DISK_INCLUDE) $(USER_TEST_LD)
-	@mkdir -p $(REF_INC)/sys
-	@for h in stat wait; do echo "#include <sys_$$h.h>" > $(REF_INC)/sys/$$h.h; done
+REF_SYS_H = $(REF_INC)/sys/stat.h $(REF_INC)/sys/wait.h
+$(REF_SYS_H): $(REF_INC)/sys/%.h:
+	@mkdir -p $(dir $@)
+	@echo "#include <sys_$*.h>" > $@
+
+$(TARGET)/ref/%.ref: $(SYSROOT)/demo/%.c $(SYSROOT)/lib/libc.c $(SYSROOT)/lib/crt0.s $(DISK_INCLUDE) $(REF_SYS_H) $(USER_TEST_LD)
+	@mkdir -p $(dir $@)
 	$(CC) $(REF_CFLAGS) -T $(USER_TEST_LD) -e _start -s $(SYSROOT)/lib/crt0.s $< $(SYSROOT)/lib/libc.c -o $@
 
 # 汇编器交叉验证: 与GNU as逐字节比较 (需要宿主机的python3和riscv64 binutils)
