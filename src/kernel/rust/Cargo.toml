@@ -1,3 +1,4 @@
+# 来源: 本项目原创，拓展五。GPL v2。
 # Astra 内核的 Rust 部分 (Astra 拓展)
 # 编译成 no_std 静态库 libastra_rs.a, 由 Makefile 与 C 的 .o 一起链接进 kernel.elf。
 # 不依赖任何第三方 crate, 只使用 core。

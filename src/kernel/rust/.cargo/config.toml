@@ -1,3 +1,4 @@
+# 来源: 本项目原创，拓展五。GPL v2。
 # 目标: RISC-V 64 裸机, ABI 为 lp64d, 与 C 部分的 -march=rv64gc -mabi=lp64d 一致
 [build]
 target = "riscv64gc-unknown-none-elf"
