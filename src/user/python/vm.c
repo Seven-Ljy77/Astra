@@ -1622,6 +1622,16 @@ load:
 		NEXT;
 }
 
+/*
+	把当前位置以下的一段C栈清零。异常落地之后, 下面马上又会调用exec(), 它的栈帧与刚刚放弃的那个重叠,
+	没有初始化的位置还留着旧的对象指针; 回收器会保守地认为它们仍在使用 (内存用尽后就再也腾不出空间)
+*/
+static __attribute__((noinline)) void clear_dead_stack(void)
+{
+	volatile char buf[4096];
+	mzero((void *)buf, sizeof(buf));
+}
+
 /* 执行当前栈帧; pending不为0时先在它停下的位置抛出这个异常 */
 static __attribute__((noinline)) Val run(Val pending)
 {
@@ -1638,6 +1648,7 @@ static __attribute__((noinline)) Val run(Val pending)
 		bool quiet = G.reraise;
 		G.reraise = false;
 		G.nactive = j.nactive;
+		clear_dead_stack();
 		for (;;) {
 			Frame *f = G.frame;
 			if (!quiet)
@@ -1647,6 +1658,9 @@ static __attribute__((noinline)) Val run(Val pending)
 				f->nblock--;
 				f->sp = f->block[f->nblock].sp;
 				STACK(f)[f->sp++] = e;
+				/* 清掉弹出的操作数: 回收器扫描整个栈帧, 留着它们会让已经没用的对象 (可能很大) 无法回收 */
+				for (int i = f->sp; i < f->code->nstack; i++)
+					STACK(f)[i] = 0;
 				f->pc = f->code->op + f->block[f->nblock].pc;
 				G.ftop = f->gen ? j.ftop : (char *)(f->fast + f->code->nfast + f->code->nstack); // 放弃还没有进入的栈帧
 				break;

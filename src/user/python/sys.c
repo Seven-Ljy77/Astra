@@ -167,19 +167,24 @@ int os_listdir(const char *path, void (*each)(const char *name))
 	uint32 fd = sys_open((char *)path, OPEN_READ);
 	if (fd == (uint32)-1)
 		return -1;
-	static dentry_t de[64];
-	char name[61];
-	uint32 n;
-	int total = 0;
-	while ((n = sys_get_dentries(fd, de, sizeof(de))) > 0 && n != (uint32)-1) {
-		for (uint32 i = 0; i < n / sizeof(dentry_t); i++) {
-			mcopy(name, de[i].name, 60);
-			name[60] = 0;
-			if (name[0])
-				each(name), total++;
-		}
+	/* 每次调用都从目录的开头读起, 所以缓冲区必须放得下全部目录项: 装满了就加倍重来 */
+	dentry_t *de;
+	uint32 n, cap = 64;
+	while (1) {
+		de = gc_atomic(cap * sizeof(dentry_t));
+		n = sys_get_dentries(fd, de, cap * sizeof(dentry_t));
+		if (n == (uint32)-1 || n < cap * sizeof(dentry_t))
+			break;
+		cap *= 2;
 	}
 	sys_close(fd);
+	int total = n == (uint32)-1 ? 0 : (int)(n / sizeof(dentry_t));
+	for (int i = 0; i < total; i++) {
+		char name[61];
+		mcopy(name, de[i].name, 60);
+		name[60] = 0;
+		each(name);
+	}
 	return total ? 0 : -1; // 目录里至少有"."; 一项也没有说明它不是目录
 }
 bool os_isatty(int fd)

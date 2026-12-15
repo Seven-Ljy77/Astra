@@ -1,0 +1,37 @@
+H d llo dlroW ,olleH Hlo ol World   12
+HELLO, WORLD hello, world hELLO, wORLD Hello, World Hello world A-B C
+4 8 -1 7 3 HeLLo, World True True
+'a\tb\n\'"\\ \x00\x7f' "it's" 'say "hi"' A中😀A
+['a', 'b', 'c'] ['a', 'b', '', 'c'] ['a', 'b', 'c d'] ['a b', 'c', 'd'] ['a,b', 'c'] [] ['']
+['a', 'b', 'c'] ('a', '=', 'b=c') ('a=b', '=', 'c') ('abc', '', '')
+[ hi ] [hi ] [  hi]
+a-b-c 01234 ababab xyxy 
+007 -007 ab...|    ab| **ab* *abc**
+True True True True False True False True True
+中文abc字符串 8 中 文ab 串符字cba文中 5 4 ['中', '文', 'a'] 20013 文 **中文abc字符串**
+True False True True False True True
+42    42|42   |00042 +42 ff FF 0xff 10 s 'r' c %
+1-002 1 [1, 2] 12.35%     3 abc
+1 2 2 1 1 5 7     1|2    |  3   {}
+   'a' 3.14
+1,234,567 1_234_567 3.14      3.142 12d687 0b100101101011010000111    1234567 ab x=3.1 n = 1234567 {}
+1,234,567.89 25.6% -0005 +5  5 ***x*** True 1 None [1, 'a']
+nested 1234567 1234567 8 1
+12345.7 1e+10 1e-05 0.0001 1.23457e+08 3.0 3.0 1.23e+06 1e+20 100000.0
+dead_beef 0,001,234 -001,234 1,000,000.0    +12,345|
+xyxy a   b x x
+121.5None[1, 'x'](1,){}set()
+'\u4e2da' abc -a-b-c- bba
+raw\nconcatmoretriple
+line
+TypeError can only concatenate str (not "int") to str
+IndexError string index out of range
+TypeError unsupported operand type(s) for -: 'str' and 'str'
+TypeError %d format: a real number is required, not str
+TypeError not enough arguments for format string
+TypeError not all arguments converted during string formatting
+IndexError Replacement index 0 out of range for positional args tuple
+ValueError substring not found
+ValueError Unknown format code 'd' for object of type 'str'
+TypeError sequence item 0: expected str instance, int found
+ValueError invalid literal for int() with base 10: 'x'

@@ -1,0 +1,51 @@
+(1, 2, (), 3, 4, {}) (1, 2, (3, 4), 5, 4, {'e': 6}) (1, 2, (3,), 1, 4, {'z': 2}) (2, 1, (), 3, 4, {})
+6 10
+[1, 2] [1, 2]
+TypeError g() missing 2 required positional arguments: 'b' and 'c'
+TypeError g() takes 3 positional arguments but 4 were given
+TypeError g() got some positional-only arguments passed as keyword arguments: 'a, b'
+TypeError f() missing 1 required keyword-only argument: 'c'
+TypeError f() missing 1 required positional argument: 'a'
+TypeError g() got an unexpected keyword argument 'x'
+TypeError g() got multiple values for argument 'c'
+TypeError deflt() missing 1 required positional argument: 'x'
+TypeError deflt() takes from 1 to 2 positional arguments but 3 were given
+TypeError errors.<locals>.<lambda>.<locals>.<lambda>() takes 0 positional arguments but 1 was given
+TypeError len() takes exactly one argument (0 given)
+TypeError len() takes exactly one argument (2 given)
+NameError name 'undefined_name' is not defined
+6
+[2, 2, 2]
+[0, 1, 2]
+10
+local variable 'total2' referenced before assignment
+call inner (2,) {'b': 3}
+in add (2,) {'b': 3}
+5 inner
+2584
+900
+RecursionError maximum recursion depth exceeded
+got hello
+0 1 2
+gen closed
+stop done
+gen closed
+[] default
+gen closed
+inner returned done
+[0, 1, 'a', 'b', 1, 2]
+caught boom
+2 1
+KeyError 'k'
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]
+285 (3, 'bbb') [0, 1, 2]
+n is 6
+[1, 2, 1] [0, 1, 2, 3] 3
+((1,), {'x': 2}) 15
+[1, 2, 1, 3, 1, 2, 1, 4, 1, 2, 1, 3, 1, 2, 1]
+(3, [1, 2, 3])
+[('a', 1), ('b', 2), ('c', 3)]
+TypeError
+generator raised StopIteration
+7 [0, 1, 2] 11
+49

@@ -81,6 +81,14 @@ GCC_C    = $(wildcard $(GCCPath)/*.c)
 GCC_OBJ  = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(GCC_C))
 GCC_ELF  = $(TARGET)/user/gcc.elf
 DISK_BIN_ELF += $(GCC_ELF)
+# Astra的Python解释器 (Astra拓展十六): src/user/python下的多个文件, 链接成/bin/python
+PYPath   = $(UserPath)/python
+PY_C     = $(wildcard $(PYPath)/*.c)
+PY_OBJ   = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(PY_C))
+PY_ELF   = $(TARGET)/user/python.elf
+DISK_BIN_ELF += $(PY_ELF)
+# 宿主机版本的python (同一份源码), 用来与CPython对比输出
+HOST_PY  = $(TARGET)/host/python
 # gcc在Astra里用到的文本文件: 头文件放/include, crt0.s和libc.c放/lib;
 # /demo是示例程序源码, /cctest是编译器测试用例 (test_12、test_13使用)
 SYSROOT     = $(UserPath)/sysroot
@@ -88,6 +96,9 @@ DISK_INCLUDE = $(wildcard $(SYSROOT)/include/*.h)
 DISK_LIB     = $(wildcard $(SYSROOT)/lib/*)
 DISK_DEMO    = $(wildcard $(SYSROOT)/demo/*)
 DISK_CCTEST  = $(wildcard $(SYSROOT)/cctest/*)
+# /pylib是用Python写的标准库模块, /pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
+DISK_PYLIB   = $(wildcard $(SYSROOT)/pylib/*.py)
+DISK_PYTEST  = $(wildcard $(SYSROOT)/pytest/*)
 # 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
 HOST_GCC = $(TARGET)/host/gcc
 # 对比测试 (test_14): /demo下的每个程序再用宿主机上真正的riscv64 gcc编译一份 (同样的libc.c、crt0.s和头文件),
@@ -141,6 +152,7 @@ else
 MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
 MKFS_FILES += -d include $(DISK_INCLUDE) -d lib $(DISK_LIB)
 MKFS_FILES += $(if $(DISK_DEMO),-d demo $(DISK_DEMO)) $(if $(DISK_CCTEST),-d cctest $(DISK_CCTEST))
+MKFS_FILES += -d pylib $(DISK_PYLIB) -d pytest $(DISK_PYTEST)
 endif
 ifneq ($(filter 2 3,$(TEST)),)
 CFLAGS += -DFS_TEST_BUFFER
@@ -192,7 +204,7 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 # 引入编译器生成的依赖文件(.d)
 # CFLAGS中的-MD会为每个.o生成同名的.d文件, 里面记录了该目标文件依赖的所有头文件
 # 不引入它们的话, 修改头文件(例如timer/type.h中的INTERVAL)不会触发重新编译
--include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d) $(GCC_OBJ:.o=.d)
+-include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d) $(GCC_OBJ:.o=.d) $(PY_OBJ:.o=.d)
 
 .PHONY: cr
 cr:
@@ -220,7 +232,7 @@ run-keep: build
 	$(QEMU) $(QEMUOPTS)
 
 # 调试目标：启动带GDB调试的QEMU
-debug: $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF) $(DEMO_REF) .gdbinit
+debug: $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF) .gdbinit
 	$(MKFS) $(DISKIMG) $(MKFS_FILES)
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
 else
@@ -230,7 +242,7 @@ run run-keep debug:
 endif
 
 # 构建目标：创建输出目录并编译内核
-build: $(TARGET) $(ELFKernel) $(MKFS) $(FSCK) $(USER_TEST_ELF) $(GCC_ELF) $(DEMO_REF)
+build: $(TARGET) $(ELFKernel) $(MKFS) $(FSCK) $(USER_TEST_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF)
 ifeq ($(PLATFORM),vf2)
 build: $(NakedKernel)
 endif
@@ -250,6 +262,7 @@ $(TARGET):
 	@mkdir -p $(TARGET)/kernel/syscall
 	@mkdir -p $(TARGET)/user
 	@mkdir -p $(TARGET)/user/gcc
+	@mkdir -p $(TARGET)/user/python
 	@mkdir -p $(TARGET)/mkfs
 
 # 编译规则：将汇编文件(.S)编译为目标文件(.o)
@@ -283,6 +296,22 @@ $(TARGET)/user/%.elf: $(TARGET)/user/%.o $(USER_LIB_OBJ) $(USER_TEST_LD)
 # 链接gcc: 多个目标文件 + 用户库 (同样使用user_test.ld)
 $(GCC_ELF): $(GCC_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
 	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $(GCC_OBJ) $(USER_LIB_OBJ) -o $@
+
+# 解释器: 用-O2编译 (它的速度直接决定Python程序的速度); 允许把不同类型的指针互相转换
+# -ffp-contract=off: riscv有乘加指令, 合并后的舍入次数不同, 会破坏fmath.c里的误差计算
+$(PY_OBJ): CFLAGS += -O2 -fomit-frame-pointer -fno-strict-aliasing -fwrapv -ffp-contract=off -DPY_LIB='"/pylib"'
+$(PY_ELF): $(PY_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
+	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $(PY_OBJ) $(USER_LIB_OBJ) -o $@
+
+# 宿主机版本的python: make python-host 之后可以在Linux上运行 target/qemu/host/python
+# make python-check: 用宿主机的CPython (3.10) 检查每个测试程序的输出与预期输出相同
+.PHONY: python-host python-check
+python-host: $(HOST_PY)
+$(HOST_PY): $(PY_C) $(wildcard $(PYPath)/*.h)
+	@mkdir -p $(dir $@)
+	gcc -std=gnu11 -Wall -Werror -g -O2 -fno-strict-aliasing -fwrapv -fno-builtin -DPY_HOST -DPY_LIB='"$(abspath $(SYSROOT)/pylib)"' -o $@ $(PY_C)
+python-check: $(HOST_PY)
+	scripts/pycheck.sh $(HOST_PY)
 
 # 宿主机版本的gcc: make gcc-host 之后可以在Linux上运行
 #   target/qemu/host/gcc --sysroot=src/user/sysroot hello.c -o hello
