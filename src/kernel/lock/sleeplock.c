@@ -13,6 +13,7 @@ void sleeplock_init(sleeplock_t *lk, char *name)
     lk->locked = 0;
     lk->name = name;
     lk->pid = 0;
+    lk->waiters = 0;
 }
 
 // 检查当前进程是否持有睡眠锁
@@ -36,22 +37,30 @@ void sleeplock_acquire(sleeplock_t *lk)
 {
     spinlock_acquire(&lk->lock);
 
-    while (lk->locked)
+    while (lk->locked) {
+        lk->waiters++; // 由lk->lock保护: 释放者看到0时, 一定没有人睡在这把锁上
         proc_sleep(lk, &lk->lock);
-    
+        lk->waiters--;
+    }
+
     lk->locked = 1;
     lk->pid = myproc()->pid;
     spinlock_release(&lk->lock);
 }
 
-// 释放睡眠锁, 唤醒其他等待睡眠锁的进程
+/*
+    释放睡眠锁, 唤醒其他等待睡眠锁的进程
+    proc_wakeup要逐个锁住进程表的每一项, 而绝大多数释放没有人在等 (每读写一个磁盘块都要获取、释放
+    inode和buffer的睡眠锁), 所以只在有等待者时才唤醒 (Astra拓展)
+*/
 void sleeplock_release(sleeplock_t *lk)
 {
     spinlock_acquire(&lk->lock);
 
     lk->locked = 0;
     lk->pid = 0;
-    proc_wakeup(lk);
+    if (lk->waiters > 0)
+        proc_wakeup(lk);
 
     spinlock_release(&lk->lock);
 }

@@ -20,4 +20,5 @@ typedef struct sleeplock
     int locked;      // 是否上锁
     char *name;      // 锁的名字
     int pid;         // 持有该锁的进程ID
+    int waiters;     // 正在等待这把锁的进程数 (Astra拓展)
 } sleeplock_t;
