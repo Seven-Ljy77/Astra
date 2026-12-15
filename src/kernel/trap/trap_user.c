@@ -125,7 +125,7 @@ void trap_user_return()
     proc_t *proc = myproc();
 
     proc->tf->user_to_kern_satp = r_satp();
-    proc->tf->user_to_kern_sp = proc->kstack + PGSIZE;
+    proc->tf->user_to_kern_sp = proc->kstack + KSTACK_SIZE;
     proc->tf->user_to_kern_trapvector = (uint64)trap_user_handler;
     proc->tf->user_to_kern_hartid = r_tp();
 

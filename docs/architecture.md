@@ -14,7 +14,7 @@ flowchart TB
         SH["sh / vim / ls cat grep ...<br/>src/user"]
         GCC["gcc 编译器<br/>src/user/gcc"]
         LIBC["系统调用封装 syscall.c<br/>磁盘上的 libc.c"]
-        TEST["test_1 ~ test_21"]
+        TEST["test_1 ~ test_22"]
     end
 
     subgraph K["内核 (S-mode)"]
@@ -26,17 +26,20 @@ flowchart TB
             PROC["proc：进程、MLFQ 调度、exec、信号"]
             MEM["mem：物理页、内核/用户页表、COW 与懒分配、mmap"]
             FS["fs：文件 → inode/目录 → 日志 → buffer → virtio，管道、设备文件"]
+            NET["net：virtio 网卡、套接字"]
         end
         LIB["lib：uart、console、printf、字符串"]
         LOCK["lock：自旋锁、睡眠锁"]
-        RUST["rust：no_std 静态库（ELF 校验、kprintln!）"]
+        RUST["rust：no_std 静态库（ELF 校验、网络协议栈、kprintln!）"]
     end
 
-    HW["QEMU virt：OpenSBI、UART 16550、PLIC、virtio-blk、2 个 hart"]
+    HW["QEMU virt：OpenSBI、UART 16550、PLIC、virtio-blk、virtio-net、2 个 hart"]
 
     U -- "ecall" --> TRAP
     TRAP --> SYS --> CORE
     PROC --> RUST
+    NET --> RUST
+    NET -- "MMIO / 中断" --> HW
     CORE --> LIB
     CORE --> LOCK
     FS -- "MMIO / 中断" --> HW
@@ -55,7 +58,8 @@ flowchart TB
 | `src/kernel/proc` | 进程表、fork/exit/wait、睡眠与唤醒、调度器、exec、信号、线程与 futex | `proc.c` `sched.c` `exec.c` `signal.c` `thread.c` `swtch.S` | lab4~6、lab9、拓展三/四/七/十一/十二 |
 | `src/kernel/syscall` | 系统调用表与参数读取 | `syscall.c` `sysfunc.c` | lab5 起 |
 | `src/kernel/fs` | 磁盘驱动、块缓冲、日志、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `log.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二/九/十/十三 |
-| `src/kernel/rust` | Rust 部分：ELF 解析、输出与 panic 桥接 | `src/elf.rs` `src/console.rs` | 拓展五/六 |
+| `src/kernel/net` | 网卡驱动、套接字与内核其他部分的连接 | `virtio_net.c` `net.c` | 拓展十五 |
+| `src/kernel/rust` | Rust 部分：ELF 解析、网络协议栈、输出与 panic 桥接 | `src/elf.rs` `src/net/` `src/console.rs` | 拓展五/六/十五 |
 | `src/user` | initcode、系统调用封装、shell 与工具、测试程序 | `initcode.c` `syscall.c` `sh.c` `vim.c` `thread.c` `test_*.c` | lab4 起、拓展二/四/七/九/十一/十二 |
 | `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `asm.c` `elf.c` | 拓展八 |
 | `src/user/sysroot` | 磁盘上的头文件、C 库、示例与编译器测试 | `include/` `lib/libc.c` `demo/` `cctest/` | 拓展八 |
@@ -98,9 +102,9 @@ OpenSBI (M-mode)
 
 ### 3.2 内核虚拟地址空间（`mem/kvm.c`）
 
-- `KERNEL_BASE ~ ALLOC_END` 与 MMIO（UART `0x1000_0000`、virtio `0x1000_1000`、PLIC `0x0c00_0000`）都是**恒等映射**，所以内核可以直接用物理地址访问任何页。
+- `KERNEL_BASE ~ ALLOC_END` 与 MMIO（UART `0x1000_0000`、磁盘 `0x1000_1000`、网卡 `0x1000_2000`、PLIC `0x0c00_0000`）都是**恒等映射**，所以内核可以直接用物理地址访问任何页。
 - `TRAMPOLINE`（`VA_MAX - 4KB`）映射 `trampoline.S` 所在的页。
-- 每个进程槽位 `i` 的内核栈映射在 `KSTACK(i) = TRAPFRAME - (i + 1) × 8KB`，只映射一页，下面空出一页作为保护页，栈溢出会立即缺页。
+- 每个进程槽位 `i` 的内核栈映射在 `KSTACK(i) = TRAPFRAME - (i + 1) × 12KB`，映射两页，下面空出一页作为保护页，栈溢出会立即缺页。
 
 ### 3.3 用户虚拟地址空间（`mem/type.h`，`VA_MAX = 2^38`）
 
@@ -209,7 +213,7 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 
 ### 6.3 磁盘映像的内容
 
-`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc）、`/test`（test_1 ~ test_21）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试），`/dev` 由内核启动时创建。
+`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc）、`/test`（test_1 ~ test_22）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试），`/dev` 由内核启动时创建。
 
 ## 7 出错时：panic 与调用栈
 
@@ -264,5 +268,7 @@ all cpus halted
 | `test_20` | `O_TRUNC`、`O_APPEND`：清空后仍是同一个文件并归还数据块、并发追加、shell 重定向与 `cp` | [拓展十三](extensions/13-fs-semantics.md) |
 | `test_21` | 原子改名：覆盖已有目标、各种失败情形、跨目录、并发读者、反方向改名 | [拓展十三](extensions/13-fs-semantics.md) |
 | `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |
+| `test_22` | 网络：回环、参数检查、超时与信号、UDP、TCP 与域名查询、经过网卡向网关发回显请求与下载文件、资源归还 | [拓展十五](extensions/15-network.md) |
 | `scripts/panictest.sh` | 四种内核 panic：打印原因与调用栈，之后所有核停下 | 第 7 节 |
+| `scripts/nettest.sh` | 宿主机与 Astra 用 HTTP 互传文件 | [拓展十五](extensions/15-network.md) |
 | `scripts/jobctl.sh` | 作业控制的按键测试：Ctrl-Z、`jobs`、`ps`、`bg`、`fg` | [拓展十一](extensions/11-job-control.md) |

@@ -151,7 +151,7 @@ void trap_kernel_handler()
     w_sstatus(sstatus);
 }
 
-// 外设中断处理 (基于PLIC): 识别并处理UART中断和磁盘中断
+// 外设中断处理 (基于PLIC): 识别并处理UART、磁盘和网卡中断
 void external_interrupt_handler()
 {
     int irq = plic_claim();
@@ -164,7 +164,10 @@ void external_interrupt_handler()
         case VIRTIO_IRQ:
             virtio_disk_intr();
             break;
-        
+        case VIRTIO_NET_IRQ:
+            net_intr();
+            break;
+
         default:
             break;
     }

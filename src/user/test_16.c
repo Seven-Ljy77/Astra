@@ -91,7 +91,7 @@ void main(int argc, char *argv[])
 
 	uint32 go[2];
 	sys_pipe(go);
-	int nchild = 0;
+	int nchild = 0, pids[MAX_CHILD];
 	while (nchild < MAX_CHILD) {
 		int pid = sys_fork();
 		if (pid < 0)
@@ -111,7 +111,7 @@ void main(int argc, char *argv[])
 			sys_sleep(5);
 			sys_exit(0);
 		}
-		nchild++;
+		pids[nchild++] = pid;
 	}
 	memstat_t s3 = stat();
 	fprintf(STDOUT, "fork failed after %d children, free kernel pages %d\n", nchild, s3.free_kernel_pages);
@@ -122,7 +122,17 @@ void main(int argc, char *argv[])
 
 	/* 3. 内存耗尽时的缺页: 只终止申请不到内存的进程 */
 	sys_close(go[0]);
-	for (int i = 0; i < nchild; i++)
+	/*
+		这时可能只剩几个内核页, 同时放行的话有可能谁也不够用 (被终止的进程要等父进程回收才归还页表)。
+		先结束两个子进程, 腾出几十页, 再让一个子进程单独先运行: 它一定能完成; 剩下的不够其余子进程都用
+	*/
+	for (int i = 0; i < 2; i++) {
+		sys_kill(pids[--nchild], SIGKILL);
+		sys_waitpid(pids[nchild], NULL, 0);
+	}
+	sys_write(go[1], 1, "g");
+	sys_sleep(2);
+	for (int i = 1; i < nchild; i++)
 		sys_write(go[1], 1, "g");
 	sys_close(go[1]);
 	int killed = 0, done = 0, other = 0;

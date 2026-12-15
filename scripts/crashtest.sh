@@ -32,7 +32,7 @@ boot() { # $1 = make 目标  $2 = 命令  $3 = 日志  $4 = 结束标志  $5 = �
 }
 
 make clean >/dev/null 2>&1
-make build CRASH=1 FSLOG=$LOG >/dev/null 2>&1 || { echo "build failed"; exit 1; }
+make -j"$(nproc)" build CRASH=1 FSLOG=$LOG >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 
 # 先跑一遍不断电的, 得到写盘总数
 make -s disk CRASH=1 FSLOG=$LOG >/dev/null 2>&1

@@ -12,6 +12,8 @@ void plic_init()
     *(volatile uint32 *)(PLIC_PRIORITY(UART_IRQ)) = 1;
     // 设置磁盘(virtio)中断优先级
     *(volatile uint32 *)(PLIC_PRIORITY(VIRTIO_IRQ)) = 1;
+    // 设置网卡(virtio)中断优先级
+    *(volatile uint32 *)(PLIC_PRIORITY(VIRTIO_NET_IRQ)) = 1;
 }
 
 // PLIC核心初始化
@@ -24,9 +26,10 @@ void plic_inithart()
     for (int word = 0; word < 5; word++)
         enable[word] = 0;
 #endif
-    // 同时使能UART和磁盘两个中断源 (VIRTIO_IRQ和UART_IRQ都小于32, 位于同一个32位寄存器内)
+    // 使能UART、磁盘和网卡的中断 (编号都小于32, 位于同一个32位寄存器内)
     enable[UART_IRQ / 32] |= 1u << (UART_IRQ % 32);
     enable[VIRTIO_IRQ / 32] |= 1u << (VIRTIO_IRQ % 32);
+    enable[VIRTIO_NET_IRQ / 32] |= 1u << (VIRTIO_NET_IRQ % 32);
     // 设置响应阈值
     *(volatile uint32 *)PLIC_SPRIORITY(hartid) = 0;
 }

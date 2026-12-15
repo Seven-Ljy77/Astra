@@ -144,6 +144,7 @@ void kvm_init()
     // 要映射的区域：
     // UART : 0x10000000ul(UART_BASE) ~ (UART_BASE + PGSIZE)
     // VIRTIO : 0x10001000ul(VIRTIO_BASE) ~ (VIRTIO_BASE + PGSIZE) 虚拟磁盘的寄存器
+    // VIRTIO_NET : 下一页, 虚拟网卡的寄存器
     // PLIC : 0x0c000000ul(PLIC_BASE) ~ 0x0c000000ul + 0x04000000ul(PLIC_BASE + PLIC_SIZE)
     // 内核代码 : KERNEL_BASE ~ KERNEL_DATA
     // 内核数据 : KERNEL_DATA ~ ALLOC_BEGIN
@@ -155,6 +156,7 @@ void kvm_init()
 
     kvm_map(kernel_pgtbl , (uint64)UART_BASE , (uint64)UART_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
     kvm_map(kernel_pgtbl , (uint64)VIRTIO_BASE , (uint64)VIRTIO_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
+    kvm_map(kernel_pgtbl , (uint64)VIRTIO_NET_BASE , (uint64)VIRTIO_NET_BASE , (uint64)PGSIZE , PTE_R | PTE_W);
     kvm_map(kernel_pgtbl , (uint64)PLIC_BASE , (uint64)PLIC_BASE , (uint64)PLIC_SIZE , PTE_R | PTE_W);
     kvm_map(kernel_pgtbl , (uint64)KERNEL_BASE , (uint64)KERNEL_BASE , (uint64)KERNEL_DATA - (uint64)KERNEL_BASE , PTE_R | PTE_X);
     kvm_map(kernel_pgtbl , (uint64)KERNEL_DATA , (uint64)KERNEL_DATA , (uint64)ALLOC_END - (uint64)KERNEL_DATA , PTE_R | PTE_W);
@@ -162,10 +164,12 @@ void kvm_init()
     // 还要映射 trampoline 和 KSTACK(0)
     kvm_map(kernel_pgtbl , (uint64)TRAMPOLINE , (uint64)trampoline , (uint64)PGSIZE , PTE_R | PTE_X);
 
-    // 为每个进程创建独立的内核栈映射
+    // 为每个进程创建独立的内核栈映射 (下方一页不映射, 溢出时立即出错)
     for (int i = 0; i < N_PROC; i++) {
-        void *kstack = pmem_alloc(true);
-        kvm_map(kernel_pgtbl , (uint64)KSTACK(i) , (uint64)kstack , (uint64)PGSIZE , PTE_R | PTE_W);
+        for (int j = 0; j < KSTACK_PAGES; j++) {
+            void *kstack = pmem_alloc(true);
+            kvm_map(kernel_pgtbl , (uint64)KSTACK(i) + j * PGSIZE , (uint64)kstack , (uint64)PGSIZE , PTE_R | PTE_W);
+        }
     }
 
 }

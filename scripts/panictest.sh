@@ -19,7 +19,7 @@ check() { # $1 = 说明, 其余是命令
 }
 
 make clean > /dev/null 2>&1
-if ! make build PANIC_TEST=1 > "$OUT/build.log" 2>&1; then
+if ! make -j"$(nproc)" build PANIC_TEST=1 > "$OUT/build.log" 2>&1; then
     echo "build failed, see $OUT/build.log"; exit 1
 fi
 

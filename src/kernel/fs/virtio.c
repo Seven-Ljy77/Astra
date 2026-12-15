@@ -207,11 +207,12 @@ void virtio_disk_rw(buffer_t *b, bool write)
     // format the three descriptors.
     // qemu's virtio-blk.c reads them.
 
+    // 内核栈的两页物理上不一定相邻, 所以按16字节对齐, 保证它不会跨页 (只翻译一次地址)
     struct virtio_blk_outhdr {
         uint32 type;
         uint32 reserved;
         uint64 sector;
-    } buf0;
+    } __attribute__((aligned(16))) buf0;
 
     if (write)
         buf0.type = VIRTIO_BLK_T_OUT; // write the disk

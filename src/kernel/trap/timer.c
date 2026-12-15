@@ -41,6 +41,7 @@ void timer_update(void)
 
     // 在放开时钟锁之后再处理控制台: cons_wait持有cons.lk时会读时钟(加锁顺序 cons.lk -> 时钟锁)
     cons_timer_tick();
+    net_timer_tick(); // ARP重试、带超时的接收
 }
 
 // 获取当前的滴答数

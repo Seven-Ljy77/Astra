@@ -146,6 +146,45 @@ typedef struct schedstat {
     uint64 nsched;      // 被调度运行的次数
 } schedstat_t;
 
+/* 网络 (Astra拓展十五, 与内核net/type.h中的定义相同) */
+#define SOCK_ICMP 1             // 收发ICMP回显报文 (ping)
+#define SOCK_UDP  2
+#define SOCK_TCP  3             // 建立连接之后可以用read/write操作
+#define NET_MSG_MAX 1480        // 一个报文最多携带的字节数 (UDP再减去8字节的头部)
+
+#define NET_EINVAL   -1         // 参数错误
+#define NET_EAGAIN   -2         // 超时, 没有数据
+#define NET_EINTR    -3         // 等待被信号打断
+#define NET_EUNREACH -4         // 没有网卡, 到不了这个地址
+#define NET_EMSGSIZE -5         // 一个报文放不下
+#define NET_EADDRINUSE -6       // 端口已经被占用
+#define NET_EREFUSED -7         // 对方的端口没有人接收
+#define NET_ERESET   -8         // 连接被对方中断
+#define NET_ETIMEDOUT -9        // 反复重传都没有回应
+#define NET_ENOSPC   -10        // 套接字或连接用完了
+
+#define IP4(a, b, c, d) ((uint32)(a) << 24 | (uint32)(b) << 16 | (uint32)(c) << 8 | (uint32)(d))
+
+typedef struct netaddr {        // 整数都是主机字节序
+    uint32 ip;
+    uint16 port;
+    uint16 ttl;                 // 收到的报文的TTL (发送时忽略)
+} netaddr_t;
+
+typedef struct netinfo {
+    uint32 ip, netmask, gateway, dns;
+    uint8 mac[6];
+    uint8 up;                   // 有网卡
+    uint8 nsock;                // 正在使用的套接字数
+    uint64 rx_frames, tx_frames, rx_dropped, tx_dropped;
+    struct {
+        uint32 ip;
+        uint8 mac[6];
+        uint8 state;            // 0 空闲, 1 等待应答, 2 有效
+        uint8 pad;
+    } arp[8];
+} netinfo_t;
+
 /* 第一类: 系统调用函数 */
 
 uint64 sys_brk(uint64 new_heap_top);
@@ -203,6 +242,22 @@ int    sys_gettid(void);
 #define FUTEX_WAIT 0
 #define FUTEX_WAKE 1
 int    sys_futex(volatile int *addr, int op, int val);
+int    sys_socket(uint32 type);
+int    sys_sendto(int fd, void *buf, uint32 len, netaddr_t *to);
+int    sys_recvfrom(int fd, void *buf, uint32 len, netaddr_t *from, uint32 timeout); // timeout: 滴答数, 0表示一直等
+int    sys_netinfo(netinfo_t *info);
+int    sys_bind(int fd, uint32 port);            // 返回端口号; port为0时返回自动选好的端口
+int    sys_connect(int fd, netaddr_t *to, uint32 timeout);   // 以下用于TCP; timeout: 滴答数, 0表示一直等
+int    sys_listen(int fd, uint32 backlog);
+int    sys_accept(int fd, netaddr_t *from, uint32 timeout);  // 返回新连接的文件描述符
+int    sys_shutdown(int fd);                     // 不再发送, 仍然可以接收
+
+/* 网络用的小工具 (net.c, Astra拓展十五) */
+int    ip_parse(char *s, uint32 *ip);            // "10.0.2.2" -> 整数, 成功返回1
+char  *ip_str(uint32 ip, char *buf);             // 整数 -> "10.0.2.2", buf至少16字节, 返回buf
+uint16 ip_checksum(void *data, uint32 len);      // 互联网校验和, 结果可以直接存进报文
+int    dns_query(netaddr_t *server, char *name, uint32 *ip); // 向指定的服务器查询, 返回值同host_resolve
+int    host_resolve(char *host, uint32 *ip);     // 地址或域名 -> 整数: 成功0, 域名不存在NET_EINVAL, 服务器没有应答NET_EAGAIN
 
 /* 用户态线程库 (thread.c, Astra拓展十二) */
 int thread_create(int (*fn)(void *), void *arg); // 创建线程运行fn(arg), 返回线程号, 失败返回-1

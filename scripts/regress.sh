@@ -46,14 +46,23 @@ feed_input() { # $1 = 测试名
     esac
 }
 
+# RUST=0 时没有网络协议栈 (它是用 Rust 写的), 跳过网络测试
+skip() { # $1 = 测试名
+    [ "$1" = test_22 ] && [[ " ${ARGS[*]:-} " == *" RUST=0 "* ]]
+}
+
 failed=0
 start_all=$SECONDS
 for n in $TESTS; do
     t=test_$n
     log=$OUT/$t.log
     start=$SECONDS
+    if skip $t; then
+        printf '%-8s %-10s        %s\n' "$t" SKIP "no network stack with RUST=0" | tee -a "$summary"
+        continue
+    fi
     make clean > /dev/null 2>&1
-    if ! make build PROG=$t "${ARGS[@]}" > "$OUT/$t.build.log" 2>&1; then
+    if ! make -j"$(nproc)" build PROG=$t "${ARGS[@]}" > "$OUT/$t.build.log" 2>&1; then
         res=BUILD-FAIL
     else
         qemu_start "$log" run PROG=$t "${ARGS[@]}"

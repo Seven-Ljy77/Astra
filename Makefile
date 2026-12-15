@@ -59,9 +59,9 @@ InitcodeHeader = $(TARGET)/user/initcode.h
 # 收集内核源代码文件（.c和.S汇编文件）
 KernelSourceFile = $(wildcard $(KernelPath)/*.c) $(wildcard $(KernelPath)/*.S)
 KernelSourceFile += $(wildcard $(KernelPath)/*/*.c) $(wildcard $(KernelPath)/*/*.S)
-# 用户程序分为: 启动程序(initcode.c), 通用库(syscall.c/help.c), 测试程序(test_*.c)
+# 用户程序分为: 启动程序(initcode.c), 通用库(USER_LIB_C), 测试程序(test_*.c)
 USER_INIT_C = $(UserPath)/initcode.c
-USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c $(UserPath)/thread.c
+USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c $(UserPath)/thread.c $(UserPath)/net.c
 USER_TEST_C = $(filter-out $(USER_INIT_C) $(USER_LIB_C), $(wildcard $(UserPath)/*.c))
 
 # 生成目标文件（.o）路径列表
@@ -106,6 +106,25 @@ QEMUOPTS = -machine virt -bios default -kernel $(ELFKernel)  # 使用OpenSBI启�
 QEMUOPTS += -m 130M -smp $(CPUNUM) -nographic  # 物理内存从0x80000000到0x88200000
 QEMUOPTS += -drive file=$(DISKIMG),if=none,format=raw,id=x0  # 初始磁盘映像
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟磁盘设备
+# 虚拟网卡 (Astra拓展十五): QEMU的用户态网络, 不需要root权限
+#   内核是10.0.2.15, 网关10.0.2.2就是宿主机, 域名服务器10.0.2.3
+#   make run NET=0     没有网卡, 只能用回环地址
+#   make run PCAP=1    把收发的每一帧记录到target/net.pcap, 可以用Wireshark或tcpdump查看
+#   make run SHARE=目录  在Astra里用 tftp 10.0.2.2 文件名 下载这个目录里的文件
+#   make run FWD=8080  宿主机的8080端口转给Astra的80端口: 在Astra里运行httpd, 用浏览器打开 http://localhost:8080/
+#   10.0.2.100的7号端口是回显服务 (QEMU对每个连接运行一次cat), 供test_22使用, 不需要宿主机能上网
+NET ?= 1
+SHARE ?= $(SYSROOT)/demo
+ifneq ($(NET),0)
+NETDEV = user,id=net0,tftp=$(SHARE),guestfwd=tcp:10.0.2.100:7-cmd:cat
+ifneq ($(FWD),)
+NETDEV := $(NETDEV),hostfwd=tcp:127.0.0.1:$(FWD)-:80
+endif
+QEMUOPTS += -netdev $(NETDEV) -device virtio-net-device,netdev=net0,bus=virtio-mmio-bus.1
+ifeq ($(PCAP),1)
+QEMUOPTS += -object filter-dump,id=dump0,netdev=net0,file=target/net.pcap
+endif
+endif
 
 # 默认(TEST=0)是Lab9及拓展后的完整系统: 工具在/bin, 测试程序在/test, initcode通过fork+exec启动其中一个
 #   make run                 启动/bin/sh
@@ -247,6 +266,7 @@ $(TARGET):
 	@mkdir -p $(TARGET)/kernel/trap
 	@mkdir -p $(TARGET)/kernel/proc
 	@mkdir -p $(TARGET)/kernel/fs
+	@mkdir -p $(TARGET)/kernel/net
 	@mkdir -p $(TARGET)/kernel/syscall
 	@mkdir -p $(TARGET)/user
 	@mkdir -p $(TARGET)/user/gcc
@@ -293,9 +313,13 @@ $(HOST_GCC): $(GCC_C) $(wildcard $(GCCPath)/*.h)
 	gcc -std=gnu11 -Wall -Werror -g -O1 -DGCC_HOST -o $@ $(GCC_C)
 
 # /demo程序的参照版本: <sys/stat.h>这样的头文件在sysroot里存放为sys_stat.h, 这里生成转发用的头文件
-$(TARGET)/ref/%.ref: $(SYSROOT)/demo/%.c $(SYSROOT)/lib/libc.c $(SYSROOT)/lib/crt0.s $(DISK_INCLUDE) $(USER_TEST_LD)
-	@mkdir -p $(REF_INC)/sys
-	@for h in stat wait; do echo "#include <sys_$$h.h>" > $(REF_INC)/sys/$$h.h; done
+REF_SYS_H = $(REF_INC)/sys/stat.h $(REF_INC)/sys/wait.h
+$(REF_SYS_H): $(REF_INC)/sys/%.h:
+	@mkdir -p $(dir $@)
+	@echo "#include <sys_$*.h>" > $@
+
+$(TARGET)/ref/%.ref: $(SYSROOT)/demo/%.c $(SYSROOT)/lib/libc.c $(SYSROOT)/lib/crt0.s $(DISK_INCLUDE) $(REF_SYS_H) $(USER_TEST_LD)
+	@mkdir -p $(dir $@)
 	$(CC) $(REF_CFLAGS) -T $(USER_TEST_LD) -e _start -s $(SYSROOT)/lib/crt0.s $< $(SYSROOT)/lib/libc.c -o $@
 
 # 汇编器交叉验证: 与GNU as逐字节比较 (需要宿主机的python3和riscv64 binutils)
@@ -344,7 +368,8 @@ fsck: $(FSCK)
 #   make crashtest [ALL=1]                       断电实验 (默认每隔5次写盘取一个断电点, ALL=1时取全部)
 #   make jobtest                                 作业控制的按键测试 (Ctrl-Z、jobs、fg、bg, 拓展十一)
 #   make panictest                               内核panic: 停下所有核、打印调用栈
-.PHONY: test labtest crashtest jobtest panictest
+#   make nettest                                 宿主机与Astra之间的TCP: wget、httpd (需要python3与curl)
+.PHONY: test labtest crashtest jobtest panictest nettest
 test:
 	scripts/regress.sh $(if $(filter command line,$(origin RUST)),RUST=$(RUST)) $(if $(filter command line,$(origin FSLOG)),FSLOG=$(FSLOG))
 labtest:
@@ -355,6 +380,8 @@ jobtest:
 	scripts/jobctl.sh test-logs/jobctl.log
 panictest:
 	scripts/panictest.sh test-logs/panic
+nettest:
+	scripts/nettest.sh
 
 # 清理目标：删除输出目录
 clean:
