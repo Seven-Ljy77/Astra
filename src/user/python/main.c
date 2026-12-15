@@ -145,7 +145,7 @@ static void start(void)
 	} else if (i < g_argc)
 		file = g_argv[i++];
 
-	/* sys.argv[0]是脚本名; 模块在脚本所在的目录与/pylib里查找 */
+	/* sys.argv[0]是脚本名; 模块在脚本所在的目录与/lib/python里查找 */
 	G.argv = mk_list(0);
 	G.path = mk_list(0);
 	list_push(AS(List, G.argv), mk_str(code ? "-c" : file ? file : ""));

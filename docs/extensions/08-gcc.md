@@ -152,15 +152,15 @@ asmcheck: identical (1908 bytes of .text, 477 source lines)
 │   └── pytest/   Python 解释器的测试程序与预期输出 (第 16 章)
 ├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
 ├── lib/     crt0.s libc.c
+│   └── python/   用 Python 写的标准库模块 (第 16 章)
 ├── demo/    hello.c sort.c files.c pipe.c signal.c calc.c life.c wordfreq.c bench.c  以及它们的参照版本 *.ref
-├── pylib/   用 Python 写的标准库模块 (第 16 章)
 └── dev/     stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
 - `mkfs` 原来只使用 10 个直接映射块，单个文件不能超过 40KB；而 `gcc` 本身（约 100KB）和 `libc.c` 都超过这个限制。在 Astra 上第一次运行 gcc 时，内核拒绝执行它：`exec /bin/gcc: rejected: segment data outside the file`（文件被截断了，拓展六的 ELF 校验拦下了它）。
   现在 `mkfs` 按照与内核 `inode.c` 相同的布局支持一级间接映射，单个文件最大 8MB。
 - `mkfs` 原来会去掉文件的扩展名，现在只去掉 `.elf`，所以 `.c`、`.h`、`.s` 文件保留原名；节点数上限从 128 提高到 256。
-- `mkfs` 的 `-d` 后来支持多级目录（如 `-d test/gcctest`），编译器与 Python 解释器的测试文件因此都放在 `/test` 下；它们最初是根目录下的 `/cctest` 和 `/pytest`。
+- `mkfs` 的 `-d` 后来支持多级目录（如 `-d test/gcctest`），编译器与 Python 解释器的测试文件因此都放在 `/test` 下；它们最初是根目录下的 `/cctest` 和 `/pytest`。Python 的标准库也从 `/pylib` 移到 `/lib/python`，与 Linux 把它放在 `/usr/lib/python3.x` 的做法一致。
 
 ## 8.9 测试
 

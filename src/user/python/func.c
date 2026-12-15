@@ -4,7 +4,7 @@
  */
 /*
 	内置函数 (print、len、sorted ...) 与用C实现的模块 (math、sys、time、os、gc、_random)
-	其他模块用Python编写, 放在 /pylib
+	其他模块用Python编写, 放在 /lib/python
 */
 #include "py.h"
 

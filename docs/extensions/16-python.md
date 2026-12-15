@@ -34,7 +34,7 @@
 - 函数：默认值、仅限位置与仅限关键字参数、`*args`、`**kw`、闭包、装饰器。
 - 类：多重继承（C3 方法解析顺序）、`super()`、属性、描述符、类方法与静态方法、运算符重载、`__getattr__` 等特殊方法。
 - 类型：`int`（任意精度）、`float`、`bool`、`str`、`list`、`tuple`、`dict`、`set`、`frozenset`、`range`、`slice`、迭代器与生成器、文件、完整的异常层次。
-- 模块：用 C 实现的 `math` `sys` `time` `gc`；用 Python 写的（磁盘上的 `/pylib`）`os` `random` `json` `collections` `itertools` `functools` `dataclasses` `heapq` `bisect` `contextlib` `copy` `io` `operator` `string` `typing` `abc`。
+- 模块：用 C 实现的 `math` `sys` `time` `gc`；用 Python 写的（磁盘上的 `/lib/python`）`os` `random` `json` `collections` `itertools` `functools` `dataclasses` `heapq` `bisect` `contextlib` `copy` `io` `operator` `string` `typing` `abc`。
 
 **不支持**：`bytes`、复数、`async`、`match`、元类与类定义中的关键字参数、相对导入、`re`、`threading`、`subprocess`、`datetime`。前几种语法会给出明确的 `SyntaxError`。其他差别见 16.8 节。
 

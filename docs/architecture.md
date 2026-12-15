@@ -62,7 +62,7 @@ flowchart TB
 | `src/kernel/rust` | Rust 部分：ELF 解析、网络协议栈、输出与 panic 桥接 | `src/elf.rs` `src/net/` `src/console.rs` | 拓展五/六/十五 |
 | `src/user` | initcode、系统调用封装、shell 与工具、测试程序 | `initcode.c` `syscall.c` `sh.c` `vim.c` `thread.c` `test_*.c` | lab4 起、拓展二/四/七/九/十一/十二 |
 | `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `asm.c` `elf.c` | 拓展八 |
-| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、编译器与解释器的测试 | `include/` `lib/libc.c` `demo/` `pylib/` `test/gcctest/` `test/pytest/` | 拓展八 |
+| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、编译器与解释器的测试 | `include/` `lib/libc.c` `lib/python/` `demo/` `test/gcctest/` `test/pytest/` | 拓展八 |
 | `src/mkfs` | 在宿主机上生成磁盘映像；检查磁盘一致性 | `mkfs.c` `fsck.c` | lab7 起、拓展二/八/九 |
 
 ## 2 启动流程
@@ -213,7 +213,7 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 
 ### 6.3 磁盘映像的内容
 
-`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc、python）、`/test`（test_1 ~ test_23，子目录 `gcctest` 与 `pytest` 分别是编译器和 Python 解释器的测试文件）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/pylib`（Python 标准库），`/dev` 由内核启动时创建。
+`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc、python）、`/test`（test_1 ~ test_23，子目录 `gcctest` 与 `pytest` 分别是编译器和 Python 解释器的测试文件）、`/include` `/lib`（头文件与 C 库，子目录 `/lib/python` 是用 Python 写的标准库）、`/demo`（示例程序），`/dev` 由内核启动时创建。
 
 ## 7 出错时：panic 与调用栈
 

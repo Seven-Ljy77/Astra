@@ -94,11 +94,11 @@ HOST_PY  = $(TARGET)/host/python
 # /demo是示例程序源码, /test/gcctest是编译器测试用例 (test_12、test_13使用)
 SYSROOT     = $(UserPath)/sysroot
 DISK_INCLUDE = $(wildcard $(SYSROOT)/include/*.h)
-DISK_LIB     = $(wildcard $(SYSROOT)/lib/*)
+DISK_LIB     = $(wildcard $(SYSROOT)/lib/*.c $(SYSROOT)/lib/*.s)
 DISK_DEMO    = $(wildcard $(SYSROOT)/demo/*)
 DISK_GCCTEST  = $(wildcard $(SYSROOT)/test/gcctest/*)
-# /pylib是用Python写的标准库模块, /test/pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
-DISK_PYLIB   = $(wildcard $(SYSROOT)/pylib/*.py)
+# /lib/python是用Python写的标准库模块, /test/pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
+DISK_PYLIB   = $(wildcard $(SYSROOT)/lib/python/*.py)
 DISK_PYTEST  = $(wildcard $(SYSROOT)/test/pytest/*)
 # 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
 HOST_GCC = $(TARGET)/host/gcc
@@ -172,7 +172,7 @@ else
 MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
 MKFS_FILES += -d include $(DISK_INCLUDE) -d lib $(DISK_LIB)
 MKFS_FILES += $(if $(DISK_DEMO),-d demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
-MKFS_FILES += -d pylib $(DISK_PYLIB) -d test/pytest $(DISK_PYTEST)
+MKFS_FILES += -d lib/python $(DISK_PYLIB) -d test/pytest $(DISK_PYTEST)
 endif
 ifneq ($(filter 2 3,$(TEST)),)
 CFLAGS += -DFS_TEST_BUFFER
@@ -320,7 +320,7 @@ $(GCC_ELF): $(GCC_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
 
 # 解释器: 用-O2编译 (它的速度直接决定Python程序的速度); 允许把不同类型的指针互相转换
 # -ffp-contract=off: riscv有乘加指令, 合并后的舍入次数不同, 会破坏fmath.c里的误差计算
-$(PY_OBJ): CFLAGS += -O2 -fomit-frame-pointer -fno-strict-aliasing -fwrapv -ffp-contract=off -DPY_LIB='"/pylib"'
+$(PY_OBJ): CFLAGS += -O2 -fomit-frame-pointer -fno-strict-aliasing -fwrapv -ffp-contract=off -DPY_LIB='"/lib/python"'
 $(PY_ELF): $(PY_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
 	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $(PY_OBJ) $(USER_LIB_OBJ) -o $@
 
@@ -330,7 +330,7 @@ $(PY_ELF): $(PY_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
 python-host: $(HOST_PY)
 $(HOST_PY): $(PY_C) $(wildcard $(PYPath)/*.h)
 	@mkdir -p $(dir $@)
-	gcc -std=gnu11 -Wall -Werror -g -O2 -fno-strict-aliasing -fwrapv -fno-builtin -DPY_HOST -DPY_LIB='"$(abspath $(SYSROOT)/pylib)"' -o $@ $(PY_C)
+	gcc -std=gnu11 -Wall -Werror -g -O2 -fno-strict-aliasing -fwrapv -fno-builtin -DPY_HOST -DPY_LIB='"$(abspath $(SYSROOT)/lib/python)"' -o $@ $(PY_C)
 python-check: $(HOST_PY)
 	scripts/pycheck.sh $(HOST_PY)
 
