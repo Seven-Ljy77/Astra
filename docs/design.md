@@ -48,6 +48,20 @@
   | 信号恰好落在"检查信号"与"睡下"之间时只标记、不唤醒，`SIGKILL` 也杀不掉进程 | 3 次运行都出现，最早第 1 轮、最晚第 1714 轮 | 可中断的睡眠 `proc_sleep_intr`，在进程锁内检查信号再睡下 | [7.12 节](extensions/07-signal.md) |
   | 进程切换、信号投递不保存浮点寄存器 | 4 个进程的浮点寄存器全部被别的进程改写 | 按 `sstatus.FS` 按需保存与恢复，sigframe 包含浮点寄存器 | [architecture.md 5.1 节](architecture.md#51-浮点现场)、[7.12 节](extensions/07-signal.md) |
   | 每次唤醒都刷新 MLFQ 时间片，在用完之前睡眠就能永远留在 0 级 | 10 秒内各得 77 滴答，一直计算的进程各得 23 | 同一级内累计用时；被抢占的进程回到队头用完剩下的时间片 | [3.12 节](extensions/03-mlfq.md) |
+- **第四轮审查之后的三项小改进**（2026-12-15）：
+  - 睡眠锁记录等待者，没有人在等时释放不再扫描进程表。`fsbench` 修改前后各运行 3 次，读写盘次数不变：
+
+    | 项目 | 修改前 | 修改后 |
+    | --- | --- | --- |
+    | 以 4KB 为单位写 1MB 文件 | 87~92 ms | 76~79 ms |
+    | 创建 100 个小文件 | 57~60 ms | 41~43 ms |
+    | 删除它们 | 21~22 ms | 9 ms |
+    | `gcc /demo/sort.c` | 166~174 ms | 163~177 ms |
+    | 8MB 文件从头读两遍 | 162~169 ms | 74~78 ms |
+
+    每读写一个磁盘块都要获取、释放 inode 和 buffer 的睡眠锁，而原来每次释放都给 32 个进程逐个加锁检查。编译一项的时间主要花在用户态，没有明显变化。
+  - panic 停下所有核并打印调用栈，修正持有 `printf` 锁时 panic 会无限递归的问题（[architecture.md 第 7 节](architecture.md#7-出错时panic-与调用栈)，`make panictest`）。
+  - 写入新代码后执行 `fence.i`（[architecture.md 第 5.2 节](architecture.md#52-指令缓存)）。
 - **清理**：去掉遗留的调试输出和过时的注释。
 
 ### 2.2 拓展改造
@@ -101,43 +115,43 @@
 
 ### 3.1 源码中的标注
 
-每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 142 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
+每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 144 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
 
 | 种类 | 文件头写法 | 文件 |
 | --- | --- | --- |
 | 课程框架，基本保持原样 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。本项目基本保持原样。` | 下表中与框架相同的行 ≥ 90% 的文件；`test_1~4.c` 注明"教师提供的测试程序，原样保留" |
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
-| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 68 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`、`fpu.S`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_21` |
+| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 70 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`、`fpu.S`、`panic.c`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_21` |
 
 设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
 
 ### 3.2 课程框架文件逐个对照
 
-方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13；目录改为多块后，`dentry.c`、`inode.c`、`fs/method.h`、`mkfs.c` 以及本次增加打开标志改到的行于 2026-12-14 重算；增加 `rename` 和第四轮审查改到的行于 2026-12-15 重算。
+方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13；目录改为多块后，`dentry.c`、`inode.c`、`fs/method.h`、`mkfs.c` 以及本次增加打开标志改到的行于 2026-12-14 重算；增加 `rename` 和第四轮审查及之后改到的行于 2026-12-15 重算。
 
 | 文件 | 引入 | 有效行数 | 与框架相同的行 |
 | --- | --- | --- | --- |
 | `kernel.ld` | lab1 | 48 | 100% |
-| `src/kernel/arch/method.h` | lab1 | 114 | 96% |
+| `src/kernel/arch/method.h` | lab1 | 118 | 93% |
 | `src/kernel/arch/mod.h` | lab1 | 3 | 100% |
-| `src/kernel/arch/type.h` | lab1 | 64 | 90% |
+| `src/kernel/arch/type.h` | lab1 | 65 | 89% |
 | `src/kernel/boot/entry.S` | lab1 | 57 | 100% |
 | `src/kernel/boot/start.c` | lab1 | 15 | 46% |
 | `src/kernel/lib/cpu.c` | lab1 | 11 | 100% |
-| `src/kernel/lib/method.h` | lab1 | 32 | 71% |
+| `src/kernel/lib/method.h` | lab1 | 38 | 60% |
 | `src/kernel/lib/mod.h` | lab1 | 5 | 100% |
-| `src/kernel/lib/print.c` | lab1 | 98 | 50% |
+| `src/kernel/lib/print.c` | lab1 | 95 | 41% |
 | `src/kernel/lib/type.h` | lab1 | 62 | 85% |
-| `src/kernel/lib/uart.c` | lab1 | 49 | 97% |
+| `src/kernel/lib/uart.c` | lab1 | 48 | 93% |
 | `src/kernel/lock/method.h` | lab1 | 13 | 100% |
 | `src/kernel/lock/mod.h` | lab1 | 6 | 83% |
-| `src/kernel/lock/spinlock.c` | lab1 | 46 | 63% |
-| `src/kernel/lock/type.h` | lab1 | 15 | 100% |
+| `src/kernel/lock/spinlock.c` | lab1 | 48 | 60% |
+| `src/kernel/lock/type.h` | lab1 | 16 | 93% |
 | `src/kernel/main.c` | lab1 | 50 | 74% |
-| `src/kernel/arch/sbi.c` | lab2 | 42 | 90% |
+| `src/kernel/arch/sbi.c` | lab2 | 46 | 82% |
 | `src/kernel/lib/utils.c` | lab2 | 64 | 32% |
 | `src/kernel/mem/kvm.c` | lab2 | 149 | 34% |
-| `src/kernel/mem/method.h` | lab2 | 51 | 43% |
+| `src/kernel/mem/method.h` | lab2 | 53 | 41% |
 | `src/kernel/mem/mod.h` | lab2 | 7 | 85% |
 | `src/kernel/mem/pmem.c` | lab2 | 187 | 9% |
 | `src/kernel/mem/type.h` | lab2 | 146 | 84% |
@@ -147,27 +161,27 @@
 | `src/kernel/trap/plic.c` | lab3 | 30 | 50% |
 | `src/kernel/trap/timer.c` | lab3 | 41 | 46% |
 | `src/kernel/trap/trap.S` | lab3 | 81 | 97% |
-| `src/kernel/trap/trap_kernel.c` | lab3 | 126 | 69% |
+| `src/kernel/trap/trap_kernel.c` | lab3 | 129 | 67% |
 | `src/kernel/proc/method.h` | lab4 | 61 | 21% |
 | `src/kernel/proc/mod.h` | lab4 | 7 | 71% |
-| `src/kernel/proc/proc.c` | lab4 | 772 | 8% |
+| `src/kernel/proc/proc.c` | lab4 | 773 | 8% |
 | `src/kernel/proc/swtch.S` | lab4 | 34 | 100% |
 | `src/kernel/proc/type.h` | lab4 | 257 | 54% |
 | `src/kernel/trap/trampoline.S` | lab4 | 112 | 100% |
-| `src/kernel/trap/trap_user.c` | lab4 | 110 | 14% |
+| `src/kernel/trap/trap_user.c` | lab4 | 112 | 14% |
 | `src/user/initcode.c` | lab4 | 167 | 10% |
 | `src/user/sys.h` | lab4 | 24 | 100% |
 | `src/user/syscall_arch.h` | lab4 | 56 | 100% |
-| `src/user/syscall_num.h` | lab4 | 61 | 36% |
+| `src/user/syscall_num.h` | lab4 | 62 | 35% |
 | `user.ld` | lab4 | 28 | 100% |
 | `src/kernel/mem/mmap.c` | lab5 | 44 | 61% |
-| `src/kernel/mem/uvm.c` | lab5 | 557 | 11% |
-| `src/kernel/syscall/method.h` | lab5 | 71 | 39% |
+| `src/kernel/mem/uvm.c` | lab5 | 561 | 11% |
+| `src/kernel/syscall/method.h` | lab5 | 72 | 38% |
 | `src/kernel/syscall/mod.h` | lab5 | 7 | 85% |
-| `src/kernel/syscall/syscall.c` | lab5 | 177 | 35% |
-| `src/kernel/syscall/sysfunc.c` | lab5 | 762 | 20% |
-| `src/kernel/syscall/type.h` | lab5 | 99 | 27% |
-| `src/kernel/lock/sleeplock.c` | lab6 | 33 | 27% |
+| `src/kernel/syscall/syscall.c` | lab5 | 180 | 35% |
+| `src/kernel/syscall/sysfunc.c` | lab5 | 771 | 20% |
+| `src/kernel/syscall/type.h` | lab5 | 100 | 27% |
+| `src/kernel/lock/sleeplock.c` | lab6 | 39 | 20% |
 | `src/kernel/fs/bitmap.c` | lab7 | 138 | 42% |
 | `src/kernel/fs/buffer.c` | lab7 | 259 | 27% |
 | `src/kernel/fs/fs.c` | lab7 | 253 | 13% |
@@ -182,10 +196,10 @@
 | `src/kernel/fs/inode.c` | lab8 | 332 | 30% |
 | `src/kernel/fs/device.c` | lab9 | 121 | 48% |
 | `src/kernel/lib/console.c` | lab9 | 182 | 51% |
-| `src/kernel/proc/exec.c` | lab9 | 236 | 34% |
+| `src/kernel/proc/exec.c` | lab9 | 237 | 34% |
 | `src/user/help.c` | lab9 | 178 | 60% |
-| `src/user/help.h` | lab9 | 208 | 39% |
-| `src/user/syscall.c` | lab9 | 178 | 51% |
+| `src/user/help.h` | lab9 | 209 | 39% |
+| `src/user/syscall.c` | lab9 | 180 | 51% |
 | `src/user/test_1.c` | lab9 | 19 | 100% |
 | `src/user/test_2.c` | lab9 | 45 | 100% |
 | `src/user/test_3.c` | lab9 | 54 | 100% |

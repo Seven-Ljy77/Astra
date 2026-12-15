@@ -48,7 +48,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `src/kernel/boot` | 入口、清 BSS、每核初始栈 | `entry.S` `start.c` | lab1 |
 | `src/kernel/arch` | CSR 读写、SBI 调用（HSM、TIME、IPI、SRST） | `method.h` `sbi.c` | lab1 |
-| `src/kernel/lib` | 串口、控制台（行模式/原始模式、前台进程组）、`printf` | `uart.c` `console.c` `print.c` | lab1、lab9、拓展二/七 |
+| `src/kernel/lib` | 串口、控制台（行模式/原始模式、前台进程组）、`printf`、panic 与调用栈 | `uart.c` `console.c` `print.c` `panic.c` | lab1、lab9、拓展二/七 |
 | `src/kernel/lock` | 自旋锁（中断嵌套计数）、睡眠锁 | `spinlock.c` `sleeplock.c` | lab2 |
 | `src/kernel/mem` | 物理页与引用计数、内核页表、用户页表、缺页处理、mmap 区域、可共享的地址空间对象与跨核 TLB 刷新 | `pmem.c` `kvm.c` `uvm.c` `mmap.c` `mm.c` | lab2、lab5、拓展一/十/十二 |
 | `src/kernel/trap` | trampoline、用户/内核 trap 处理、PLIC、时钟 | `trampoline.S` `trap.S` `trap_user.c` `trap_kernel.c` `plic.c` `timer.c` | lab3、lab4 |
@@ -164,6 +164,11 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 
 `sstatus.FS` 由硬件维护：用户程序写浮点寄存器之后它从 Clean 变成 Dirty。因此不用浮点的进程切换时不需要保存，只有装入的开销。由 `test_11` 检查（[7.10 节](extensions/07-signal.md)）。
 
+### 5.2 指令缓存
+
+RISC-V 不保证取指令能看到此前写入内存的代码：一个物理页原来放着别的程序的代码，`exec` 重新分配它并写入新代码之后，某个核的指令缓存里可能还是旧的。`fence.i` 只对执行它的核有效，而新程序可能在任何一个核上运行。
+所以每次写入代码（`exec`，以及复制可执行的写时复制页）把全局的代数加 1（`icache_code_written`），每个核返回用户态之前发现自己落后就执行一次 `fence.i`（`icache_sync`），不必在 `exec` 时打断其他核。QEMU 会自己发现代码被修改，缺少 `fence.i` 也不出错，因此这一项**没有能观察到差别的测试**，依据是指令集手册；回归测试只说明它没有带来错误。
+
 ## 6 文件系统
 
 ### 6.1 层次
@@ -206,7 +211,38 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 
 `make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc）、`/test`（test_1 ~ test_21）、`/include` `/lib`（头文件与 C 库）、`/demo`（示例程序）、`/cctest`（编译器测试），`/dev` 由内核启动时创建。
 
-## 7 测试一览
+## 7 出错时：panic 与调用栈
+
+`assert` 失败、内核态的非法访问、Rust 的 panic 最终都进入 `lib/panic.c` 的 `panic()`：
+
+1. 第一个 panic 的核用一次原子操作成为 `panic_hart`，设置 `panicked` 并向其他核发 IPI。
+2. 其他核在三个地方检查 `panicked`，发现后关掉全部中断、执行 `wfi` 停下：进入 trap 时（IPI 走到这里）、自旋等锁时、向 UART 输出时。系统调用期间中断是关着的，正在执行系统调用的核要等到后两处之一，或者返回用户态后再次陷入，才会停。
+3. `panic_hart` 打印原因和调用栈，然后停机。它输出时不再拿 `printf` 的锁：锁可能就在自己手里，或者持有者已经停下。处理过程中再次出错只报告一行 `panic again`。
+
+内核异常（例如访问空指针）先停下其他核，再打印 `sepc`、`stval`，所以这几行不会和别的核的输出混在一起。
+
+调用栈沿栈帧指针 `s0` 走（C 用 `-fno-omit-frame-pointer`、Rust 用 `force-frame-pointers` 编译），只在当前内核栈的范围内向高地址移动，返回地址必须落在内核代码段，所以栈被写坏时最多提前结束。内核只打印地址，`scripts/backtrace.sh <日志>` 用 `addr2line` 换成函数名和行号，`make test` 遇到 panic 时会自动做这一步。下面是让内核写地址 0 的实测输出（`make panictest` 的第 2 种）：
+
+```
+unexpected exception: Store/AMO page fault
+trap_id = 15, sepc = 0x80205efc, stval = 0x0
+  at panic_test at src/kernel/lib/panic.c:132
+
+panic! trap_kernel_handler
+backtrace (cpu 0, process 4 panic):
+  0x000000008020e43e  trap_kernel_handler at src/kernel/trap/trap_kernel.c:146
+  0x0000000080200214  kernel_vector at src/kernel/trap/trap.S:53
+  0x000000008020c650  syscall at src/kernel/syscall/syscall.c:128
+  0x000000008020e732  trap_user_handler at src/kernel/trap/trap_user.c:95
+all cpus halted
+```
+
+限制：
+
+- 出错的函数如果还没有建立自己的栈帧，它的调用者会缺一层（上例中缺了 `sys_panictest`），出错位置以 `sepc` 为准。
+- 内核栈溢出碰到保护页时，保存现场本身又会缺页，走不到 `panic`。
+
+## 8 测试一览
 
 | 测试 | 覆盖内容 | 文档 |
 | --- | --- | --- |
@@ -228,4 +264,5 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 | `test_20` | `O_TRUNC`、`O_APPEND`：清空后仍是同一个文件并归还数据块、并发追加、shell 重定向与 `cp` | [拓展十三](extensions/13-fs-semantics.md) |
 | `test_21` | 原子改名：覆盖已有目标、各种失败情形、跨目录、并发读者、反方向改名 | [拓展十三](extensions/13-fs-semantics.md) |
 | `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |
+| `scripts/panictest.sh` | 四种内核 panic：打印原因与调用栈，之后所有核停下 | 第 7 节 |
 | `scripts/jobctl.sh` | 作业控制的按键测试：Ctrl-Z、`jobs`、`ps`、`bg`、`fg` | [拓展十一](extensions/11-job-control.md) |

@@ -43,7 +43,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | 语言 | Rust 与 C 链接进同一个内核：`no_std` 静态库、双向 FFI、输出与 panic 桥接；exec 的 ELF 解析用 Rust 重写，边界与溢出全部检查 | [第 5 章](extensions/05-rust-build.md)、[第 6 章](extensions/06-rust-elf.md) |
 | 用户态 | 自己编写的 C 编译器 `/bin/gcc`（预处理、语法分析、代码生成、与 GNU as 逐字节一致的汇编器、ELF 输出）和磁盘上的 C 库：在 Astra 里用类 vim 编辑器写程序、编译并运行 | [第 8 章](extensions/08-gcc.md) |
 | 用户态 | 管道、重定向、带行编辑与 Tab 补全的 shell、`ps` `kill` `free` `df` 等工具 | [第 2 章](extensions/02-pipe-shell.md)、[第 4 章](extensions/04-proc-mgmt.md) |
-| 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本；GitHub Actions 7 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
+| 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本；GitHub Actions 8 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
 
 ## 3 功能测试汇总
 
@@ -75,6 +75,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 - `make labtest`：lab7/lab8 的内核自测 `TEST=1~7`，与保存的标准输出逐行比对。
 - `make crashtest`：断电实验，日志版本 20 个抽样断电点全部一致。
 - `make jobtest`：作业控制的按键测试，13 项。
+- `make panictest`：四种内核 panic，16 项。
 - `make gcc-asmcheck`：汇编器与 GNU as 逐字节对比。
 - `cargo test`：Rust ELF 解析的单元测试。
 
@@ -93,6 +94,7 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 | | 创建 100 个小文件 | 812 次 / 116 ms | 232 次 / 64 ms | |
 | | 删除它们 | 767 次 / 98 ms | 18 次 / 20 ms | |
 | | 断电后 `fsck` 报告不一致的断电点 | 127 个中 112 个 | 100 个中 0 个 | |
+| 睡眠锁：释放时总是扫描进程表 vs 有等待者才扫描 | 8MB 文件读两遍 / 删除 100 个小文件 | 162~169 ms / 21~22 ms | 74~78 ms / 9 ms | [design.md 2.1 节](design.md) |
 | ELF 解析：C vs Rust | `test_10` 18 个畸形 ELF 用例中失败的 | 6 个 | 0 个 | [第 6 章](extensions/06-rust-elf.md) |
 | 线程：1 个 vs 2 个（2 核） | 同样的计算（40 亿次乘加）耗时 | 28~30 滴答 | 14~15 滴答 | [第 12 章](extensions/12-threads.md) |
 | 线程：不刷新 vs 刷新其他核的 TLB | `munmap` 后另一个线程的写入 | 3 次中 1 次写进已释放的页面、1 次破坏内核空闲链表导致 panic | 5 次都立即缺页 | [第 12 章](extensions/12-threads.md) |
@@ -104,15 +106,15 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 
 | 部分 | 行数 |
 | --- | --- |
-| 内核 C 与汇编（`src/kernel`，不含 Rust） | 13234 |
+| 内核 C 与汇编（`src/kernel`，不含 Rust） | 13477 |
 | 内核 Rust（`src/kernel/rust/src`） | 568 |
 | C 编译器（`src/user/gcc`） | 8365 |
 | 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 4415 |
-| 其他用户程序与测试（`src/user`） | 8128 |
+| 其他用户程序与测试（`src/user`） | 8170 |
 | 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 966 |
-| 测试脚本（`scripts`） | 666 |
+| 测试脚本（`scripts`） | 762 |
 
-基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 35465 行；截至 2026-12-15（提交 `a3ff3f6`），`base-lab9` 之后有 106 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
+基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 35750 行；截至 2026-12-15（提交 `692af63`），`base-lab9` 之后有 112 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
 
 ---
 

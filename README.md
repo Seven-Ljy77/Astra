@@ -22,7 +22,7 @@ make run TEST=3           # lab7/lab8 的内核/用户测试 (TEST=1~7)
 make run FSLOG=0          # 文件系统不使用日志, 每次修改直接写盘 (与基础版本相同)
 make run-keep             # 用上一次的磁盘映像启动 (make run 每次都会重新生成磁盘)
 make fsck                 # 在宿主机上检查磁盘映像的一致性
-make test                 # 回归: 依次运行 test_1 ~ test_21 (另有 make labtest、make crashtest、make jobtest, 见 docs/testing.md)
+make test                 # 回归: 依次运行 test_1 ~ test_21 (另有 make labtest、make crashtest、make jobtest、make panictest, 见 docs/testing.md)
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
 
