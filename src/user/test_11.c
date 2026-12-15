@@ -5,6 +5,8 @@
 	测试十一 (Astra拓展) 信号与进程组
 	处理函数的调用与返回 (寄存器现场在异步打断后保持不变)、忽略、默认动作与退出码 128+sig、
 	SIGKILL不可捕获、处理期间屏蔽同一信号、打断sleep/管道读、进程组信号、fork继承与exec重置
+	浮点现场: 进程切换、信号处理函数、fork、exec
+	信号与睡眠的竞争: 在进程正要睡下的时刻发SIGKILL, 它必须总能退出
 	Ctrl-C (控制台 -> 前台进程组) 需要键盘, 用按键脚本在shell里测试, 见文档
 */
 #include "help.h"
@@ -78,8 +80,181 @@ static int child_status(int pid)
 	return -999;
 }
 
+/*
+	浮点现场 (f0~f31和fcsr)
+	fp_hold: 把32个浮点寄存器和fcsr设成由seed决定的值, 只用整数指令空转us微秒, 再全部读出来比较
+	整个过程在一段汇编里, 编译器不会插入别的浮点指令
+*/
+#define FP_ALL(op) \
+	op " f0,0(%1)\n" op " f1,8(%1)\n" op " f2,16(%1)\n" op " f3,24(%1)\n" \
+	op " f4,32(%1)\n" op " f5,40(%1)\n" op " f6,48(%1)\n" op " f7,56(%1)\n" \
+	op " f8,64(%1)\n" op " f9,72(%1)\n" op " f10,80(%1)\n" op " f11,88(%1)\n" \
+	op " f12,96(%1)\n" op " f13,104(%1)\n" op " f14,112(%1)\n" op " f15,120(%1)\n" \
+	op " f16,128(%1)\n" op " f17,136(%1)\n" op " f18,144(%1)\n" op " f19,152(%1)\n" \
+	op " f20,160(%1)\n" op " f21,168(%1)\n" op " f22,176(%1)\n" op " f23,184(%1)\n" \
+	op " f24,192(%1)\n" op " f25,200(%1)\n" op " f26,208(%1)\n" op " f27,216(%1)\n" \
+	op " f28,224(%1)\n" op " f29,232(%1)\n" op " f30,240(%1)\n" op " f31,248(%1)\n"
+#define FP_CLOBBER \
+	"ft0", "ft1", "ft2", "ft3", "ft4", "ft5", "ft6", "ft7", "fs0", "fs1", "fa0", "fa1", "fa2", "fa3", "fa4", "fa5", \
+	"fa6", "fa7", "fs2", "fs3", "fs4", "fs5", "fs6", "fs7", "fs8", "fs9", "fs10", "fs11", "ft8", "ft9", "ft10", "ft11"
+
+static bool fp_hold(uint64 seed, uint64 us)
+{
+	uint64 v[32], fcsr = (seed % 4) << 5 | (seed % 32), end = rdtime() + us * 10, now;
+	for (int i = 0; i < 32; i++)
+		v[i] = seed * 1000 + i;
+	uint64 want = fcsr, *pv = v;
+	asm volatile(FP_ALL("fld")
+	             "fscsr %2\n"
+	             "1: rdtime %0\n"
+	             "bltu %0, %3, 1b\n"
+	             "frcsr %2\n"
+	             : "=&r"(now), "+r"(pv), "+r"(fcsr) : "r"(end) : "memory", FP_CLOBBER);
+	uint64 out[32];
+	uint64 *po = out;
+	/* 两段汇编之间编译器不使用浮点寄存器 (整个程序没有浮点运算) */
+	asm volatile(FP_ALL("fsd") : "=&r"(now), "+r"(po) : : "memory");
+	for (int i = 0; i < 32; i++)
+		if (out[i] != seed * 1000 + i)
+			return false;
+	return fcsr == want;
+}
+
+/* 处理函数改写全部浮点寄存器 */
+static void on_fp_scramble(int sig)
+{
+	fp_hold(77, 0);
+	hits++;
+}
+
+static void fp_tests(void)
+{
+	/* 4个进程(多于核数)各自占用浮点寄存器, 互相切换 */
+	int pid[4], bad = 0;
+	for (int i = 0; i < 4; i++)
+		if ((pid[i] = sys_fork()) == 0)
+			sys_exit(fp_hold(i + 1, 1500000) ? 0 : 1);
+	for (int i = 0; i < 4; i++)
+		bad += child_status(pid[i]) != 0;
+	fprintf(STDOUT, "       %d of 4 processes saw their FP registers change\n", bad);
+	check(bad == 0, "FP registers and fcsr are private to each process");
+
+	/* 处理函数用过浮点之后, 被打断的代码的浮点寄存器不变 */
+	signal(SIGUSR1, on_fp_scramble);
+	hits = 0;
+	int me = sys_getpid();
+	int p = sys_fork();
+	if (p == 0) {
+		for (int i = 0; i < 5; i++) {
+			sys_sleep(1);
+			sys_kill(me, SIGUSR1);
+		}
+		sys_exit(0);
+	}
+	bool ok = fp_hold(9, 1500000);
+	child_status(p);
+	check(hits >= 3 && ok, "FP registers survive signal handlers that use them");
+	signal(SIGUSR1, SIG_DFL);
+
+	/* fork的子进程得到父进程的浮点寄存器; exec之后是0, 看不到原来程序留下的值 */
+	uint64 x = 12345;
+	asm volatile("fmv.d.x fs3, %0" : : "r"(x) : "fs3");
+	p = sys_fork();
+	if (p == 0) {
+		asm volatile("fmv.x.d %0, fs3" : "=r"(x));
+		sys_exit(x == 12345 ? 0 : 1);
+	}
+	check(child_status(p) == 0, "fork copies the FP registers");
+	p = sys_fork();
+	if (p == 0) {
+		char *args[] = {"test_11", "fpzero", NULL};
+		asm volatile("fmv.d.x fs3, %0" : : "r"(x) : "fs3");
+		sys_exec("/test/test_11", args);
+		sys_exit(99);
+	}
+	check(child_status(p) == 0, "exec starts with cleared FP registers");
+}
+
+/*
+	信号与睡眠的竞争: 子进程通知父进程之后马上去睡眠, 父进程同时发SIGKILL (间隔每次不同)
+	等待的代码先检查信号、再睡下, 如果信号恰好落在两步之间而没有被发现, 子进程就永远睡下去
+	kind 0: 阻塞在管道读上; 1: 阻塞在futex上; 2: 一个非主线程在join另一个线程时, 主线程exit
+	返回没有在2秒内退出的次数
+*/
+static uint32 race_go[2], race_block[2];
+static int race_word;
+
+static int race_reader(void *arg)
+{
+	char c;
+	sys_read(race_block[0], 1, &c);
+	return 0;
+}
+
+static int race_joiner(void *arg)
+{
+	sys_write(race_go[1], 1, "x");
+	thread_join(*(int *)arg, NULL);
+	return 0;
+}
+
+static int kill_race(int kind, int rounds)
+{
+	int lost = 0;
+	char c;
+	for (int i = 0; i < rounds && lost == 0; i++) {
+		sys_pipe(race_go);
+		sys_pipe(race_block);
+		int pid = sys_fork();
+		if (pid == 0) {
+			if (kind == 2) {
+				int t = thread_create(race_reader, NULL);
+				thread_create(race_joiner, &t);
+				sys_read(race_go[0], 1, &c);
+				for (volatile int d = 0; d < (i * 7) % 600; d++)
+					;
+				sys_exit(0);
+			}
+			sys_write(race_go[1], 1, "x");
+			if (kind == 0)
+				sys_read(race_block[0], 1, &c);
+			else
+				sys_futex(&race_word, FUTEX_WAIT, 0);
+			sys_exit(0);
+		}
+		if (kind != 2) {
+			sys_read(race_go[0], 1, &c);
+			for (volatile int d = 0; d < (i * 7) % 600; d++)
+				;
+			sys_kill(pid, SIGKILL);
+		}
+		uint64 t0 = rdtime();
+		uint32 st;
+		while (sys_waitpid(pid, &st, WAIT_NOHANG) == 0) {
+			if (rdtime() - t0 > 20000000) {
+				fprintf(STDOUT, "       round %d: still asleep 2 s after SIGKILL\n", i);
+				lost++;
+				sys_kill(pid, SIGKILL); /* 再发一次会叫醒它 */
+				child_status(pid);
+				break;
+			}
+		}
+		for (int j = 0; j < 2; j++) {
+			sys_close(race_go[j]);
+			sys_close(race_block[j]);
+		}
+	}
+	return lost;
+}
+
 void main(int argc, char *argv[])
 {
+	if (argc == 2 && argv[1][0] == 'f') { /* fp_tests中exec的自己: 浮点寄存器应该是0 */
+		uint64 x;
+		asm volatile("fmv.x.d %0, fs3" : "=r"(x));
+		sys_exit(x == 0 ? 0 : 1);
+	}
+
 	/* 1. 处理函数被调用, 参数是信号号, 返回后继续执行 */
 	hits = 0;
 	check(signal(SIGUSR1, on_signal) == SIG_DFL, "signal() returns the previous disposition (SIG_DFL)");
@@ -244,6 +419,14 @@ void main(int argc, char *argv[])
 	check(sys_kill(pid, 0) == 0, "after exec, SIG_IGN is kept (SIGUSR2 ignored)");
 	sys_kill(pid, SIGUSR1);
 	check(child_status(pid) == 128 + SIGUSR1, "after exec, a caught signal is reset to default (status 138)");
+
+	/* 11. 浮点现场 */
+	fp_tests();
+
+	/* 12. 信号不能落在"检查信号"与"睡下"之间而丢失 */
+	check(kill_race(0, 4000) == 0, "SIGKILL always ends a process about to block on a pipe");
+	check(kill_race(1, 4000) == 0, "SIGKILL always ends a process about to block on a futex");
+	check(kill_race(2, 1000) == 0, "exit always ends a thread about to block in thread_join");
 
 	fprintf(STDOUT, fails == 0 ? "all checks passed\n" : "%d checks failed\n", fails);
 	sys_exit(fails == 0 ? 0 : 1);

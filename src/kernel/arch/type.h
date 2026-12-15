@@ -71,6 +71,9 @@ extern uint64 boot_hartid;
 /* RISC-V 架构常量与宏定义 */
 
 /* Supervisor Status Register (sstatus) */
+#define SSTATUS_FS (3L << 13)       /* 浮点状态: Off / Initial / Clean / Dirty */
+#define SSTATUS_FS_CLEAN (2L << 13) /* 寄存器与内存中保存的一致; 用户写浮点寄存器后硬件改成Dirty */
+#define SSTATUS_FS_DIRTY (3L << 13)
 #define SSTATUS_SPP (1L << 8)
 #define SSTATUS_SPIE (1L << 5)
 #define SSTATUS_UPIE (1L << 4)

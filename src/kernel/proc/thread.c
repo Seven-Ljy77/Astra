@@ -60,6 +60,8 @@ int proc_clone(uint64 entry, uint64 arg, uint64 stack)
     t->tf->user_to_kern_epc = entry;
     t->tf->sp = stack;
     t->tf->a0 = arg;
+    fpu_save(p);               // 浮点寄存器同样从调用者复制 (舍入方式保持一致)
+    t->fpu = p->fpu;
 
     signal_fork(p, t);         // 信号处理方式、屏蔽字、进程组
     memmove(t->name, p->name, sizeof(t->name));

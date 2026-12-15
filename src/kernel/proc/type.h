@@ -28,6 +28,13 @@ typedef struct context
     uint64 s11;
 } context_t;
 
+// 浮点寄存器 (fpu.S按这个布局读写)
+typedef struct fpu
+{
+    /*   0 */ uint64 f[32];
+    /* 256 */ uint64 fcsr; // 舍入方式与异常标志
+} fpu_t;
+
 // 跨优先级的上下文
 typedef struct trapframe
 {
@@ -166,6 +173,7 @@ typedef struct sigframe {
     uint64 epc;                 // 被打断的用户pc
     uint32 blocked;             // 原来的屏蔽位图
     uint32 sig;                 // 信号号 (调试用)
+    fpu_t fpu;                  // 被打断时的浮点寄存器
 } sigframe_t;
 
 // 用户地址空间 (定义在mem/type.h; 这里的头文件包含顺序不一定先看到它, 先声明)
@@ -234,6 +242,10 @@ typedef struct proc
 
     uint64 kstack; // 内核栈的虚拟地址
     context_t ctx; // 内核态进程上下文
+
+    // 浮点现场 (进程私有, 不需要锁, 见proc.c中的fpu_save / fpu_restore)
+    fpu_t fpu;        // 不在CPU上时的浮点寄存器
+    bool fpu_in_mem;  // fpu是最新的, CPU上的浮点寄存器不属于这个进程: 返回用户态之前要装入
 
     // 调度信息 (MLFQ, 由sched.c中的sched_lk保护, 见proc/sched.c)
     struct proc *qnext; // 就绪队列中的下一个进程

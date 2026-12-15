@@ -15,6 +15,8 @@
  *         改写trapframe, 让进程「回到」用户态时从处理函数开始执行, 返回地址是__sigreturn桩代码;
  *         桩代码调用sigreturn, 内核从用户栈恢复现场, 进程回到被打断的地方继续执行。
  *
+ *       sigframe也包含浮点寄存器: 处理函数可以使用浮点, 不影响被打断的代码。
+ *
  * 可中断的等待 (管道、控制台、sleep、wait) 在 proc_signal_pending 为真时提前返回,
  * 于是系统调用结束、返回用户态, 信号得到投递。原来的kill就是发送SIGKILL。
  * 这些等待用 proc_sleep_intr 睡眠: 它在p->lk内再检查一次信号, 信号不会落在"检查"与"睡下"之间而丢失唤醒。
@@ -294,6 +296,8 @@ void signal_deliver(void)
 	frame.epc = tf->user_to_kern_epc;
 	frame.blocked = old_blocked;
 	frame.sig = sig;
+	fpu_save(p); /* 处理函数可能使用浮点, 被打断的代码的浮点寄存器也要保存 */
+	frame.fpu = p->fpu;
 
 	uint64 sp = (tf->sp - sizeof(frame)) & ~0xFul;
 	if (sp >= tf->sp || uvm_copyout(p->mm->pgtbl, sp, (uint64)&frame, sizeof(frame)) < 0) {
@@ -331,6 +335,9 @@ uint64 signal_return(void)
 	}
 	memmove(&tf->ra, frame.regs, sizeof(frame.regs));
 	tf->user_to_kern_epc = frame.epc;
+	p->fpu = frame.fpu;
+	p->fpu.fcsr &= 0xff; /* 其余位是保留的 */
+	p->fpu_in_mem = true;
 
 	spinlock_acquire(&p->lk);
 	p->sig_blocked = frame.blocked & ~(SIG_BIT(SIGKILL) | SIG_BIT(SIGSTOP));

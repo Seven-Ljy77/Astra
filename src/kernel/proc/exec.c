@@ -309,6 +309,7 @@ int proc_exec(char *path, char **argv)
 	p->tf->user_to_kern_epc = entry;
 	p->tf->sp = sp;
 	p->tf->a1 = sp;
+	fpu_reset(p); /* 新程序看不到原来程序留在浮点寄存器里的值 */
 
 	/* step-8: 更新进程的相关字段 (进程名取路径的最后一级) */
 	char *name = path;

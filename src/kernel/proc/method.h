@@ -16,6 +16,11 @@ void group_kill_others(proc_t *p);   // 组里其他线程收到SIGKILL
 void thread_finish(proc_t *p, int code); // 当前线程离开; 最后一个线程让进程成为僵尸
 int thread_exec_prepare(void);       // exec之前结束其他线程
 
+// 浮点现场 (proc.c, 寄存器的存取在fpu.S)
+void fpu_save(proc_t *p);                    // 让p->fpu与寄存器一致 (没有修改过就不存)
+void fpu_restore(proc_t *p);                 // 返回用户态之前: 需要时从p->fpu装入寄存器 (中断必须关闭)
+void fpu_reset(proc_t *p);                   // 全部清零 (exec)
+
 // thread.c: 线程 (Astra拓展十二)
 int proc_clone(uint64 entry, uint64 arg, uint64 stack); // 创建线程, 返回tid
 void proc_thread_exit(int code);                        // 结束当前线程

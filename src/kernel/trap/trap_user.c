@@ -127,6 +127,8 @@ void trap_user_return()
     proc->tf->user_to_kern_trapvector = (uint64)trap_user_handler;
     proc->tf->user_to_kern_hartid = r_tp();
 
+    fpu_restore(proc); // 离开过CPU的进程: 重新装入浮点寄存器, 并让sstatus.FS从Clean开始
+
     // stvec 寄存器保存陷入内核后执行的函数/指令的地址
     // 即指定了发生 trap 时进入 user_vector 函数
     // user_vector 函数内会调用 trap_user_handler 函数

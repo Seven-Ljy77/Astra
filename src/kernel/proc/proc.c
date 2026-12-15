@@ -16,6 +16,10 @@ extern char trampoline[];
 // in swtch.S
 extern void swtch(context_t *old, context_t *new);
 
+// in fpu.S
+extern void fpu_store(fpu_t *f);
+extern void fpu_load(const fpu_t *f);
+
 // in trap/trap_user.c
 extern void trap_user_return();
 
@@ -24,6 +28,40 @@ proc_t proc_list[N_PROC]; // sched.c也要遍历它
 static bool group_all_zombie(proc_t *leader);
 static void group_free_threads(proc_t *leader);
 static proc_t *proczero;
+
+/*
+    浮点现场
+    内核自己不使用浮点, 所以陷入内核时不必保存, 寄存器里一直是当前进程的值;
+    只有换一个进程运行 (proc_sched), 或者内核要读写它 (fork、信号) 时才存到p->fpu。
+    sstatus.FS让硬件告诉我们寄存器是否被改过: 返回用户态时设为Clean, 用户写了浮点寄存器就变成Dirty。
+    不使用浮点的进程因此没有保存的开销。
+    离开过CPU的进程fpu_in_mem为真: 它可能换到另一个核, 这个核的寄存器也可能被别的进程用过,
+    下一次返回用户态时重新装入 (trap_user_return)。
+*/
+void fpu_save(proc_t *p)
+{
+    if (!p->fpu_in_mem && (r_sstatus() & SSTATUS_FS) == SSTATUS_FS_DIRTY) {
+        fpu_store(&p->fpu);
+        w_sstatus((r_sstatus() & ~SSTATUS_FS) | SSTATUS_FS_CLEAN);
+    }
+}
+
+void fpu_restore(proc_t *p)
+{
+    /* 先打开浮点单元, 装入之后再设回Clean (装入本身会让它变成Dirty) */
+    if (p->fpu_in_mem) {
+        w_sstatus((r_sstatus() & ~SSTATUS_FS) | SSTATUS_FS_CLEAN);
+        fpu_load(&p->fpu);
+        p->fpu_in_mem = false;
+        w_sstatus((r_sstatus() & ~SSTATUS_FS) | SSTATUS_FS_CLEAN);
+    }
+}
+
+void fpu_reset(proc_t *p)
+{
+    memset(&p->fpu, 0, sizeof(p->fpu));
+    p->fpu_in_mem = true;
+}
 
 /*
     打开文件表 files_t 的分配与引用计数 (Astra拓展十二)
@@ -290,6 +328,7 @@ proc_t *proc_alloc(mm_t *share_mm)
         memset(&p->ctx, 0, sizeof(p->ctx));
         p->ctx.sp = p->kstack + PGSIZE;
         p->ctx.ra = (uint64)proc_return;
+        fpu_reset(p);
 
         return p;
     }
@@ -393,6 +432,8 @@ int proc_fork()
     // 此时parent->tf->epc已经指向ecall的下一条指令(见trap_user_handler), 直接复制即可
     memmove(child->tf, parent->tf, sizeof(*child->tf));
     child->tf->a0 = 0;
+    fpu_save(parent);
+    child->fpu = parent->fpu;
 
     signal_fork(parent, child); // 继承信号处理方式和进程组
 
@@ -896,7 +937,11 @@ void proc_sched()
     assert(p->state != RUNNING, "proc_sched: still running");
 
     int origin = cpu->origin;
-    
+
+    // 浮点寄存器马上会被别的进程使用: 存起来, 下次返回用户态时再装入
+    fpu_save(p);
+    p->fpu_in_mem = true;
+
     // 切换为调度器进程
     swtch(&p->ctx, &cpu->ctx);
 
