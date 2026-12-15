@@ -154,7 +154,10 @@ typedef pte_t *pgtbl_t;
 #define USTACK_TOP TRAPFRAME_AT(MAX_THREADS - 1)
 
 // 各个进程的内核空间函数栈 (内核页表)
-#define KSTACK(procid) (TRAPFRAME - ((procid) + 1) * 2 * PGSIZE)
+// Astra拓展: 内核栈占两页 (中断处理会叠在系统调用的栈上, 网络收包的调用链较深), 每个栈下方留一页不映射
+#define KSTACK_PAGES 2
+#define KSTACK_SIZE (KSTACK_PAGES * PGSIZE)
+#define KSTACK(procid) (TRAPFRAME - ((procid) + 1) * (KSTACK_PAGES + 1) * PGSIZE)
 
 // 用户空间基地址 (用户页表)
 #define USER_BASE (PGSIZE)

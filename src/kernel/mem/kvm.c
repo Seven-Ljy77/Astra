@@ -162,10 +162,12 @@ void kvm_init()
     // 还要映射 trampoline 和 KSTACK(0)
     kvm_map(kernel_pgtbl , (uint64)TRAMPOLINE , (uint64)trampoline , (uint64)PGSIZE , PTE_R | PTE_X);
 
-    // 为每个进程创建独立的内核栈映射
+    // 为每个进程创建独立的内核栈映射 (下方一页不映射, 溢出时立即出错)
     for (int i = 0; i < N_PROC; i++) {
-        void *kstack = pmem_alloc(true);
-        kvm_map(kernel_pgtbl , (uint64)KSTACK(i) , (uint64)kstack , (uint64)PGSIZE , PTE_R | PTE_W);
+        for (int j = 0; j < KSTACK_PAGES; j++) {
+            void *kstack = pmem_alloc(true);
+            kvm_map(kernel_pgtbl , (uint64)KSTACK(i) + j * PGSIZE , (uint64)kstack , (uint64)PGSIZE , PTE_R | PTE_W);
+        }
     }
 
 }

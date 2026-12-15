@@ -255,7 +255,7 @@ uint64 sys_exec()
     arg_uint64(1, &uargv);
 
     // 参数字符串全部拷贝到内核页中: 每个参数最多ELF_MAXARG_LEN字节, 最多ELF_MAXARGS个
-    // (内核栈只有一页, 放不下这么多字符串)
+    // (内核栈只有两页, 放不下这么多字符串)
     char *arg_page = pmem_alloc_reserve(true, 0);
     if (arg_page == NULL) // 内核页耗尽: exec失败而不是panic
         return -1;

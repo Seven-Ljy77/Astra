@@ -100,7 +100,7 @@ OpenSBI (M-mode)
 
 - `KERNEL_BASE ~ ALLOC_END` 与 MMIO（UART `0x1000_0000`、virtio `0x1000_1000`、PLIC `0x0c00_0000`）都是**恒等映射**，所以内核可以直接用物理地址访问任何页。
 - `TRAMPOLINE`（`VA_MAX - 4KB`）映射 `trampoline.S` 所在的页。
-- 每个进程槽位 `i` 的内核栈映射在 `KSTACK(i) = TRAPFRAME - (i + 1) × 8KB`，只映射一页，下面空出一页作为保护页，栈溢出会立即缺页。
+- 每个进程槽位 `i` 的内核栈映射在 `KSTACK(i) = TRAPFRAME - (i + 1) × 12KB`，映射两页，下面空出一页作为保护页，栈溢出会立即缺页。
 
 ### 3.3 用户虚拟地址空间（`mem/type.h`，`VA_MAX = 2^38`）
 

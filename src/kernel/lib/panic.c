@@ -53,9 +53,11 @@ static void backtrace(void)
     uint64 fp = (uint64)__builtin_frame_address(0);
     proc_t *p = myproc();
     uint64 low = (uint64)CPU_stack + r_tp() * PGSIZE;
-    if (p != NULL && fp > p->kstack && fp <= p->kstack + PGSIZE)
-        low = p->kstack;
     uint64 high = low + PGSIZE;
+    if (p != NULL && fp > p->kstack && fp <= p->kstack + KSTACK_SIZE) {
+        low = p->kstack;
+        high = low + KSTACK_SIZE;
+    }
 
     if (p != NULL)
         printf("backtrace (cpu %d, process %d %s):\n", (int)r_tp(), p->pid, p->name);

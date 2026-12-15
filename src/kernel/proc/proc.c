@@ -328,7 +328,7 @@ proc_t *proc_alloc(mm_t *share_mm)
         p->sys_file = NULL;
         p->kstack = KSTACK(i);
         memset(&p->ctx, 0, sizeof(p->ctx));
-        p->ctx.sp = p->kstack + PGSIZE;
+        p->ctx.sp = p->kstack + KSTACK_SIZE;
         p->ctx.ra = (uint64)proc_return;
         fpu_reset(p);
 
