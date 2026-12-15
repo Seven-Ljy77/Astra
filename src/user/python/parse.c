@@ -19,8 +19,8 @@ void syntax_error(Str *file, int line, const char *fmt, ...)
 	va_end(ap);
 	Val e = mk_exc(&e_SyntaxError, mk_tuple(1));
 	AS(Tuple, AS(Exc, e)->args)->a[0] = buf_val(&b);
-	set_attr(e, intern("filename"), (Val)file);
-	set_attr(e, intern("lineno"), SM(line));
+	set_attr(e, lit("filename"), (Val)file);
+	set_attr(e, lit("lineno"), SM(line));
 	throw(e);
 }
 
@@ -235,8 +235,8 @@ static void lex(P *p)
 				if (col > indent[nind]) {
 					Val e = mk_exc(&e_IndentationError, mk_tuple(1));
 					AS(Tuple, AS(Exc, e)->args)->a[0] = mk_str("unindent does not match any outer indentation level");
-					set_attr(e, intern("filename"), (Val)p->file);
-					set_attr(e, intern("lineno"), SM(p->line));
+					set_attr(e, lit("filename"), (Val)p->file);
+					set_attr(e, lit("lineno"), SM(p->line));
 					throw(e);
 				}
 			}
@@ -1340,8 +1340,8 @@ static void block(P *p, Nodes *out)
 			parse_incomplete = true;
 		Val e = mk_exc(&e_IndentationError, mk_tuple(1));
 		AS(Tuple, AS(Exc, e)->args)->a[0] = mk_str("expected an indented block");
-		set_attr(e, intern("filename"), (Val)p->file);
-		set_attr(e, intern("lineno"), SM(cur(p)->line));
+		set_attr(e, lit("filename"), (Val)p->file);
+		set_attr(e, lit("lineno"), SM(cur(p)->line));
 		throw(e);
 	}
 	p->pos++;

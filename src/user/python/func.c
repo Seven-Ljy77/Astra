@@ -42,10 +42,25 @@ void out_write(const char *s, size_t n)
 		out_flush();
 }
 
+/* 标准错误按行缓冲 (Astra的/dev/stderr在每次写入前加上"ERROR: ", 一行分几次写会重复出现) */
+static char ebuf[1024];
+static size_t elen;
+
+void err_flush(void)
+{
+	if (elen)
+		os_write(2, ebuf, elen);
+	elen = 0;
+}
+
 void print_error_text(const char *s, size_t n)
 {
 	out_flush();
-	os_write(2, s, n);
+	for (size_t i = 0; i < n; i++) {
+		ebuf[elen++] = s[i];
+		if (s[i] == '\n' || elen == sizeof(ebuf))
+			err_flush();
+	}
 }
 
 static Val kwarg(Dict *kw, const char *name)
@@ -82,11 +97,11 @@ FN(f_print)
 	}
 	end ? buf_str(&b, end) : buf_putc(&b, '\n');
 	if (!file || file == None)
-		file = get_attr(dget(G.modules, "sys"), intern("stdout"));
+		file = get_attr(dget(G.modules, "sys"), lit("stdout"));
 	if (IS(file, K_FILE) && AS(File, file)->fd == 1)
 		out_write(b.s, b.n);
 	else
-		call1(get_attr(file, intern("write")), buf_val(&b));
+		call1(get_attr(file, lit("write")), buf_val(&b));
 	Val flush = kwarg(kw, "flush");
 	if (flush && is_true(flush))
 		out_flush();
@@ -98,7 +113,7 @@ FN(f_input)
 	if (argc)
 		f_print(1, a, NULL), olen--; // 提示后面不换行
 	out_flush();
-	Val s = file_readline(AS(File, get_attr(dget(G.modules, "sys"), intern("stdin"))));
+	Val s = file_readline(AS(File, get_attr(dget(G.modules, "sys"), lit("stdin"))));
 	uint32_t n = AS(Str, s)->len;
 	if (n == 0)
 		raise(&e_EOFError, "EOF when reading a line");
@@ -526,7 +541,7 @@ FN(f_ascii)
 	}
 	return buf_val(&b);
 }
-FN(f_format) { return format_value(a[0], NARG(1) ? AS(Str, a[1]) : intern("")); }
+FN(f_format) { return format_value(a[0], NARG(1) ? AS(Str, a[1]) : lit("")); }
 
 FN(f_open)
 {
@@ -585,7 +600,7 @@ FN(f_vars)
 		return f_locals(0, a, NULL);
 	if (IS(a[0], K_MODULE))
 		return (Val)AS(Obj, a[0])->dict;
-	return get_attr(a[0], intern("__dict__"));
+	return get_attr(a[0], lit("__dict__"));
 }
 
 static Val run_source(int argc, Val *a, int mode)
@@ -598,7 +613,7 @@ static Val run_source(int argc, Val *a, int mode)
 	uint32_t i = 0;
 	while (mode == 'e' && i < s->len && (s->s[i] == ' ' || s->s[i] == '\t'))
 		i++;
-	Str *file = intern("<string>");
+	Str *file = lit("<string>");
 	Code *c = compile(parse(s->s + i, s->len - i, file, false), file, mode);
 	return run_code(c, g, l == g ? NULL : l);
 }

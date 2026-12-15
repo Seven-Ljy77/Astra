@@ -25,6 +25,7 @@ static void __attribute__((noreturn)) finish(int code)
 {
 	files_flush();
 	out_flush();
+	err_flush();
 	os_exit(code);
 }
 
@@ -69,8 +70,8 @@ static void interactive(void)
 {
 	static const char hello[] = "Python 3.10 (Astra). Type exit() or press Ctrl-D to leave.\n";
 	out_write(hello, sizeof(hello) - 1);
-	File *in = AS(File, get_attr(dget(G.modules, "sys"), intern("stdin")));
-	Str *file = intern("<stdin>");
+	File *in = AS(File, get_attr(dget(G.modules, "sys"), lit("stdin")));
+	Str *file = lit("<stdin>");
 	for (;;) {
 		Buf b = {0};
 		bool block = false;
@@ -144,7 +145,7 @@ static void start(void)
 	} else if (i < g_argc)
 		file = g_argv[i++];
 
-	/* sys.argv[0]是脚本名; 模块在脚本所在的目录与/lib/python里查找 */
+	/* sys.argv[0]是脚本名; 模块在脚本所在的目录与/pylib里查找 */
 	G.argv = mk_list(0);
 	G.path = mk_list(0);
 	list_push(AS(List, G.argv), mk_str(code ? "-c" : file ? file : ""));
@@ -156,9 +157,9 @@ static void start(void)
 			dir = k ? k : 1;
 	list_push(AS(List, G.path), mk_strn(file ? file : "", dir));
 	list_push(AS(List, G.path), mk_str(PY_LIB));
-	dset(G.modules, "sys", import_module(intern("sys")));
+	dset(G.modules, "sys", import_module(lit("sys")));
 	G.main = new_obj(&t_module, sizeof(Module));
-	G.main->name = intern("__main__");
+	G.main->name = lit("__main__");
 	G.main->o.dict = AS(Dict, mk_dict());
 	dset(G.main->o.dict, "__name__", (Val)G.main->name);
 	dset(G.modules, "__main__", (Val)G.main);

@@ -461,7 +461,7 @@ static Val type_call(Type *t, int argc, Val *argv, Dict *kw)
 {
 	if (t == &t_type && argc == 1 && !kw)
 		return (Val)TYPE(argv[0]);
-	Val f = type_lookup(t, intern("__new__"));
+	Val f = type_lookup(t, lit("__new__"));
 	if (!f)
 		raise(&e_TypeError, "cannot create '%s' instances", t->name->s);
 	if (IS(f, K_STATIC))
@@ -469,7 +469,7 @@ static Val type_call(Type *t, int argc, Val *argv, Dict *kw)
 	Val v = IS(f, K_BUILTIN) ? call_builtin(AS(Builtin, f), (Val)t, argc, argv, kw) : call_kw(f, argc, argv, kw, (Val)t);
 	if (t == &t_type || !is_subtype(TYPE(v), t))
 		return v;
-	f = type_lookup(TYPE(v), intern("__init__"));
+	f = type_lookup(TYPE(v), lit("__init__"));
 	if (f) {
 		Val r = call_kw(f, argc, argv, kw, v);
 		if (r != None)
@@ -1031,7 +1031,7 @@ static Val make_class(Func *body, Str *name, int nbase, Val *base)
 		}
 	}
 	for (int i = 0; i < nbase; i++) {
-		Val fn = type_lookup(AS(Type, base[i]), intern("__init_subclass__"));
+		Val fn = type_lookup(AS(Type, base[i]), lit("__init_subclass__"));
 		if (fn) {
 			call1(IS(fn, K_CLASSM) ? AS(Wrap, fn)->fn : fn, (Val)t);
 			break;
@@ -1088,7 +1088,7 @@ static Val do_format(Val v, int conv, Val spec)
 	else if (conv == 's')
 		v = str_of(v);
 	if (!spec || AS(Str, spec)->len == 0)
-		return TYPE(v)->user && find_special(v, "__format__") ? format_value(v, intern("")) : str_of(v);
+		return TYPE(v)->user && find_special(v, "__format__") ? format_value(v, lit("")) : str_of(v);
 	return format_value(v, AS(Str, spec));
 }
 
@@ -1113,7 +1113,7 @@ struct send_arg { Val it, v; };
 static Val do_send(void *p)
 {
 	struct send_arg *a = p;
-	return a->v == None ? call0(get_attr(a->it, intern("__next__"))) : call1(get_attr(a->it, intern("send")), a->v);
+	return a->v == None ? call0(get_attr(a->it, lit("__next__"))) : call1(get_attr(a->it, lit("send")), a->v);
 }
 
 static bool delegate(Val it, Val send, Val *out)
@@ -1567,7 +1567,7 @@ load:
 			raise_val(&e_AssertionError, TOP);
 		raise(&e_AssertionError, "");
 	CASE(WITH_ENTER): {
-		Val en = get_attr_opt(TOP, intern("__enter__")), ex = get_attr_opt(TOP, intern("__exit__"));
+		Val en = get_attr_opt(TOP, lit("__enter__")), ex = get_attr_opt(TOP, lit("__exit__"));
 		if (!en || !ex)
 			raise(&e_AttributeError, en ? "__exit__" : "__enter__");
 		v = call0(en);

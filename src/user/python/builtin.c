@@ -27,7 +27,7 @@ FN(o_new)
 FN(o_init)
 {
 	if (argc > 1 || kw) { // 没有定义__init__的类不接受参数 (定义了__new__时由它检查)
-		Val n = type_lookup(TYPE(a[0]), intern("__new__")), i = type_lookup(TYPE(a[0]), intern("__init__"));
+		Val n = type_lookup(TYPE(a[0]), lit("__new__")), i = type_lookup(TYPE(a[0]), lit("__init__"));
 		if (KIND(a[0]) == K_OBJECT && IS(n, K_BUILTIN))
 			raise(&e_TypeError, IS(i, K_BUILTIN) ? "%s() takes no arguments" :
 				"object.__init__() takes exactly one argument (the instance to initialize)", type_name(a[0]));
@@ -414,8 +414,27 @@ static bool is_alnum(char c) { return is_letter(c) || is_num(c); }
 static bool is_print(char c) { return (unsigned char)c >= 32 && c != 127; }
 FN(str_isspace) { return all_chars(SELF(Str), is_space); }
 FN(str_isdigit) { return all_chars(SELF(Str), is_num); }
-FN(str_isalpha) { return all_chars(SELF(Str), is_letter); }
-FN(str_isalnum) { return all_chars(SELF(Str), is_alnum); }
+/* 非ASCII字符没有完整的Unicode分类表, 只排除常见的标点与符号区段, 其余当作字母 */
+static bool wide_letter(uint32_t c)
+{
+	if (c < 0xc0)
+		return c == 0xaa || c == 0xb5 || c == 0xba;
+	return c != 0xd7 && c != 0xf7 && !(c >= 0x2000 && c < 0x2c00) && !(c >= 0x3000 && c < 0x3041 && c != 0x3005) &&
+	       !(c >= 0xfe30 && c < 0xfe70) && !(c >= 0xff00 && c < 0xff21) && !(c >= 0x1f000 && c < 0x20000);
+}
+static Val letters(Str *s, bool num)
+{
+	for (const char *p = s->s, *e = p + s->len; p < e;) {
+		int n;
+		uint32_t c = utf8_get(p, &n);
+		if (n == 1 ? !(is_letter(*p) || (num && is_num(*p))) : !wide_letter(c))
+			return False;
+		p += n;
+	}
+	return BOOL(s->len > 0);
+}
+FN(str_isalpha) { return letters(SELF(Str), false); }
+FN(str_isalnum) { return letters(SELF(Str), true); }
 FN(str_isprintable) { return SELF(Str)->len ? all_chars(SELF(Str), is_print) : True; }
 FN(str_isascii)
 {

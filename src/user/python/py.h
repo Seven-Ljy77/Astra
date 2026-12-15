@@ -225,6 +225,7 @@ Val mk_strn(const char *s, size_t n);
 Str *str_alloc(size_t len);                    // 内容由调用者填写, 之后调用str_done
 Val str_done(Str *s);
 Str *intern(const char *s);
+Str *lit(const char *s);                     // 同intern, 但只能用于字符串常量 (按地址缓存)
 Str *intern_str(Str *s);
 uint32_t str_off(Str *s, uint32_t ch);         // 第ch个字符的字节偏移
 int utf8_len(const char *s, const char *end);  // 从s开始的一个字符占几个字节
@@ -394,6 +395,7 @@ Val format_value(Val v, Str *spec);            // format(v, spec)
 Val str_percent(Str *fmt, Val args);
 void out_write(const char *s, size_t n);       // 标准输出 (带缓冲)
 void out_flush(void);
+void err_flush(void);
 void print_error_text(const char *s, size_t n);
 Val builtin_module(Str *name);                 // math、time ...; 没有返回0
 Val file_open(const char *path, char mode);

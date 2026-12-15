@@ -51,9 +51,25 @@ static char *mark_stack[NSTACK];
 static int mark_sp;
 static bool mark_overflow;
 
+/* 分配与标记是最热的路径, 用表代替查找与除法 (gc_init填写) */
+static uint8_t small_class[MAX_SMALL / 16 + 1]; // (n+15)/16 -> 档次
+static uint32_t inverse[NCLASS];                // 2^32/单元大小 (向上取整)
+
+static inline int class_of(size_t n) { return small_class[(n + 15) / 16]; }
+
+/* 块内偏移off处是第几个单元: 等于off / class_size[cls] (off < 64K时没有误差) */
+static inline size_t cell_index(size_t off, int cls) { return off * inverse[cls] >> 32; }
+
 void gc_init(void *base)
 {
 	stack_base = base;
+	for (int i = 0, c = 0; i <= MAX_SMALL / 16; i++) {
+		while (class_size[c] < i * 16)
+			c++;
+		small_class[i] = c;
+	}
+	for (int c = 0; c < NCLASS; c++)
+		inverse[c] = (uint32_t)(((1ull << 32) + class_size[c] - 1) / class_size[c]);
 	for (heap_chunks = MAX_CHUNKS; heap_chunks >= 64; heap_chunks = heap_chunks * 3 / 4) {
 		size_t maps = heap_chunks * MAP_WORDS * 8 * 2;
 		char *p = os_heap(heap_chunks * CHUNK + maps + CHUNK);
@@ -73,14 +89,6 @@ void gc_root(void *p, size_t n)
 }
 
 size_t gc_live(void) { return live; }
-
-static int class_of(size_t n)
-{
-	int c = 0;
-	while (class_size[c] < n)
-		c++;
-	return c;
-}
 
 /* 找n个连续的空闲块, 没有返回-1 */
 static int find_chunks(size_t n)
@@ -172,7 +180,7 @@ static void *alloc(size_t n, int atomic)
 		p = heap + c * CHUNK + chunks[c].bump;
 		chunks[c].bump += size;
 	}
-	size_t i = (p - (heap + c * CHUNK)) / size;
+	size_t i = cell_index(p - (heap + c * CHUNK), cls);
 	chunks[c].used[i / 64] |= 1ull << (i % 64);
 	return p;
 }
@@ -200,7 +208,7 @@ static void mark_word(uintptr_t v)
 	Chunk *ch = &chunks[c];
 	char *p;
 	if (ch->use == SMALL) {
-		size_t size = class_size[ch->cls], i = (v & (CHUNK - 1)) / size;
+		size_t size = class_size[ch->cls], i = cell_index(v & (CHUNK - 1), ch->cls);
 		uint64_t bit = 1ull << (i % 64);
 		if (i >= CHUNK / size || !(ch->used[i / 64] & bit) || (ch->mark[i / 64] & bit))
 			return;

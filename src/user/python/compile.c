@@ -135,7 +135,7 @@ static void visit(Node *n, Scope *s)
 	case N_NAME:
 		sym_add(s, n->v, 0);
 		if (s->kind == SC_FUNC && seq(STR(n->v), "super")) // super()要用到所在的类
-			sym_add(s, (Val)intern("__class__"), 0);
+			sym_add(s, (Val)lit("__class__"), 0);
 		return;
 	case N_DEF:
 		visit_all(&n->deco, s);
@@ -256,7 +256,7 @@ static void visit(Node *n, Scope *s)
 /* 在这一层没有绑定的名字: 向外找绑定了它的函数, 路过的作用域都要把单元传进来 */
 static void analyze(Scope *s)
 {
-	Val cls = (Val)intern("__class__");
+	Val cls = (Val)lit("__class__");
 	uint32_t pos = 0;
 	for (DEnt *e; dict_next(s->sym, &pos, &e);) {
 		int f = (int)SMV(e->v);
@@ -602,7 +602,7 @@ static Dict *scope_names; // 作用域的全名, 键是地址
 Str *py_scope_name(Scope *s)
 {
 	Val v = dict_get(scope_names, SM((intptr_t)s));
-	return v ? AS(Str, v) : intern("?");
+	return v ? AS(Str, v) : lit("?");
 }
 
 /* 把编译好的代码变成函数对象: 栈上已经有默认值 */
@@ -723,7 +723,7 @@ static void comprehension(C *c, Node *n)
 	f.curline = n->line;
 	Str *qual = qualname(c, names[kind]);
 	dict_set(scope_names, SM((intptr_t)n->scope), (Val)qual);
-	new_fast(&f, (Val)intern(".0"));
+	new_fast(&f, (Val)lit(".0"));
 	if (n->kind != N_GENEXP)
 		emit(&f, ops[kind], 0);
 	comp_loop(&f, n, 0);
@@ -757,11 +757,11 @@ static void class_def(C *c, Node *n)
 	dict_set(scope_names, SM((intptr_t)n->scope), (Val)qual);
 	if (is_doc(&n->list)) {
 		load_const(&f, n->list.p[0]->a->v);
-		emit(&f, I_STORE_NAME, konst(&f, (Val)intern("__doc__")));
+		emit(&f, I_STORE_NAME, konst(&f, (Val)lit("__doc__")));
 	}
 	if (has_ann(&n->list)) {
 		emit(&f, I_DICT, 0);
-		emit(&f, I_STORE_NAME, konst(&f, (Val)intern("__annotations__")));
+		emit(&f, I_STORE_NAME, konst(&f, (Val)lit("__annotations__")));
 	}
 	body(&f, &n->list);
 	load_const(&f, None);
@@ -862,10 +862,10 @@ static void call_expr(C *c, Node *n)
 	}
 	expr(c, n->a);
 	if (n->a->kind == N_NAME && l->n == 0 && seq(STR(n->a->v), "super") && c->s->kind == SC_FUNC && !c->s->comp &&
-		(sym_get(c->s, (Val)intern("__class__")) & S_FREE)) { // super() 等于 super(所在的类, 第一个参数)
+		(sym_get(c->s, (Val)lit("__class__")) & S_FREE)) { // super() 等于 super(所在的类, 第一个参数)
 		Val first = c->fastname->n ? c->fastname->a[0] : 0;
 		if (first) {
-			name_op(c, (Val)intern("__class__"), LOAD);
+			name_op(c, (Val)lit("__class__"), LOAD);
 			name_op(c, first, LOAD);
 			emit(c, I_CALL, 2);
 			return;
@@ -1236,6 +1236,27 @@ static void with_stmt(C *c, Node *n)
 	bind(c, &end);
 }
 
+/* a, b = b, a 这样两边都是2项或3项的赋值: 直接在操作数栈上交换次序, 不建立元组 */
+static bool swap_assign(C *c, Node *n)
+{
+	Node *t = n->list.p[0], *v = n->a;
+	if (n->list.n != 1 || v->kind != N_TUPLE || (t->kind != N_TUPLE && t->kind != N_LIST))
+		return false;
+	if (v->list.n != t->list.n || (t->list.n != 2 && t->list.n != 3))
+		return false;
+	for (int i = 0; i < t->list.n; i++)
+		if (t->list.p[i]->kind == N_STAR || v->list.p[i]->kind == N_STAR)
+			return false;
+	for (int i = 0; i < t->list.n; i++)
+		expr(c, v->list.p[i]);
+	if (t->list.n == 3)
+		emit(c, I_ROT3, 0);
+	emit(c, I_ROT2, 0);
+	for (int i = 0; i < t->list.n; i++) // 仍然从左到右赋值
+		target(c, t->list.p[i], STORE);
+	return true;
+}
+
 static void stmt(C *c, Node *n)
 {
 	Label end = LABEL, other = LABEL;
@@ -1248,6 +1269,8 @@ static void stmt(C *c, Node *n)
 		emit(c, c->show ? I_PRINT_EXPR : I_POP, 0);
 		break;
 	case N_ASSIGN:
+		if (swap_assign(c, n))
+			break;
 		expr(c, n->a);
 		for (int i = 0; i < n->list.n; i++) {
 			if (i + 1 < n->list.n)
@@ -1290,7 +1313,7 @@ static void stmt(C *c, Node *n)
 		}
 		if (c->s->kind == SC_CLASS && n->a->kind == N_NAME) {
 			load_const(c, None);
-			emit(c, I_LOAD_NAME, konst(c, (Val)intern("__annotations__")));
+			emit(c, I_LOAD_NAME, konst(c, (Val)lit("__annotations__")));
 			load_const(c, n->a->v);
 			emit(c, I_SETITEM, 0);
 		}
@@ -1435,7 +1458,7 @@ Code *compile(Node *mod, Str *file, int mode)
 	} else {
 		if (is_doc(&mod->list) && mode == 'x') {
 			load_const(&c, mod->list.p[0]->a->v);
-			emit(&c, I_STORE_NAME, konst(&c, (Val)intern("__doc__")));
+			emit(&c, I_STORE_NAME, konst(&c, (Val)lit("__doc__")));
 		}
 		body(&c, &mod->list);
 		load_const(&c, None);

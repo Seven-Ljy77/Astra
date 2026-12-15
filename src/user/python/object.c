@@ -166,6 +166,17 @@ Str *intern_str(Str *s)
 
 Str *intern(const char *s) { return intern_str(AS(Str, mk_str(s))); }
 
+/* "__getattr__"这样的名字用得非常频繁: 字符串常量的地址不变, 用地址查缓存, 不必每次计算哈希
+   (驻留的字符串都在G.interned里, 不会被回收, 所以缓存不需要登记为根) */
+Str *lit(const char *s)
+{
+	static struct { const char *s; Str *v; } cache[512];
+	size_t i = ((uintptr_t)s ^ (uintptr_t)s >> 7) % 512;
+	if (cache[i].s != s)
+		cache[i].v = intern(s), cache[i].s = s;
+	return cache[i].v;
+}
+
 uint32_t str_off(Str *s, uint32_t ch)
 {
 	if (s->nch == s->len)
@@ -392,7 +403,7 @@ void dict_update(Dict *d, Val src)
 			dict_set(d, e->k, e->v);
 		return;
 	}
-	Val it, x, keys = get_attr_opt(src, intern("keys"));
+	Val it, x, keys = get_attr_opt(src, lit("keys"));
 	if (keys) {
 		it = get_iter(call0(keys));
 		while (iter_next(it, &x))
@@ -418,7 +429,7 @@ uint64_t hash(Val v)
 	if (IS_SM(v))
 		return int_hash(v);
 	if (TYPE(v)->user) {
-		Val f = type_lookup(TYPE(v), intern("__hash__"));
+		Val f = type_lookup(TYPE(v), lit("__hash__"));
 		if (f == None)
 			raise(&e_TypeError, "unhashable type: '%s'", type_name(v));
 		if (f && !IS(f, K_BUILTIN)) {
@@ -950,7 +961,7 @@ static Val bind(Val x, Val self, Type *t)
 		return call1(AS(Property, x)->get, self);
 	default:
 		if (TYPE(x)->user) {
-			Val g = type_lookup(TYPE(x), intern("__get__"));
+			Val g = type_lookup(TYPE(x), lit("__get__"));
 			if (g) {
 				Val a[3] = {x, self ? self : None, (Val)t};
 				return call(g, 3, a, NULL);
@@ -965,7 +976,7 @@ Val find_special(Val v, const char *name)
 	Type *t = TYPE(v);
 	if (!t->user)
 		return 0;
-	Val x = type_lookup(t, intern(name));
+	Val x = type_lookup(t, lit(name));
 	if (!x || (IS(x, K_BUILTIN) && AS(Builtin, x)->method)) // 继承自内置类型的方法由C代码处理
 		return 0;
 	return bind(x, v, t);
@@ -1060,7 +1071,7 @@ Val get_attr_opt(Val v, Str *name)
 {
 	Type *t = TYPE(v);
 	if (t->user) {
-		Val f = type_lookup(t, intern("__getattribute__"));
+		Val f = type_lookup(t, lit("__getattribute__"));
 		if (f && !IS(f, K_BUILTIN)) {
 			Val a[2] = {v, (Val)name};
 			return call(f, 2, a, NULL);
@@ -1575,7 +1586,7 @@ Val get_item_native(Val v, Val i)
 		return int_add(r->start, int_mul(mk_int(index_of(i, length(v), "range")), r->step));
 	}
 	case K_TYPE: { // list[int] 这样的类型标注; 类也可以定义__class_getitem__
-		Val f = type_lookup(AS(Type, v), intern("__class_getitem__"));
+		Val f = type_lookup(AS(Type, v), lit("__class_getitem__"));
 		if (f) {
 			Val a[2] = {v, i};
 			return call(IS(f, K_CLASSM) ? AS(Wrap, f)->fn : f, 2, a, NULL);
@@ -1828,7 +1839,7 @@ Val default_repr(Val v)
 		if (IS(AS(Bound, v)->fn, K_BUILTIN))
 			buf_fmt(&b, "<built-in method %s of %s object", AS(Builtin, AS(Bound, v)->fn)->def->name, type_name(AS(Bound, v)->self));
 		else
-			buf_fmt(&b, "<bound method %S of %R", get_attr(AS(Bound, v)->fn, intern("__qualname__")), AS(Bound, v)->self);
+			buf_fmt(&b, "<bound method %S of %R", get_attr(AS(Bound, v)->fn, lit("__qualname__")), AS(Bound, v)->self);
 		if (IS(AS(Bound, v)->fn, K_BUILTIN))
 			buf_addr(&b, AS(Bound, v)->self);
 		else
