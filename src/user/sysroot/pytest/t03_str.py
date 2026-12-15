@@ -34,3 +34,4 @@ for f in (lambda: "a" + 1, lambda: "abc"[10], lambda: "a" - "b", lambda: "%d" % 
         print(f())
     except Exception as e:
         print(type(e).__name__, e)
+print([(c, c.isalpha(), c.isalnum()) for c in "中é×，。“”—…（π1a "], "中文abc1".isalnum(), "中文，".isalpha())

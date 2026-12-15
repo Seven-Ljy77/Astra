@@ -35,3 +35,4 @@ ValueError substring not found
 ValueError Unknown format code 'd' for object of type 'str'
 TypeError sequence item 0: expected str instance, int found
 ValueError invalid literal for int() with base 10: 'x'
+[('中', True, True), ('é', True, True), ('×', False, False), ('，', False, False), ('。', False, False), ('“', False, False), ('”', False, False), ('—', False, False), ('…', False, False), ('（', False, False), ('π', True, True), ('1', False, True), ('a', True, True), (' ', False, False)] True False

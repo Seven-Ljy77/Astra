@@ -126,3 +126,7 @@ except RuntimeError as e:
     print(e)
 print(eval("1 + 2 * 3"), eval("[a for a in range(3)]"), eval("x + 1", {"x": 10}))
 ns = {}; exec("def sq(x):\n    return x * x\nr = sq(7)", ns); print(ns["r"])
+a = [0, 1, 2]; i = 0
+i, a[i] = 1, 9; print(i, a)                # 从左到右赋值: a[i]用的是新的i
+i, j, a[j] = 2, 0, i; print(i, j, a)
+x = y = z = 0; x, y, z = y + 1, x + 2, z + 3; [x, y] = y, x; print(x, y, z)
