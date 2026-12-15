@@ -266,10 +266,32 @@ static int add_node(const char *name, int parent, int is_dir, const char *src)
 }
 
 /*
+    按路径建立目录 (例如 test/pytest), 途中不存在的各级目录一并建立, 返回最后一级的下标
+*/
+static int add_dir(const char *path)
+{
+    char name[MAXLEN_FILENAME];
+    int dir = 0;
+    for (const char *p = path; ; ) {
+        size_t len = strcspn(p, "/");
+        if (len == 0 || len >= MAXLEN_FILENAME) {
+            fprintf(stderr, "mkfs: -d: bad directory name '%s'\n", path);
+            exit(1);
+        }
+        memcpy(name, p, len);
+        name[len] = '\0';
+        dir = add_node(name, dir, 1, NULL);
+        if (p[len] == '\0')
+            return dir;
+        p += len + 1;
+    }
+}
+
+/*
     用法: mkfs <disk.img> [文件 ...] [-d 目录 文件 ...] ...
     没有额外参数: 在根目录下放Lab7/Lab8测试用的ABCD.txt和abcd.txt
     有额外参数: 把这些文件(例如编译好的用户程序ELF)放入磁盘, 文件名取路径最后一级并去掉扩展名
-               "-d 目录" 之后的文件放进根目录下的这个子目录 (只支持一级子目录), 之前的文件放在根目录
+               "-d 目录" 之后的文件放进这个目录 (从根目录算起, 可以有多级, 如test/pytest), 之前的文件放在根目录
     例如: mkfs disk.img -d bin sh.elf ls.elf -d test test_1.elf  得到 /bin/sh /bin/ls /test/test_1
 */
 int main(int argc, char* argv[])
@@ -288,11 +310,11 @@ int main(int argc, char* argv[])
     int nfile = 0;
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "-d") == 0) {
-            if (i + 1 >= argc || strchr(argv[i + 1], '/') != NULL || strlen(argv[i + 1]) >= MAXLEN_FILENAME) {
-                fprintf(stderr, "mkfs: -d needs a directory name (one level, no '/')\n");
+            if (i + 1 >= argc) {
+                fprintf(stderr, "mkfs: -d needs a directory name\n");
                 exit(1);
             }
-            cur_dir = add_node(argv[++i], 0, 1, NULL);
+            cur_dir = add_dir(argv[++i]);
             continue;
         }
         get_name_from_path(argv[i], name);
