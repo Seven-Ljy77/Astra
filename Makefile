@@ -110,9 +110,11 @@ QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟�
 #   内核是10.0.2.15, 网关10.0.2.2就是宿主机, 域名服务器10.0.2.3
 #   make run NET=0     没有网卡, 只能用回环地址
 #   make run PCAP=1    把收发的每一帧记录到target/net.pcap, 可以用Wireshark或tcpdump查看
+#   make run SHARE=目录  在Astra里用 tftp 10.0.2.2 文件名 下载这个目录里的文件
 NET ?= 1
+SHARE ?= $(SYSROOT)/demo
 ifneq ($(NET),0)
-QEMUOPTS += -netdev user,id=net0 -device virtio-net-device,netdev=net0,bus=virtio-mmio-bus.1
+QEMUOPTS += -netdev user,id=net0,tftp=$(SHARE) -device virtio-net-device,netdev=net0,bus=virtio-mmio-bus.1
 ifeq ($(PCAP),1)
 QEMUOPTS += -object filter-dump,id=dump0,netdev=net0,file=target/net.pcap
 endif

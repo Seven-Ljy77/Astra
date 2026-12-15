@@ -3,7 +3,7 @@
  */
 /*
  * ping: 用ICMP回显测试能否到达一台主机, 以及往返时间
- *   ping [-c 次数] [-s 数据字节数] 地址      默认4次, 56字节; Ctrl-C提前结束
+ *   ping [-c 次数] [-s 数据字节数] 地址或域名      默认4次, 56字节; Ctrl-C提前结束
  * 例: ping 10.0.2.2 (网关), ping 127.0.0.1 (本机)
  */
 #include "help.h"
@@ -51,8 +51,12 @@ void main(int argc, char *argv[])
 			break;
 	}
 	netaddr_t to = {0}, from;
-	if (i != argc - 1 || count < 1 || size < 0 || !ip_parse(argv[i], &to.ip)) {
+	if (i != argc - 1 || count < 1 || size < 0) {
 		fprintf(STDERR, "usage: ping [-c count] [-s size] address (size <= %d)\n", NET_MSG_MAX - 8);
+		sys_exit(2);
+	}
+	if (host_resolve(argv[i], &to.ip) < 0) {
+		fprintf(STDERR, "ping: %s: unknown host\n", argv[i]);
 		sys_exit(2);
 	}
 	int fd = sys_socket(SOCK_ICMP);
@@ -66,7 +70,7 @@ void main(int argc, char *argv[])
 	uint8 msg[NET_MSG_MAX], buf[NET_MSG_MAX];
 	int sent = 0, got = 0;
 	uint64 min = (uint64)-1, max = 0, total = 0;
-	fprintf(STDOUT, "PING %s: %d data bytes\n", host, size);
+	fprintf(STDOUT, "PING %s (%s): %d data bytes\n", host, ip_str(to.ip, ip), size);
 
 	for (int seq = 1; seq <= count && !stop; seq++) {
 		memset(msg, 0, 8);

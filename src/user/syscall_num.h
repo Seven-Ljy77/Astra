@@ -69,3 +69,4 @@
 #define SYS_sendto 64           // 发送一个报文
 #define SYS_recvfrom 65         // 接收一个报文, 可以设置超时
 #define SYS_netinfo 66          // 网络配置、统计与ARP缓存
+#define SYS_bind 67             // 绑定本地端口

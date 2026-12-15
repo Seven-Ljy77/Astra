@@ -4,6 +4,7 @@
 /*
 	测试二十二 (Astra拓展十五) 网络: 套接字、回环地址、ICMP、ARP
 	第5项需要网卡和QEMU用户态网络的网关(10.0.2.2), 不需要宿主机能上网; NET=0时跳过
+	域名查询用本进程的子进程扮演服务器, 所以也不需要宿主机能上网
 */
 #include "help.h"
 
@@ -14,6 +15,15 @@ static void check(int cond, char *what)
 	fprintf(STDOUT, cond ? "[ ok ] %s\n" : "[FAIL] %s\n", what);
 	if (!cond)
 		fails++;
+}
+
+/* strncmp遇到0就停, 不能用来比较任意数据 */
+static int same_bytes(uint8 *a, uint8 *b, int n)
+{
+	while (n-- > 0)
+		if (*a++ != *b++)
+			return 0;
+	return 1;
 }
 
 static uint8 msg[NET_MSG_MAX + 8], buf[NET_MSG_MAX + 8];
@@ -43,13 +53,125 @@ static int echo(int fd, uint32 ip, int seq, int size)
 			return 0;
 		if (n != len || buf[0] != 0 || buf[6] != msg[6] || buf[7] != msg[7])
 			continue;
-		return from.ip == ip && ip_checksum(buf, n) == 0 && strncmp((char *)buf + 8, (char *)msg + 8, size) == 0;
+		return from.ip == ip && ip_checksum(buf, n) == 0 && same_bytes(buf + 8, msg + 8, size);
 	}
 	return 0;
 }
 
 static void on_usr1(int sig)
 {
+}
+
+/*
+	扮演域名服务器, 按顺序回答4次查询:
+	1. 先发一个编号不对的应答 (应当忽略), 再发正确的: 一个别名记录, 后面是地址10.1.2.3
+	2. 域名不存在   3. 不回答第一次, 客户重发后才回答   4. 截断的报文, 之后不再回答
+*/
+static void dns_server(int fd)
+{
+	uint8 q[512 + 64];
+	netaddr_t from;
+	for (int k = 1; k <= 4; k++) {
+		int n = sys_recvfrom(fd, q, 512, &from, 100);
+		if (k == 3)
+			n = sys_recvfrom(fd, q, 512, &from, 100);
+		if (n < 17)
+			sys_exit(1);
+		q[2] = 0x81, q[3] = 0x80;
+		if (k == 2) {
+			q[3] = 0x83;
+			sys_sendto(fd, q, n, &from);
+			continue;
+		}
+		static uint8 ans[] = {0xc0, 12, 0, 5, 0, 1, 0, 0, 0, 9, 0, 4, 1, 'w', 0xc0, 12,
+				      1, 'w', 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 9, 0, 4, 10, 1, 2, 3};
+		q[7] = 2;
+		memmove(q + n, ans, sizeof(ans));
+		if (k == 1) {
+			q[0] ^= 0xff;
+			sys_sendto(fd, q, n + sizeof(ans), &from);
+			q[0] ^= 0xff;
+		}
+		sys_sendto(fd, q, n + sizeof(ans) - (k == 4 ? 3 : 0), &from);
+	}
+	sys_exit(0);
+}
+
+static int same_file(char *a, char *b)
+{
+	int f = (int)sys_open(a, OPEN_READ), g = (int)sys_open(b, OPEN_READ), same = f >= 0 && g >= 0;
+	while (same) {
+		uint32 n = sys_read(f, sizeof(msg), msg), m = sys_read(g, sizeof(buf), buf);
+		same = n == m && same_bytes(msg, buf, n);
+		if (n == 0)
+			break;
+	}
+	sys_close(f);
+	sys_close(g);
+	return same;
+}
+
+static int run(char *path, char *a1, char *a2, char *a3)
+{
+	char *args[] = {path, a1, a2, a3, NULL};
+	uint32 st = 1;
+	int pid = (int)sys_fork();
+	if (pid == 0) {
+		sys_exec(path, args);
+		sys_exit(127);
+	}
+	sys_waitpid(pid, &st, 0);
+	return (int)st;
+}
+
+static void test_udp(void)
+{
+	uint32 lo = IP4(127, 0, 0, 1), ip;
+	netaddr_t to = {lo, 0, 0}, from;
+	int a = sys_socket(SOCK_UDP), b = sys_socket(SOCK_UDP), ok;
+	int bport = sys_bind(b, 0);
+	check(sys_bind(a, 7000) == 7000 && sys_bind(b, 7000) == NET_EADDRINUSE && bport >= 49152 && sys_bind(b, 70000) == NET_EINVAL,
+	      "udp: bind a port, refuse a port in use");
+	to.port = 7000;
+	ok = 1;
+	for (int n = 0; ok && n <= NET_MSG_MAX - 8; n += n < 8 ? 1 : 37) {
+		for (int i = 0; i < n; i++)
+			msg[i] = (uint8)(i * 3 + n);
+		ok = sys_sendto(b, msg, n, &to) == n && sys_recvfrom(a, buf, sizeof(buf), &from, 10) == n &&
+		     from.ip == lo && from.port == bport && same_bytes(msg, buf, n);
+	}
+	check(ok && sys_sendto(b, msg, NET_MSG_MAX - 7, &to) == NET_EMSGSIZE, "udp: datagrams of 0 to 1472 bytes keep their boundaries");
+	to.port = 7001;
+	check(sys_sendto(b, msg, 5, &to) == 5 && sys_recvfrom(b, buf, sizeof(buf), &from, 10) == NET_EREFUSED &&
+	      sys_recvfrom(b, buf, sizeof(buf), &from, 1) == NET_EAGAIN, "udp: sending to an unused port is reported once");
+	/* 接收者不读: 多出的报文被丢弃, 先到的保留 */
+	to.port = 7000;
+	for (int i = 0; i < 40; i++) {
+		msg[0] = (uint8)i;
+		sys_sendto(b, msg, 1, &to);
+	}
+	int got = 0;
+	ok = 1;
+	while (sys_recvfrom(a, buf, sizeof(buf), &from, 1) == 1)
+		ok = ok && buf[0] == got++;
+	check(ok && got == 16, "udp: a full receive queue drops new datagrams");
+
+	/* 域名查询 */
+	int pid = (int)sys_fork();
+	if (pid == 0)
+		dns_server(a);
+	sys_close(a);
+	ip = 0;
+	check(dns_query(&to, "www.example.test", &ip) == 0 && ip == IP4(10, 1, 2, 3), "dns: ignore a wrong id, follow an alias record");
+	check(dns_query(&to, "missing.test", &ip) == NET_EINVAL, "dns: a name that does not exist");
+	ip = 0;
+	check(dns_query(&to, "again.test", &ip) == 0 && ip == IP4(10, 1, 2, 3), "dns: the query is repeated when there is no answer");
+	int r = dns_query(&to, "broken.test", &ip);
+	check(r == NET_EAGAIN || r == NET_EREFUSED, "dns: a truncated answer is not used");
+	check(dns_query(&to, "a..b", &ip) == NET_EINVAL && dns_query(&to, "", &ip) == NET_EINVAL &&
+	      host_resolve("localhost", &ip) == 0 && ip == lo, "dns: malformed names; localhost needs no server");
+	sys_waitpid(pid, NULL, 0);
+	sys_close(b);
 }
 
 void main(int argc, char *argv[])
@@ -120,6 +242,8 @@ void main(int argc, char *argv[])
 	}
 	check(ok, "4 processes exchange echoes at the same time");
 
+	test_udp();
+
 	/* 5. 经过网卡 */
 	sys_netinfo(&info);
 	if (info.up) {
@@ -136,6 +260,11 @@ void main(int argc, char *argv[])
 		check(found, "the gateway is in the ARP cache");
 		check(echo(fd, info.ip, 1, 10), "our own address is reached through loopback");
 		/* 同一子网中不存在的主机: 没有应答, 不影响之后的通信 */
+		check(run("/bin/tftp", "10.0.2.2", "bench.c", "/t22") == 0 && same_file("/t22", "/demo/bench.c"),
+		      "tftp downloads a file from the host");
+		sys_unlink("/t22");
+		check(run("/bin/tftp", "10.0.2.2", "no-such-file", "/t22") == 1 && sys_open("/t22", OPEN_READ) == (uint32)-1,
+		      "tftp reports a missing file and leaves nothing behind");
 		to.ip = (info.ip & info.netmask) + 200;
 		len = echo_request(1, 0);
 		check(sys_sendto(fd, msg, len, &to) == len && sys_recvfrom(fd, buf, sizeof(buf), &from, 5) == NET_EAGAIN &&

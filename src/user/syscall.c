@@ -415,6 +415,11 @@ int sys_recvfrom(int fd, void *buf, uint32 len, netaddr_t *from, uint32 timeout)
 	return (int)syscall(SYS_recvfrom, fd, buf, len, from, timeout);
 }
 
+int sys_bind(int fd, uint32 port)
+{
+	return (int)syscall(SYS_bind, fd, port);
+}
+
 int sys_netinfo(netinfo_t *info)
 {
 	return (int)syscall(SYS_netinfo, info);

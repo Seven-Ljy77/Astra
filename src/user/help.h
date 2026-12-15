@@ -148,13 +148,16 @@ typedef struct schedstat {
 
 /* 网络 (Astra拓展十五, 与内核net/type.h中的定义相同) */
 #define SOCK_ICMP 1             // 收发ICMP回显报文 (ping)
-#define NET_MSG_MAX 1480        // 一个报文最多携带的字节数
+#define SOCK_UDP  2
+#define NET_MSG_MAX 1480        // 一个报文最多携带的字节数 (UDP再减去8字节的头部)
 
 #define NET_EINVAL   -1         // 参数错误
 #define NET_EAGAIN   -2         // 超时, 没有数据
 #define NET_EINTR    -3         // 等待被信号打断
 #define NET_EUNREACH -4         // 没有网卡, 到不了这个地址
 #define NET_EMSGSIZE -5         // 一个报文放不下
+#define NET_EADDRINUSE -6       // 端口已经被占用
+#define NET_EREFUSED -7         // 对方的端口没有人接收
 
 #define IP4(a, b, c, d) ((uint32)(a) << 24 | (uint32)(b) << 16 | (uint32)(c) << 8 | (uint32)(d))
 
@@ -239,11 +242,14 @@ int    sys_socket(uint32 type);
 int    sys_sendto(int fd, void *buf, uint32 len, netaddr_t *to);
 int    sys_recvfrom(int fd, void *buf, uint32 len, netaddr_t *from, uint32 timeout); // timeout: 滴答数, 0表示一直等
 int    sys_netinfo(netinfo_t *info);
+int    sys_bind(int fd, uint32 port);            // 返回端口号; port为0时返回自动选好的端口
 
 /* 网络用的小工具 (net.c, Astra拓展十五) */
 int    ip_parse(char *s, uint32 *ip);            // "10.0.2.2" -> 整数, 成功返回1
 char  *ip_str(uint32 ip, char *buf);             // 整数 -> "10.0.2.2", buf至少16字节, 返回buf
 uint16 ip_checksum(void *data, uint32 len);      // 互联网校验和, 结果可以直接存进报文
+int    dns_query(netaddr_t *server, char *name, uint32 *ip); // 向指定的服务器查询, 返回值同host_resolve
+int    host_resolve(char *host, uint32 *ip);     // 地址或域名 -> 整数: 成功0, 域名不存在NET_EINVAL, 服务器没有应答NET_EAGAIN
 
 /* 用户态线程库 (thread.c, Astra拓展十二) */
 int thread_create(int (*fn)(void *), void *arg); // 创建线程运行fn(arg), 返回线程号, 失败返回-1
