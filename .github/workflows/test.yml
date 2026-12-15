@@ -32,6 +32,8 @@ jobs:
             cmd: make jobtest
           - name: kernel panic test
             cmd: make panictest
+          - name: network test (host and guest)
+            cmd: make nettest
           - name: host checks (asm + cargo test)
             cmd: make gcc-asmcheck && cd src/kernel/rust && cargo test --target x86_64-unknown-linux-gnu
     steps:

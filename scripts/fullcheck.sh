@@ -22,4 +22,5 @@ run labtest make labtest
 run crashtest make crashtest
 run jobtest make jobtest
 run panictest make panictest
+run nettest make nettest
 exit $bad

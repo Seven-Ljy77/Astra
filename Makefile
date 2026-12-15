@@ -368,7 +368,8 @@ fsck: $(FSCK)
 #   make crashtest [ALL=1]                       断电实验 (默认每隔5次写盘取一个断电点, ALL=1时取全部)
 #   make jobtest                                 作业控制的按键测试 (Ctrl-Z、jobs、fg、bg, 拓展十一)
 #   make panictest                               内核panic: 停下所有核、打印调用栈
-.PHONY: test labtest crashtest jobtest panictest
+#   make nettest                                 宿主机与Astra之间的TCP: wget、httpd (需要python3与curl)
+.PHONY: test labtest crashtest jobtest panictest nettest
 test:
 	scripts/regress.sh $(if $(filter command line,$(origin RUST)),RUST=$(RUST)) $(if $(filter command line,$(origin FSLOG)),FSLOG=$(FSLOG))
 labtest:
@@ -379,6 +380,8 @@ jobtest:
 	scripts/jobctl.sh test-logs/jobctl.log
 panictest:
 	scripts/panictest.sh test-logs/panic
+nettest:
+	scripts/nettest.sh
 
 # 清理目标：删除输出目录
 clean:

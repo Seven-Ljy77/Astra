@@ -2,8 +2,9 @@
  * 来源: 本项目原创，拓展十五（网络）的测试。GPL v2。
  */
 /*
-	测试二十二 (Astra拓展十五) 网络: 套接字、回环地址、ICMP、ARP
+	测试二十二 (Astra拓展十五) 网络: 套接字、回环地址、ICMP、ARP、UDP、TCP
 	第5项需要网卡和QEMU用户态网络的网关(10.0.2.2), 不需要宿主机能上网; NET=0时跳过
+	TCP经过网卡的一项使用QEMU提供的回显服务10.0.2.100:7 (见Makefile)
 	域名查询用本进程的子进程扮演服务器, 所以也不需要宿主机能上网
 */
 #include "help.h"
@@ -174,6 +175,216 @@ static void test_udp(void)
 	sys_close(b);
 }
 
+/* ---------------- TCP ---------------- */
+
+#define PORT 7100
+
+static int tcp_listen(int port, int backlog)
+{
+	int l = sys_socket(SOCK_TCP);
+	return l >= 0 && sys_bind(l, port) == port && sys_listen(l, backlog) == 0 ? l : -1;
+}
+
+static int tcp_dial(uint32 ip, int port, int timeout)
+{
+	netaddr_t to = {ip, (uint16)port, 0};
+	int fd = sys_socket(SOCK_TCP);
+	if (fd < 0)
+		return fd;
+	int e = sys_connect(fd, &to, timeout);
+	if (e == 0)
+		return fd;
+	sys_close(fd);
+	return e;
+}
+
+/* 发送total字节有规律的数据 */
+static int send_pattern(int fd, int total)
+{
+	static uint8 b[5000];
+	for (int at = 0; at < total;) {
+		int n = total - at < (int)sizeof(b) ? total - at : (int)sizeof(b);
+		for (int i = 0; i < n; i++)
+			b[i] = (uint8)((at + i) * 13 + (at + i) / 253);
+		if (sys_write(fd, n, b) != (uint32)n)
+			return 0;
+		at += n;
+	}
+	return 1;
+}
+
+/* 一直读到结尾, 内容和长度都要正确 */
+static int recv_pattern(int fd, int total)
+{
+	int at = 0, n;
+	while ((n = sys_recvfrom(fd, buf, 1 + at % 1400, NULL, 100)) > 0)
+		for (int i = 0; i < n; i++, at++)
+			if (buf[i] != (uint8)(at * 13 + at / 253))
+				return 0;
+	return n == 0 && at == total;
+}
+
+/* 回显: 读到结尾为止 */
+static void echo_server(int conn)
+{
+	int n;
+	while ((n = (int)sys_read(conn, sizeof(buf), buf)) > 0)
+		if (sys_write(conn, n, buf) != (uint32)n)
+			sys_exit(1);
+	sys_exit(0);
+}
+
+/* 一个进程发送, 一个进程接收回显 */
+static int echo_through(int fd, int total)
+{
+	uint32 st = 1;
+	int pid = (int)sys_fork();
+	if (pid == 0) {
+		int good = send_pattern(fd, total);
+		sys_exit(!(sys_shutdown(fd) == 0 && good));
+	}
+	int ok = recv_pattern(fd, total);
+	sys_waitpid(pid, &st, 0);
+	return ok && st == 0;
+}
+
+static void test_tcp(netinfo_t *info)
+{
+	uint32 lo = IP4(127, 0, 0, 1), st;
+	netaddr_t from, to = {lo, PORT, 0};
+	int ok, n, pid, fd, conn, l = tcp_listen(PORT, 4);
+
+	fd = sys_socket(SOCK_TCP);
+	check(l >= 0 && sys_bind(fd, PORT) == NET_EADDRINUSE && sys_write(fd, 1, msg) == 0 &&
+	      sys_recvfrom(fd, buf, 1, NULL, 1) == NET_EINVAL && sys_accept(fd, NULL, 1) == NET_EINVAL &&
+	      sys_connect(l, &to, 1) == NET_EINVAL && sys_listen(STDOUT, 1) == NET_EINVAL,
+	      "tcp: operations in the wrong state are rejected");
+	sys_close(fd);
+	check(tcp_dial(lo, PORT + 1, 0) == NET_EREFUSED, "tcp: connecting to an unused port is refused");
+	uint64 t0 = sys_uptime();
+	n = sys_accept(l, &from, 5);
+	check(n == NET_EAGAIN && sys_uptime() - t0 >= 5, "tcp: accept times out");
+
+	/* 同一个进程既是客户又是服务器: 连接在accept之前就能建立 */
+	fd = tcp_dial(lo, PORT, 10);
+	conn = sys_accept(l, &from, 10);
+	ok = fd >= 0 && conn >= 0 && from.ip == lo && from.port >= 49152;
+	ok = ok && sys_write(fd, 5, "hello") == 5 && sys_read(conn, 3, buf) == 3 && sys_read(conn, 10, buf + 3) == 2 &&
+	     same_bytes(buf, (uint8 *)"hello", 5);
+	check(ok, "tcp: a stream has no message boundaries");
+	check(sys_shutdown(fd) == 0 && sys_read(conn, 10, buf) == 0 && sys_write(fd, 1, msg) == 0 &&
+	      sys_write(conn, 3, "bye") == 3 && sys_read(fd, 10, buf) == 3 && buf[0] == 'b',
+	      "tcp: after shutdown the other direction still works");
+	sys_close(conn);
+	check(sys_read(fd, 10, buf) == 0, "tcp: end of file after the peer closes");
+	sys_close(fd);
+
+	fd = tcp_dial(lo, PORT, 10);
+	conn = sys_accept(l, NULL, 10);
+	sys_write(fd, 5, "hello");
+	sys_close(conn);
+	check(sys_recvfrom(fd, buf, 10, NULL, 10) == NET_ERESET, "tcp: closing with unread data resets the connection");
+	sys_close(fd);
+
+	/* 缓冲区都满了以后写者睡眠; 读者开始读, 写者继续 */
+	fd = tcp_dial(lo, PORT, 10);
+	conn = sys_accept(l, NULL, 10);
+	pid = (int)sys_fork();
+	if (pid == 0) {
+		sys_close(conn);
+		ok = send_pattern(fd, 300000);
+		sys_close(fd);
+		sys_exit(!ok);
+	}
+	sys_close(fd);
+	sys_sleep(5);
+	n = sys_waitpid(pid, &st, WAIT_NOHANG);
+	ok = recv_pattern(conn, 300000);
+	st = 1;
+	sys_waitpid(pid, &st, 0);
+	check(n == 0 && ok && st == 0, "tcp: a writer waits for a slow reader, 300000 bytes arrive intact");
+	sys_close(conn);
+
+	/* 睡眠中的写者能被终止; 内核关闭它的连接 */
+	fd = tcp_dial(lo, PORT, 10);
+	conn = sys_accept(l, NULL, 10);
+	pid = (int)sys_fork();
+	if (pid == 0)
+		sys_exit(!send_pattern(fd, 1000000));
+	sys_close(fd);
+	sys_sleep(3);
+	sys_kill(pid, SIGKILL);
+	sys_waitpid(pid, &st, 0);
+	for (ok = 0; (n = sys_recvfrom(conn, buf, sizeof(buf), NULL, 20)) > 0;)
+		ok += n;
+	check(st == 128 + SIGKILL && n == 0 && ok > 8192 && ok < 1000000, "tcp: a blocked writer can be killed, what it sent still arrives");
+	sys_close(conn);
+
+	/* 很多连接: 先后200个, 同时8个 (每个由一个子进程回显) */
+	ok = 1;
+	for (int i = 0; ok && i < 200; i++) {
+		fd = tcp_dial(lo, PORT, 20);
+		conn = sys_accept(l, NULL, 20);
+		ok = fd >= 0 && conn >= 0 && sys_write(fd, 4, &i) == 4 && sys_read(conn, 4, buf) == 4 && *(int *)buf == i;
+		sys_close(fd);
+		sys_close(conn);
+	}
+	check(ok, "tcp: 200 short connections, one after another");
+	int server = (int)sys_fork();
+	if (server == 0) {
+		for (int i = 0; i < 8; i++) {
+			conn = sys_accept(l, NULL, 100);
+			if (sys_fork() == 0) {
+				sys_close(l);
+				echo_server(conn);
+			}
+			sys_close(conn);
+		}
+		while (sys_waitpid(-1, NULL, 0) > 0)
+			;
+		sys_exit(0);
+	}
+	int pids[8];
+	for (int i = 0; i < 8; i++)
+		if ((pids[i] = (int)sys_fork()) == 0) {
+			fd = tcp_dial(lo, PORT, 100);
+			sys_exit(!(fd >= 0 && echo_through(fd, 50000 + i)));
+		}
+	for (int i = 0; i < 8; i++) {
+		st = 1;
+		sys_waitpid(pids[i], &st, 0);
+		ok = ok && st == 0;
+	}
+	sys_waitpid(server, NULL, 0);
+	check(ok, "tcp: 8 clients echo 50000 bytes each at the same time");
+	sys_close(l);
+
+	/* httpd与wget */
+	pid = (int)sys_fork();
+	if (pid == 0) {
+		char *args[] = {"/bin/httpd", "-p", "7200", "/", NULL};
+		sys_close(STDOUT);
+		sys_exec(args[0], args);
+		sys_exit(127);
+	}
+	for (int i = 0; i < 50 && (fd = tcp_dial(lo, 7200, 10)) < 0; i++)
+		sys_sleep(1);
+	sys_close(fd);
+	check(run("/bin/wget", "-O", "/t22", "http://localhost:7200/bin/test_none") == 1 &&
+	      run("/bin/wget", "-O", "/t22", "http://localhost:7200/bin/sh") == 0 && same_file("/t22", "/bin/sh"),
+	      "wget downloads a file from httpd");
+	sys_unlink("/t22");
+	sys_kill(pid, SIGTERM);
+	sys_waitpid(pid, NULL, 0);
+
+	if (info->up) {
+		fd = tcp_dial(IP4(10, 0, 2, 100), 7, 50);
+		check(fd >= 0 && echo_through(fd, 200000), "tcp: 200000 bytes to an echo service and back through virtio-net");
+		sys_close(fd);
+		check(tcp_dial((info->ip & info->netmask) + 200, 80, 10) == NET_EAGAIN, "tcp: connecting to a missing host times out");
+	}
+}
+
 void main(int argc, char *argv[])
 {
 	uint32 lo = IP4(127, 0, 0, 1), ip;
@@ -243,6 +454,8 @@ void main(int argc, char *argv[])
 	check(ok, "4 processes exchange echoes at the same time");
 
 	test_udp();
+	sys_netinfo(&info);
+	test_tcp(&info);
 
 	/* 5. 经过网卡 */
 	sys_netinfo(&info);
@@ -272,6 +485,7 @@ void main(int argc, char *argv[])
 	} else {
 		fprintf(STDOUT, "       no network card, skipping the gateway tests\n");
 		to.ip = IP4(10, 0, 2, 2);
+		len = echo_request(1, 0);
 		check(sys_sendto(fd, msg, len, &to) == NET_EUNREACH, "without a card other hosts are unreachable");
 	}
 
