@@ -8,7 +8,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 
 | 命令 | 内容 | 判断标准 | 本机耗时（参考） |
 | --- | --- | --- | --- |
-| `make test` | 依次构建并运行 `/test/test_1` ~ `test_21`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 229 秒 |
+| `make test` | 依次构建并运行 `/test/test_1` ~ `test_22`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 229 秒 |
 | `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 239 秒 |
 | `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 235 秒 |
 | `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 90 秒 |
@@ -17,7 +17,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 | `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 22 秒 |
 | `make panictest` | 用 `PANIC_TEST=1` 构建，触发四种内核 panic（普通、内核非法访问、持有 `printf` 锁、另一个核正在等锁） | 打印原因与调用栈，没有递归，之后没有任何输出 | 19 秒 |
 | `make gcc-asmcheck` | 在宿主机上比较 `/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
-| `cargo test --target x86_64-unknown-linux-gnu`（在 `src/kernel/rust` 下） | Rust ELF 解析的单元测试，在宿主机上运行（拓展六） | 全部通过 | 未单独计时 |
+| `cargo test --target x86_64-unknown-linux-gnu`（在 `src/kernel/rust` 下） | Rust ELF 解析与网络协议栈的单元测试，在宿主机上运行（拓展六、拓展十五） | 全部通过 | 未单独计时 |
 
 - 表中耗时是 2026-12-15 在开发机上跑一轮的数据；`make crashtest ALL=1` 一行是当天较早的数据，第四轮审查之后没有重跑。
 - 只跑其中几个：`make test TESTS="9 15"`、`LABS="2 5" scripts/labtest.sh`。
@@ -35,6 +35,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 | `scripts/crashtest.sh` | 断电实验，见[第 9 章 9.8 节](extensions/09-fs-log.md) |
 | `scripts/jobctl.sh` | 作业控制的按键测试，见[第 11 章 11.7 节](extensions/11-job-control.md) |
 | `scripts/panictest.sh` | 内核 panic 的测试 |
+| `scripts/fullcheck.sh` | 依次运行上面全部测试（与 CI 相同），每组一行结果 |
 | `scripts/backtrace.sh` | 把 panic 打印的地址换成函数名和行号；`regress.sh` 遇到 panic 时自动调用 |
 | `scripts/expected/lab_1.txt` ~ `lab_7.txt` | lab7/lab8 测试的标准输出 |
 

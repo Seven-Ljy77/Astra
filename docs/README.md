@@ -39,7 +39,8 @@ docs/
     ├── 11-job-control.md
     ├── 12-threads.md
     ├── 13-fs-semantics.md
-    └── 14-references.md
+    ├── 14-references.md
+    └── 15-network.md
 ```
 
 ## 拓展改造
@@ -63,6 +64,7 @@ docs/
 | [12 线程](extensions/12-threads.md) | 进程拆成共享的 `mm_t`/`files_t` 与线程；trapframe 槽位；线程组的退出与回收；地址空间加锁、拷贝时钉住页面、远程 TLB 刷新；futex、互斥锁、条件变量；信号、停止、fork、exec 作用于整个进程 | `mem/mm.c` `mem/uvm.c` `proc/thread.c` `proc/proc.c` `proc/signal.c` `user/thread.c` | 56 `clone` 57 `thread_exit` 58 `thread_join` 59 `gettid` 60 `futex` | `test_18` | `NO_SHOOTDOWN=1` |
 | [13 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；打开时清空与追加写；原子改名 | `fs/dentry.c` `fs/fs.c` `fs/inode.c` `src/mkfs/` `user/mv.c` | 61 `rename` | `test_19`、`test_20`、`test_21`、断电实验 | — |
 | [14 引用说明](extensions/14-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
+| [15 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP）；套接字；`ping` `ifconfig` | `net/virtio_net.c` `net/net.c` `rust/src/net/` `user/ping.c` | 63 `socket` 64 `sendto` 65 `recvfrom` 66 `netinfo` | `test_22`、`cargo test` | `NET=0`（没有网卡）、`PCAP=1`（抓包） |
 
 章号按开发的先后排列。按主题查阅：
 
@@ -71,8 +73,9 @@ docs/
 | 内存管理 | [1 写时复制与懒分配](extensions/01-cow-lazy.md)、[10 内存紧张时的处理](extensions/10-oom.md) |
 | 进程、线程与调度 | [3 调度器](extensions/03-mlfq.md)、[4 进程管理](extensions/04-proc-mgmt.md)、[7 信号](extensions/07-signal.md)、[11 作业控制](extensions/11-job-control.md)、[12 线程](extensions/12-threads.md) |
 | 文件系统 | [9 日志](extensions/09-fs-log.md)、[13 语义补全](extensions/13-fs-semantics.md)（缓冲区借页见 [10.5 节](extensions/10-oom.md)） |
+| 网络 | [15 网络](extensions/15-network.md) |
 | 用户态环境 | [2 管道与 shell](extensions/02-pipe-shell.md)、[8 C 编译器](extensions/08-gcc.md) |
-| Rust | [5 构建接入](extensions/05-rust-build.md)、[6 ELF 解析](extensions/06-rust-elf.md) |
+| Rust | [5 构建接入](extensions/05-rust-build.md)、[6 ELF 解析](extensions/06-rust-elf.md)、[15 网络协议栈](extensions/15-network.md) |
 
 对照开关是编译选项，切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。
 

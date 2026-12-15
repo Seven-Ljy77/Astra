@@ -1,11 +1,11 @@
 # 来源: 本项目原创。GPL v2。
-# Astra 的持续集成: 每次推送 contest 分支或提交 PR 时, 在 GitHub 的 Ubuntu 机器上构建并在 QEMU 中运行全部测试
+# Astra 的持续集成: 每次推送 contest、net 分支或提交 PR 时, 在 GitHub 的 Ubuntu 机器上构建并在 QEMU 中运行全部测试
 # 各项测试互不依赖, 分成并行的几个任务; 每个任务的 QEMU 输出作为 artifact 上传, 失败时可以下载查看
 name: test
 
 on:
   push:
-    branches: [contest]
+    branches: [contest, net]
   pull_request:
   workflow_dispatch:
 
