@@ -35,6 +35,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 | `scripts/crashtest.sh` | 断电实验，见[第 9 章 9.8 节](extensions/09-fs-log.md) |
 | `scripts/jobctl.sh` | 作业控制的按键测试，见[第 11 章 11.7 节](extensions/11-job-control.md) |
 | `scripts/panictest.sh` | 内核 panic 的测试 |
+| `scripts/nettest.sh` | 宿主机与 Astra 之间的 TCP 测试，见[第 15 章 15.7 节](extensions/15-network.md) |
 | `scripts/fullcheck.sh` | 依次运行上面全部测试（与 CI 相同），每组一行结果 |
 | `scripts/backtrace.sh` | 把 panic 打印的地址换成函数名和行号；`regress.sh` 遇到 panic 时自动调用 |
 | `scripts/expected/lab_1.txt` ~ `lab_7.txt` | lab7/lab8 测试的标准输出 |
@@ -60,7 +61,7 @@ lab7/lab8 的测试（`TEST=1~7`）是课程框架提供的，它们不打印"�
 `.github/workflows/test.yml`：每次推送 `contest` 分支、提交 PR 或手动触发时，在 GitHub 的 Ubuntu 22.04 机器上运行。
 
 - 安装 `gcc-riscv64-linux-gnu`、`qemu-system-misc`（Ubuntu 22.04 中是 QEMU 6.2，本机开发用的是 5.1）、`opensbi`，以及 Rust stable 与 `riscv64gc-unknown-none-elf` 目标；
-- 分成 8 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`，以及只在宿主机上运行的 `make gcc-asmcheck` 和 `cargo test`；
+- 分成 9 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`、`make nettest`，以及只在宿主机上运行的 `make gcc-asmcheck` 和 `cargo test`；
 - 每个任务的 `test-logs/` 作为 artifact 上传，失败时可以在 Actions 页面下载查看串口输出。
 
 CI 只放在 GitHub 上。比赛平台的 GitLab 用于提交与评测，仓库里没有 `.gitlab-ci.yml`，推送到那里不会触发任何流水线。

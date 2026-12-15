@@ -23,7 +23,7 @@ make run FSLOG=0          # 文件系统不使用日志, 每次修改直接写�
 make run NET=0            # 没有网卡 (默认有一块virtio网卡, 在shell里可以 ping 10.0.2.2)
 make run-keep             # 用上一次的磁盘映像启动 (make run 每次都会重新生成磁盘)
 make fsck                 # 在宿主机上检查磁盘映像的一致性
-make test                 # 回归: 依次运行 test_1 ~ test_22 (另有 make labtest、make crashtest、make jobtest、make panictest, 见 docs/testing.md)
+make test                 # 回归: 依次运行 test_1 ~ test_22 (另有 make labtest、make crashtest、make jobtest、make panictest、make nettest, 见 docs/testing.md)
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
 

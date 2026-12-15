@@ -81,7 +81,7 @@
 | [十一 作业控制](extensions/11-job-control.md) | 进程新增 STOPPED 状态与停止/继续信号；`waitpid(WAIT_UNTRACED)` 报告停止；进程在等待中被 Ctrl-Z 停止时，继续之后重新执行系统调用（把 pc 退回到 `ecall`），而不是返回"读到 0 字节"；后台进程读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`。shell 支持 Ctrl-Z、`fg`、`bg`、`jobs` | `test_17`、`make jobtest` |
 | [十二 线程](extensions/12-threads.md) | 把进程拆成共享资源（引用计数的 `mm_t`、`files_t`）与执行流；每个线程一个 trapframe 槽位，trampoline 不变；`clone/thread_exit/thread_join/gettid`，exit 与致命信号结束整个进程；地址空间加锁、拷贝用户数据时钉住页面、撤销映射后通过 SBI 刷新其他核的 TLB（有对照实验）；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | `test_18` |
 | [十三 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；`O_TRUNC`、`O_APPEND`；原子的 `rename`（一个日志事务内完成，名字空间锁避免死锁） | `test_19` ~ `test_21`、断电实验 |
-| [十五 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP），不依赖硬件、可以在宿主机上测试；套接字以打开文件的形式提供；域名查询；`ping` `nslookup` `tftp` `ifconfig` | `test_22`、`cargo test` |
+| [十五 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP），不依赖硬件、可以在宿主机上测试；套接字以打开文件的形式提供；域名查询；`ping` `nslookup` `tftp` `wget` `httpd` `nc` `ifconfig` | `test_22`、`make nettest`、`cargo test` |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest / jobtest` 一条命令完成回归、lab 测试的标准输出比对、断电实验与按键测试；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
 各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~13 章，汇总见 [highlights.md](highlights.md)。
@@ -116,13 +116,13 @@
 
 ### 3.1 源码中的标注
 
-每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 161 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
+每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 165 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
 
 | 种类 | 文件头写法 | 文件 |
 | --- | --- | --- |
 | 课程框架，基本保持原样 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。本项目基本保持原样。` | 下表中与框架相同的行 ≥ 90% 的文件；`test_1~4.c` 注明"教师提供的测试程序，原样保留" |
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
-| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 87 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`、`fpu.S`、`panic.c`、`net/`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_22` |
+| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 91 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`、`fpu.S`、`panic.c`、`net/`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_22` |
 
 设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
 
@@ -173,19 +173,19 @@
 | `src/user/initcode.c` | lab4 | 167 | 10% |
 | `src/user/sys.h` | lab4 | 24 | 100% |
 | `src/user/syscall_arch.h` | lab4 | 56 | 100% |
-| `src/user/syscall_num.h` | lab4 | 67 | 32% |
+| `src/user/syscall_num.h` | lab4 | 71 | 30% |
 | `user.ld` | lab4 | 28 | 100% |
 | `src/kernel/mem/mmap.c` | lab5 | 44 | 61% |
 | `src/kernel/mem/uvm.c` | lab5 | 561 | 11% |
-| `src/kernel/syscall/method.h` | lab5 | 77 | 36% |
+| `src/kernel/syscall/method.h` | lab5 | 81 | 34% |
 | `src/kernel/syscall/mod.h` | lab5 | 8 | 75% |
-| `src/kernel/syscall/syscall.c` | lab5 | 185 | 34% |
-| `src/kernel/syscall/sysfunc.c` | lab5 | 841 | 18% |
-| `src/kernel/syscall/type.h` | lab5 | 105 | 25% |
+| `src/kernel/syscall/syscall.c` | lab5 | 189 | 33% |
+| `src/kernel/syscall/sysfunc.c` | lab5 | 891 | 17% |
+| `src/kernel/syscall/type.h` | lab5 | 109 | 24% |
 | `src/kernel/lock/sleeplock.c` | lab6 | 39 | 20% |
 | `src/kernel/fs/bitmap.c` | lab7 | 138 | 42% |
 | `src/kernel/fs/buffer.c` | lab7 | 259 | 27% |
-| `src/kernel/fs/fs.c` | lab7 | 262 | 13% |
+| `src/kernel/fs/fs.c` | lab7 | 266 | 13% |
 | `src/kernel/fs/method.h` | lab7 | 94 | 69% |
 | `src/kernel/fs/mod.h` | lab7 | 4 | 100% |
 | `src/kernel/fs/sdio.c` | lab7 | 357 | 100% |
@@ -199,8 +199,8 @@
 | `src/kernel/lib/console.c` | lab9 | 182 | 51% |
 | `src/kernel/proc/exec.c` | lab9 | 237 | 34% |
 | `src/user/help.c` | lab9 | 178 | 60% |
-| `src/user/help.h` | lab9 | 250 | 33% |
-| `src/user/syscall.c` | lab9 | 191 | 48% |
+| `src/user/help.h` | lab9 | 258 | 32% |
+| `src/user/syscall.c` | lab9 | 199 | 46% |
 | `src/user/test_1.c` | lab9 | 19 | 100% |
 | `src/user/test_2.c` | lab9 | 45 | 100% |
 | `src/user/test_3.c` | lab9 | 54 | 100% |
@@ -256,7 +256,7 @@
   - 第三轮审查中 AI 找出缺陷并在 QEMU 中复现，作者确定修复顺序、优先级和验证方法，AI 按此实现（第 2.1 节）；
   - 之后按作者确定的清单，AI 扩大磁盘缓冲区并让它借用空闲的用户页（第 10 章），给 shell 加上 `&&`（第 2 章），并对照代码核对全部文档；
   - 拓展十三：目录改为多块、`O_TRUNC` / `O_APPEND`、原子的 `rename`，各自先写测试、在修改前的实现上确认失败。
-  - 拓展十五：virtio 网卡驱动、Rust 协议栈与单元测试、套接字系统调用、域名查询、`ping`、`nslookup`、`tftp`、`ifconfig`。
+  - 拓展十五：virtio 网卡驱动、Rust 协议栈与单元测试、套接字系统调用、域名查询、`ping`、`nslookup`、`tftp`、`wget`、`httpd`、`nc`、`ifconfig`。
   - 第四轮审查中 AI 通读内核代码，找出 3 项进程管理的缺陷并在 QEMU 中复现；作者决定先修这 3 项，AI 实现修正与测试并更新文档（第 2.1 节）。
 
 ### 4.3 如何保证结果可信

@@ -64,7 +64,7 @@ docs/
 | [12 线程](extensions/12-threads.md) | 进程拆成共享的 `mm_t`/`files_t` 与线程；trapframe 槽位；线程组的退出与回收；地址空间加锁、拷贝时钉住页面、远程 TLB 刷新；futex、互斥锁、条件变量；信号、停止、fork、exec 作用于整个进程 | `mem/mm.c` `mem/uvm.c` `proc/thread.c` `proc/proc.c` `proc/signal.c` `user/thread.c` | 56 `clone` 57 `thread_exit` 58 `thread_join` 59 `gettid` 60 `futex` | `test_18` | `NO_SHOOTDOWN=1` |
 | [13 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；打开时清空与追加写；原子改名 | `fs/dentry.c` `fs/fs.c` `fs/inode.c` `src/mkfs/` `user/mv.c` | 61 `rename` | `test_19`、`test_20`、`test_21`、断电实验 | — |
 | [14 引用说明](extensions/14-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
-| [15 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP）；套接字；域名查询；`ping` `nslookup` `tftp` `ifconfig` | `net/virtio_net.c` `net/net.c` `rust/src/net/` `user/ping.c` | 63 `socket` 64 `sendto` 65 `recvfrom` 66 `netinfo` 67 `bind` | `test_22`、`cargo test` | `NET=0`（没有网卡）、`PCAP=1`（抓包） |
+| [15 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP）；套接字；域名查询；`ping` `nslookup` `tftp` `wget` `httpd` `nc` `ifconfig` | `net/virtio_net.c` `net/net.c` `rust/src/net/` `user/ping.c` | 63 `socket` 64 `sendto` 65 `recvfrom` 66 `netinfo` 67 `bind` 68 `connect` 69 `listen` 70 `accept` 71 `shutdown` | `test_22`、`make nettest`、`cargo test` | `NET=0`（没有网卡）、`PCAP=1`（抓包）、`FWD=端口`（宿主机访问 httpd） |
 
 章号按开发的先后排列。按主题查阅：
 
