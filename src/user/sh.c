@@ -6,6 +6,7 @@
  * sh: Astra的简易shell (拓展)
  * 支持:
  *   - 命令 + 参数; 不含'/'的命令名依次在 /bin、/test 中查找 (相当于PATH=/bin:/test)
+ *   - 引号: '...' 里的字符全部照原样; "..." 里和引号外 \ 取消下一个字符的特殊含义; 没有变量, 不做其他替换
  *   - 管道 a | b | c
  *   - 条件执行 a && b: 前一条(可以是管道)退出码为0才执行后一条; 不能和 & 写在同一行
  *   - 重定向 < file, > file (覆盖), >> file (追加)
@@ -55,7 +56,7 @@ typedef struct job {
 } job_t;
 static job_t jobs[MAX_JOBS];
 static int cur_job = -1;          // 当前任务 (jobs中标+, fg/bg不带参数时的对象): 最近一个被停止或放到后台的
-static char line_text[JOB_TEXT];  // parse会切开line, 所以先保存一份原文
+static char line_text[JOB_TEXT];  // 正在执行的命令的原文 (save_text设置)
 static void reap_jobs(int notify);
 static int shell_pgid;            // shell自己的进程组 (前台任务结束后把前台交还给它)
 
@@ -362,10 +363,39 @@ static int read_line(void)
 	return 1;
 }
 
-/* 解析一条命令(可以是管道)到cmds, 返回阶段数, 语法错误返回-1; 原地修改字符串, 把单词切开 */
+/* 去掉引号后的各个单词存放在这里 (一个单词最多比原文多一个结尾的\0); 不修改命令行本身 */
+static char words[LINE_MAX * 2];
+
+/* 取一个单词写到*out处, 返回单词之后的位置; 引号没有配对时返回NULL */
+static char *get_word(char *p, char **out)
+{
+	char *w = *out;
+	for (; *p && !is_space(*p) && *p != '|' && *p != '<' && *p != '>' && *p != '&'; p++) {
+		if (*p == '\'' || *p == '"') {
+			char q = *p++;
+			for (; *p != q; p++) {
+				if (q == '"' && *p == '\\' && (p[1] == '"' || p[1] == '\\'))
+					p++;
+				if (*p == '\0')
+					return NULL;
+				*w++ = *p;
+			}
+		} else {
+			if (*p == '\\' && p[1])
+				p++;
+			*w++ = *p;
+		}
+	}
+	*w++ = '\0';
+	*out = w;
+	return p;
+}
+
+/* 解析一条命令(可以是管道)到cmds, 返回阶段数, 语法错误返回-1 */
 static int parse(char *p)
 {
 	int ncmd = 0;
+	char *next_word = words;
 	memset(&cmds[0], 0, sizeof(cmd_t));
 	background = 0;
 
@@ -377,7 +407,7 @@ static int parse(char *p)
 		cmd_t *c = &cmds[ncmd];
 
 		if (*p == '&') { // & 只能出现在行尾
-			*p++ = '\0';
+			p++;
 			while (is_space(*p))
 				p++;
 			if (*p != '\0' || c->argc == 0)
@@ -389,7 +419,7 @@ static int parse(char *p)
 		if (*p == '|') {
 			if (c->argc == 0 || ncmd + 1 == MAX_STAGE)
 				return -1;
-			*p++ = '\0';
+			p++;
 			ncmd++;
 			memset(&cmds[ncmd], 0, sizeof(cmd_t));
 			continue;
@@ -412,15 +442,10 @@ static int parse(char *p)
 				p++;
 		}
 
-		char *word = p;
-		while (*p && !is_space(*p) && *p != '|' && *p != '<' && *p != '>' && *p != '&')
-			p++;
-		if (word == p)
+		char *word = next_word, *begin = p;
+		p = get_word(p, &next_word);
+		if (p == NULL || p == begin)
 			return -1;
-		char *end = p;
-		if (is_space(*p))
-			p++;
-		*end = '\0';
 
 		if (target != NULL)
 			*target = word;
@@ -823,12 +848,18 @@ static void reap_jobs(int notify)
 	}
 }
 
-/* 从p开始找下一个&&, 找不到返回NULL (shell不支持引号, 出现的&&一定是运算符) */
+/* 从p开始找下一个&&, 跳过引号里的; 找不到返回NULL */
 static char *find_and(char *p)
 {
-	for (; p[0] && p[1]; p++)
-		if (p[0] == '&' && p[1] == '&')
+	char q = 0; // 当前在哪种引号里
+	for (; p[0] && p[1]; p++) {
+		if (p[0] == '\\' && q != '\'')
+			p++;
+		else if (q ? p[0] == q : p[0] == '\'' || p[0] == '"')
+			q = q ? 0 : p[0];
+		else if (!q && p[0] == '&' && p[1] == '&')
 			return p;
+	}
 	return NULL;
 }
 
@@ -851,15 +882,13 @@ static void save_text(char *p)
 */
 static void run_input(void)
 {
-	static char copy[LINE_MAX];
 	char *seg = line;
 	int nseg = 0, bg = 0;
 	while (1) {
 		char *op = find_and(seg);
 		if (op != NULL)
 			*op = '\0';
-		strcpy(copy, seg); /* parse会切开字符串, 检查用副本 */
-		int n = parse(copy);
+		int n = parse(seg);
 		if (op != NULL)
 			*op = '&';
 		bg |= n > 0 && background;
