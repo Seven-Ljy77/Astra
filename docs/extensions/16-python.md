@@ -105,7 +105,7 @@
 [ ok ] t10_algo.py: same output as CPython
        1769 bytes of output, 1 ticks
 [ ok ] t11_trace.py: same output as CPython
-       993 bytes of output, 0 ticks
+       1043 bytes of output, 0 ticks
 [ ok ] python -V
 ...
 [ ok ] SIGINT raises KeyboardInterrupt
