@@ -138,8 +138,29 @@ static int nmatch;
 static char *path_dirs[] = {"/bin", "/test"};
 #define NPATH ((int)(sizeof(path_dirs) / sizeof(path_dirs[0])))
 
-/* 把目录dir中以base开头的名字追加到matches[] (调用者负责清零nmatch, 重名只保留一个) */
-static void collect(char *dir, char *base)
+/* dir目录下的name是不是目录 */
+static int is_directory(char *dir, char *name)
+{
+	char full[MAXLEN_STR + 1];
+	int dl = strlen(dir);
+	if (dl + 1 + strlen(name) > MAXLEN_STR)
+		return 0;
+	strcpy(full, dir);
+	if (dl > 0 && full[dl - 1] != '/')
+		full[dl++] = '/';
+	strcpy(full + dl, name);
+	uint32 fd = sys_open(full, OPEN_READ);
+	if (fd == (uint32)-1)
+		return 0;
+	file_stat_t st;
+	int res = sys_fstat(fd, &st) != (uint32)-1 && st.type == TYPE_DIR;
+	sys_close(fd);
+	return res;
+}
+
+/* 把目录dir中以base开头的名字追加到matches[] (调用者负责清零nmatch, 重名只保留一个)
+   skip_dir: 不要目录, 用于补全命令名 (/test下有存放测试文件的子目录) */
+static void collect(char *dir, char *base, int skip_dir)
 {
 	uint32 fd = sys_open(dir, OPEN_READ);
 	if (fd == (uint32)-1)
@@ -161,6 +182,8 @@ static void collect(char *dir, char *base)
 			continue;
 		if (name[0] == '.' && base[0] != '.')
 			continue; // 不补全 . 和 ..
+		if (skip_dir && is_directory(dir, name))
+			continue;
 		int dup = 0;
 		for (int k = 0; k < nmatch; k++)
 			if (strcmp(matches[k], name) == 0)
@@ -212,9 +235,9 @@ static void complete(void)
 	int search_path = is_cmd && slash == NULL; // 命令名: 在搜索路径的各个目录里找
 	if (search_path) {
 		for (int i = 0; i < NPATH; i++)
-			collect(path_dirs[i], base);
+			collect(path_dirs[i], base, 1);
 	} else
-		collect(dir, base);
+		collect(dir, base, 0);
 	if (nmatch == 0)
 		return;
 
@@ -237,18 +260,7 @@ static void complete(void)
 	} else if (nmatch == 1) {
 		insert_str(common + bl);
 		/* 目录补一个'/', 其他补一个空格 */
-		char full[MAXLEN_STR + 1];
-		int dl = strlen(dir);
-		strcpy(full, dir);
-		if (dl > 0 && full[dl - 1] != '/')
-			full[dl++] = '/';
-		strcpy(full + dl, common);
-		uint32 fd = sys_open(full, OPEN_READ);
-		file_stat_t st;
-		int is_dir = fd != (uint32)-1 && sys_fstat(fd, &st) != (uint32)-1 && st.type == TYPE_DIR;
-		if (fd != (uint32)-1)
-			sys_close(fd);
-		insert(is_dir ? '/' : ' ');
+		insert(is_directory(dir, common) ? '/' : ' ');
 	} else if (cl > bl) {
 		insert_str(common + bl);
 	} else {
