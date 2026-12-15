@@ -25,7 +25,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
    | `NO_BORROW=1` | 磁盘缓冲区不向用户区借页 |
 
    文档里的数据都是实际运行得到的。
-3. **测试与代码一起写**。每个拓展都有自己的测试程序（`test_5` ~ `test_22`），并纳入一条命令的回归测试（`make test`），在 GitHub Actions 上随每次推送运行。修复缺陷时先写能复现问题的测试，在修复前的内核上确认失败，再修复。
+3. **测试与代码一起写**。每个拓展都有自己的测试程序（`test_5` ~ `test_23`），并纳入一条命令的回归测试（`make test`），在 GitHub Actions 上随每次推送运行。修复缺陷时先写能复现问题的测试，在修复前的内核上确认失败，再修复。
 
 模块组织沿用课程框架的目录结构（`src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}`），新增的功能放进对应模块，模块之间的依赖方向保持不变（见 [architecture.md](architecture.md)）。
 
@@ -43,6 +43,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | 语言 | Rust 与 C 链接进同一个内核：`no_std` 静态库、双向 FFI、输出与 panic 桥接；exec 的 ELF 解析用 Rust 重写，边界与溢出全部检查 | [第 5 章](extensions/05-rust-build.md)、[第 6 章](extensions/06-rust-elf.md) |
 | 网络 | virtio 网卡驱动与用 Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP）：协议部分不接触硬件，同一份代码可以在宿主机上做单元测试，TCP 在会丢失、重复、打乱报文的模拟网线上反复验证；发送不睡眠，收包在中断里直接处理完 | [第 15 章](extensions/15-network.md) |
 | 用户态 | 自己编写的 C 编译器 `/bin/gcc`（预处理、语法分析、代码生成、与 GNU as 逐字节一致的汇编器、ELF 输出）和磁盘上的 C 库：在 Astra 里用类 vim 编辑器写程序、编译并运行 | [第 8 章](extensions/08-gcc.md) |
+| 用户态 | 从零编写的 Python 解释器 `/bin/python`：字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数；11 个测试程序的输出与 CPython 3.10 逐字节相同 | [第 16 章](extensions/16-python.md) |
 | 用户态 | 管道、重定向、带行编辑与 Tab 补全的 shell、`ps` `kill` `free` `df` 等工具 | [第 2 章](extensions/02-pipe-shell.md)、[第 4 章](extensions/04-proc-mgmt.md) |
 | 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本；GitHub Actions 8 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
 
@@ -71,6 +72,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | `test_20` | 打开时清空与追加写 | 14 |
 | `test_21` | 原子改名 | 17 |
 | `test_22` | 网络：套接字、ICMP、UDP、TCP、域名查询、文件下载 | 41 |
+| `test_23` | Python 解释器 | 24 |
 
 另外还有几项测试：
 
@@ -113,6 +115,8 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 | 内核 Rust（`src/kernel/rust/src`） | 3696 |
 | C 编译器（`src/user/gcc`） | 8365 |
 | 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 4415 |
+| Python 解释器（`src/user/python`） | 12832 |
+| Python 标准库、测试与示例（`src/user/sysroot` 下的 `.py`） | 2121 |
 | 其他用户程序与测试（`src/user`） | 9860 |
 | 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 966 |
 | 测试脚本（`scripts`） | 865 |

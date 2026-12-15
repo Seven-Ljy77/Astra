@@ -147,7 +147,7 @@ asmcheck: identical (1908 bytes of .text, 477 source lines)
 ```
 /
 ├── bin/     sh ls cat vim ... gcc
-├── test/    test_1 ~ test_21
+├── test/    test_1 ~ test_21、test_23
 ├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
 ├── lib/     crt0.s libc.c
 ├── demo/    hello.c sort.c files.c pipe.c signal.c calc.c life.c wordfreq.c bench.c  以及它们的参照版本 *.ref

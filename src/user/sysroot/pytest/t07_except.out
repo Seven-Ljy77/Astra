@@ -1,0 +1,49 @@
+0 [('try', 0), 'else', 'fin', ('try', 1), 'fin', ('try', 2), 'else', 'fin', 'for-else']
+1 [('try', 0), 'else', 'fin', ('try', 1), 'fin']
+2 [('try', 0), 'else', 'fin', ('try', 1), 'ret']
+3 [('try', 0), 'else', 'fin', ('try', 1), ('except', 'v'), 'fin', ('try', 2), 'else', 'fin', 'for-else']
+4 [('try', 0), 'else', 'fin', ('try', 1), 'index', 'fin', ('try', 2), 'else', 'fin', 'for-else']
+5 [('try', 0), 'else', 'fin', ('try', 1), 'else', 'fin', ('try', 2), 'else', 'fin', 'for-else']
+cleanup
+try
+finally wins
+inner finally
+outer division by zero
+ValueError('b') KeyError('a') None
+KeyError('a')
+Sub bad thing 7 ('bad thing',) True
+reraised t
+RuntimeError() True ()
+assert math works
+('a', 1) ValueError('a', 1)
+name 'e' is not defined
+exit
+fin
+5
+in 0
+in 10
+out 10 None
+out 0 None
+in 1
+in 11
+out 11 None
+out 1 None
+12
+SyntaxError
+IndentationError
+SyntaxError
+SyntaxError
+SyntaxError
+SyntaxError
+SyntaxError
+SyntaxError
+SyntaxError
+SyntaxError
+SyntaxError
+SyntaxError
+TypeError exceptions must derive from BaseException
+TypeError exceptions must derive from BaseException
+ValueError 
+5
+[Errno 2] No such file or directory: '/no/such/file' 2
+['ZeroDivisionError', 'ArithmeticError', 'Exception', 'BaseException', 'object']

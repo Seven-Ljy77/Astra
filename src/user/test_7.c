@@ -173,6 +173,23 @@ void main(int argc, char *argv[])
 	check(ran == 0, "a line with a && syntax error runs nothing");
 	check(created("/sh_s"), "the shell keeps reading after a syntax error");
 
+	/* 引号与反斜杠; 运算符两边不写空格 */
+	run_sh("echo 'a  b|c>d && e' \"x 'y' \\\" \\\\\" p\\ q ''z>/sh_t\n"
+	       "echo one two|wc>/sh_u\n"
+	       "echo 'x > /sh_v\n");
+	uint32 fd = sys_open("/sh_t", OPEN_READ);
+	len = (int)sys_read(fd, sizeof(buf) - 1, buf);
+	buf[len > 0 ? len : 0] = '\0';
+	sys_close(fd);
+	check(strcmp(buf, "a  b|c>d && e x 'y' \" \\ p q z\n") == 0, "quotes and backslashes keep special characters");
+	fd = sys_open("/sh_u", OPEN_READ);
+	len = (int)sys_read(fd, sizeof(buf) - 1, buf);
+	sys_close(fd);
+	check(len > 0 && strncmp(buf, "one", 3) != 0, "a|b>c works without spaces");
+	check(!created("/sh_v"), "an unterminated quote is a syntax error");
+	sys_unlink("/sh_t");
+	sys_unlink("/sh_u");
+
 	fprintf(STDOUT, fails == 0 ? "all checks passed\n" : "%d checks failed\n", fails);
 	sys_exit(fails == 0 ? 0 : 1);
 }
