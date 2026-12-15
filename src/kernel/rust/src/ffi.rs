@@ -12,4 +12,10 @@ extern "C" {
     /// lib/print.c: 打印信息后停机, 永不返回
     #[link_name = "panic"]
     pub fn c_panic(msg: *const u8) -> !;
+
+    /// net/virtio_net.c: 把一帧拷贝到网卡的发送队列; 队列满或没有网卡时返回 false
+    pub fn virtio_net_tx(frame: *const u8, len: u32) -> bool;
+
+    /// net/net.c: 唤醒在套接字上等待的进程
+    pub fn net_wake(sock: i32);
 }

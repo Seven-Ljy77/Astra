@@ -10,3 +10,4 @@
 #include "../lib/mod.h"
 #include "../mem/mod.h"
 #include "../fs/mod.h"
+#include "../net/mod.h"

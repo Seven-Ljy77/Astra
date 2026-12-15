@@ -25,6 +25,7 @@ mod ffi;
 mod panic;
 
 pub mod elf;
+pub mod net;
 
 #[cfg(not(test))]
 /// 启动时由 C 的 main() 调用 (仅 boot hart, 早于其他 hart 启动)

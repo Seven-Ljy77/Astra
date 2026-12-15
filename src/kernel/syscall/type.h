@@ -78,8 +78,12 @@
 #define SYS_futex 60            // 在用户地址上等待/唤醒, 用户态互斥锁与条件变量的基础
 #define SYS_rename 61           // 原子地改名/替换文件 (Astra拓展)
 #define SYS_panictest 62        // 触发一次内核panic (只在PANIC_TEST=1时提供)
+#define SYS_socket 63           // 创建网络套接字 (Astra拓展十五)
+#define SYS_sendto 64           // 发送一个报文
+#define SYS_recvfrom 65         // 接收一个报文, 可以设置超时
+#define SYS_netinfo 66          // 网络配置、统计与ARP缓存
 
-#define SYS_MAX_NUM 62
+#define SYS_MAX_NUM 66
 
 #define WAIT_NOHANG 1           // sys_waitpid的选项: 没有已退出的子进程时立即返回0
 #define WAIT_UNTRACED 2         // sys_waitpid的选项: 也报告被停止的子进程 (作业控制)

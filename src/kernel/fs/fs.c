@@ -4,6 +4,7 @@
  * 之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。
  */
 #include "mod.h"
+#include "../net/mod.h"
 
 super_block_t sb; /* 超级块 */
 
@@ -41,6 +42,14 @@ file_t* file_alloc()
 	}
 	spinlock_release(&lk_file_table);
 	return NULL;
+}
+
+/* 放弃刚刚由file_alloc得到、还没有使用的file */
+void file_free_unused(file_t *file)
+{
+	spinlock_acquire(&lk_file_table);
+	file->ref = 0;
+	spinlock_release(&lk_file_table);
 }
 
 /*
@@ -111,6 +120,7 @@ void file_close(file_t *file)
 	}
 	uint8 type = file->type;
 	pipe_t *pp = file->pipe;
+	int sock = file->sock;
 	bool is_write_end = file->writbale;
 	inode_t *ip = file->ip;
 	file->ip = NULL;
@@ -119,6 +129,8 @@ void file_close(file_t *file)
 
 	if (type == FILE_TYPE_PIPE)
 		pipe_close(pp, is_write_end);
+	else if (type == FILE_TYPE_SOCK)
+		net_close(sock);
 	else
 		inode_put(ip); /* 可能触发inode的删除(读写磁盘), 不能持自旋锁 */
 }
@@ -221,8 +233,8 @@ uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src)
 */
 uint32 file_lseek(file_t *file, uint32 lseek_offset, uint32 lseek_flag)
 {
-	if (file->type == FILE_TYPE_PIPE)
-		return 0; /* 管道不能定位 */
+	if (file->type != FILE_TYPE_INODE)
+		return 0; /* 管道和套接字不能定位 */
 	inode_t *ip = file->ip;
 
 	inode_lock(ip);
@@ -268,7 +280,7 @@ file_t* file_dup(file_t* file)
 uint32 file_get_stat(file_t* file, uint64 user_dst)
 {
 	file_stat_t stat;
-	if (file->type == FILE_TYPE_PIPE)
+	if (file->type != FILE_TYPE_INODE)
 		return (uint32)-1;
 	inode_t *ip = file->ip;
 

@@ -59,9 +59,9 @@ InitcodeHeader = $(TARGET)/user/initcode.h
 # 收集内核源代码文件（.c和.S汇编文件）
 KernelSourceFile = $(wildcard $(KernelPath)/*.c) $(wildcard $(KernelPath)/*.S)
 KernelSourceFile += $(wildcard $(KernelPath)/*/*.c) $(wildcard $(KernelPath)/*/*.S)
-# 用户程序分为: 启动程序(initcode.c), 通用库(syscall.c/help.c), 测试程序(test_*.c)
+# 用户程序分为: 启动程序(initcode.c), 通用库(USER_LIB_C), 测试程序(test_*.c)
 USER_INIT_C = $(UserPath)/initcode.c
-USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c $(UserPath)/thread.c
+USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c $(UserPath)/thread.c $(UserPath)/net.c
 USER_TEST_C = $(filter-out $(USER_INIT_C) $(USER_LIB_C), $(wildcard $(UserPath)/*.c))
 
 # 生成目标文件（.o）路径列表
@@ -106,6 +106,17 @@ QEMUOPTS = -machine virt -bios default -kernel $(ELFKernel)  # 使用OpenSBI启�
 QEMUOPTS += -m 130M -smp $(CPUNUM) -nographic  # 物理内存从0x80000000到0x88200000
 QEMUOPTS += -drive file=$(DISKIMG),if=none,format=raw,id=x0  # 初始磁盘映像
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟磁盘设备
+# 虚拟网卡 (Astra拓展十五): QEMU的用户态网络, 不需要root权限
+#   内核是10.0.2.15, 网关10.0.2.2就是宿主机, 域名服务器10.0.2.3
+#   make run NET=0     没有网卡, 只能用回环地址
+#   make run PCAP=1    把收发的每一帧记录到target/net.pcap, 可以用Wireshark或tcpdump查看
+NET ?= 1
+ifneq ($(NET),0)
+QEMUOPTS += -netdev user,id=net0 -device virtio-net-device,netdev=net0,bus=virtio-mmio-bus.1
+ifeq ($(PCAP),1)
+QEMUOPTS += -object filter-dump,id=dump0,netdev=net0,file=target/net.pcap
+endif
+endif
 
 # 默认(TEST=0)是Lab9及拓展后的完整系统: 工具在/bin, 测试程序在/test, initcode通过fork+exec启动其中一个
 #   make run                 启动/bin/sh
@@ -247,6 +258,7 @@ $(TARGET):
 	@mkdir -p $(TARGET)/kernel/trap
 	@mkdir -p $(TARGET)/kernel/proc
 	@mkdir -p $(TARGET)/kernel/fs
+	@mkdir -p $(TARGET)/kernel/net
 	@mkdir -p $(TARGET)/kernel/syscall
 	@mkdir -p $(TARGET)/user
 	@mkdir -p $(TARGET)/user/gcc

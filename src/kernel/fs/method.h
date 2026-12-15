@@ -91,6 +91,7 @@ void dentry_init();
 
 void file_init();
 file_t* file_alloc();
+void file_free_unused(file_t *file);
 file_t* file_open(char *path, uint32 open_mode);
 void file_truncate(file_t *file);
 void file_close(file_t *file);

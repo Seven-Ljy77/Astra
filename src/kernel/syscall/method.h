@@ -80,3 +80,7 @@ uint64 sys_thread_exit();
 uint64 sys_thread_join();
 uint64 sys_gettid();
 uint64 sys_futex();
+uint64 sys_socket();
+uint64 sys_sendto();
+uint64 sys_recvfrom();
+uint64 sys_netinfo();

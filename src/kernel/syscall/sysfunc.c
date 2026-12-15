@@ -494,7 +494,7 @@ uint64 sys_get_dentries()
     arg_uint64(1, &addr);
     arg_uint32(2, &buffer_len);
 
-    if (file->type == FILE_TYPE_PIPE)
+    if (file->type != FILE_TYPE_INODE)
         return -1;
     inode_t *ip = file->ip;
     inode_lock(ip);
@@ -1160,3 +1160,85 @@ uint64 sys_panictest()
     return (uint64)(int64)panic_test((int)n);
 }
 #endif
+
+/*---------------- 网络 (Astra拓展十五, 见net/net.c): 失败返回NET_E*错误码 ----------------*/
+
+/*
+    创建套接字
+    uint32 type (SOCK_ICMP)
+    成功返回文件描述符, 用close关闭
+*/
+uint64 sys_socket()
+{
+    uint32 type;
+    arg_uint32(0, &type);
+    file_t *file;
+    int ret = net_open(type, &file);
+    if (ret < 0)
+        return (uint64)(int64)ret;
+    uint32 fd = alloc_fd(file);
+    if (fd == (uint32)-1) {
+        file_close(file);
+        return (uint64)NET_EINVAL;
+    }
+    return fd;
+}
+
+/*
+    发送一个报文
+    uint32 fd, void *buf, uint32 len, netaddr_t *to
+    返回发送的字节数; 成功不代表对方收到
+*/
+uint64 sys_sendto()
+{
+    file_t *file;
+    uint64 buf, uaddr;
+    uint32 len;
+    netaddr_t to;
+    arg_uint64(1, &buf);
+    arg_uint32(2, &len);
+    arg_uint64(3, &uaddr);
+    if (arg_fd(0, NULL, &file) < 0 || file->type != FILE_TYPE_SOCK ||
+        uvm_copyin(myproc()->mm->pgtbl, (uint64)&to, uaddr, sizeof(to)) < 0)
+        return (uint64)NET_EINVAL;
+    return net_sendto(file->sock, len, buf, &to);
+}
+
+/*
+    接收一个报文
+    uint32 fd, void *buf, uint32 len, netaddr_t *from (可以为NULL), uint32 timeout (滴答数, 0表示一直等)
+    返回报文的长度 (放不下的部分丢弃); 超时返回NET_EAGAIN, 被信号打断返回NET_EINTR
+*/
+uint64 sys_recvfrom()
+{
+    file_t *file;
+    uint64 buf, uaddr;
+    uint32 len, timeout;
+    netaddr_t from;
+    arg_uint64(1, &buf);
+    arg_uint32(2, &len);
+    arg_uint64(3, &uaddr);
+    arg_uint32(4, &timeout);
+    if (arg_fd(0, NULL, &file) < 0 || file->type != FILE_TYPE_SOCK)
+        return (uint64)NET_EINVAL;
+    int64 n = net_recvfrom(file->sock, len, buf, &from, timeout);
+    if (n >= 0 && uaddr != 0 && uvm_copyout(myproc()->mm->pgtbl, uaddr, (uint64)&from, sizeof(from)) < 0)
+        return (uint64)NET_EINVAL;
+    return n;
+}
+
+/*
+    网络配置、统计与ARP缓存
+    netinfo_t *info (用户地址)
+    成功返回0, 地址非法返回-1
+*/
+uint64 sys_netinfo()
+{
+    uint64 addr;
+    arg_uint64(0, &addr);
+    netinfo_t info;
+    net_getinfo(&info);
+    if (uvm_copyout(myproc()->mm->pgtbl, addr, (uint64)&info, sizeof(info)) < 0)
+        return -1;
+    return 0;
+}

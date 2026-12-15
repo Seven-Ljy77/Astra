@@ -398,3 +398,24 @@ int sys_futex(volatile int *addr, int op, int val)
 {
 	return (int)syscall(SYS_futex, addr, op, val);
 }
+
+/* 网络 (Astra拓展十五) */
+int sys_socket(uint32 type)
+{
+	return (int)syscall(SYS_socket, type);
+}
+
+int sys_sendto(int fd, void *buf, uint32 len, netaddr_t *to)
+{
+	return (int)syscall(SYS_sendto, fd, buf, len, to);
+}
+
+int sys_recvfrom(int fd, void *buf, uint32 len, netaddr_t *from, uint32 timeout)
+{
+	return (int)syscall(SYS_recvfrom, fd, buf, len, from, timeout);
+}
+
+int sys_netinfo(netinfo_t *info)
+{
+	return (int)syscall(SYS_netinfo, info);
+}
