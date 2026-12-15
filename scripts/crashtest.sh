@@ -55,6 +55,15 @@ for n in $LIST; do
     boot run-keep "crash check" "$OUT/check_$n.log" "crash-check:" 180
     logline=$(grep -a '^log:' "$OUT/check_$n.log" | head -1 | tr -d '\r')
     chk=$(grep -a 'crash-check:' "$OUT/check_$n.log" | tail -1 | sed 's/crash-check: //' | tr -d '\r')
+    # 断电点之前工作负载必须真的在跑: 第一次启动就panic或超时的话, 几乎空白的磁盘也会被判为"状态0"
+    if ! grep -qaE "simulated power loss|finished without crashing" "$OUT/crash_$n.log"; then
+        chk="workload did not reach the crash point"
+    fi
+    # 已经打印 "group g done" 的组执行过sync, 不能丢: 重启后只能是状态g或g+1 (第6组删光一切, 状态回到0)
+    state=$(echo "$chk" | sed -n 's/^consistent, state \([0-9]*\).*/\1/p')
+    if [ -n "$state" ] && [ "$state" != $((groups % 6)) ] && [ "$state" != $(((groups + 1) % 6)) ]; then
+        chk="lost a synced group (state $state after $groups groups)"
+    fi
     $FSCK $IMG > "$OUT/fsck2_$n.txt"
     f2=$(tail -1 "$OUT/fsck2_$n.txt" | grep -o 'CLEAN\|INCONSISTENT')
     echo "N=$n groups_done=$groups fsck_at_crash=$f1 | reboot: $logline | $chk | fsck_after=$f2" | tee -a "$OUT/result.txt"

@@ -75,6 +75,10 @@ for n in $TESTS; do
         if [ "$got" = "$exp" ]; then res=PASS; note="expected FAIL in case $got"
         else note="FAIL in case $got, expected $exp"; fi
     fi
+    # 防止测试程序打印了[FAIL]却以0退出
+    if [ "$res" = PASS ] && [ -z "$note" ] && grep -qa '^\[FAIL\]' "$log"; then
+        res=FAIL; note="printed [FAIL] but exited successfully"
+    fi
     [ -z "$note" ] && note=$(grep -aE 'all checks passed|checks? failed' "$log" 2>/dev/null | tail -1 | tr -d '\r')
     [ "$res" = PASS ] || failed=$((failed + 1))
     printf '%-8s %-10s %4ds  %s\n' "$t" "$res" $((SECONDS - start)) "$note" | tee -a "$summary"
