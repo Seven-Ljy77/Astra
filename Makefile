@@ -91,15 +91,15 @@ DISK_BIN_ELF += $(PY_ELF)
 # 宿主机版本的python (同一份源码), 用来与CPython对比输出
 HOST_PY  = $(TARGET)/host/python
 # gcc在Astra里用到的文本文件: 头文件放/include, crt0.s和libc.c放/lib;
-# /demo是示例程序源码, /cctest是编译器测试用例 (test_12、test_13使用)
+# /demo是示例程序源码, /test/gcctest是编译器测试用例 (test_12、test_13使用)
 SYSROOT     = $(UserPath)/sysroot
 DISK_INCLUDE = $(wildcard $(SYSROOT)/include/*.h)
 DISK_LIB     = $(wildcard $(SYSROOT)/lib/*)
 DISK_DEMO    = $(wildcard $(SYSROOT)/demo/*)
-DISK_CCTEST  = $(wildcard $(SYSROOT)/cctest/*)
-# /pylib是用Python写的标准库模块, /pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
+DISK_GCCTEST  = $(wildcard $(SYSROOT)/test/gcctest/*)
+# /pylib是用Python写的标准库模块, /test/pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
 DISK_PYLIB   = $(wildcard $(SYSROOT)/pylib/*.py)
-DISK_PYTEST  = $(wildcard $(SYSROOT)/pytest/*)
+DISK_PYTEST  = $(wildcard $(SYSROOT)/test/pytest/*)
 # 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
 HOST_GCC = $(TARGET)/host/gcc
 # 对比测试 (test_14): /demo下的每个程序再用宿主机上真正的riscv64 gcc编译一份 (同样的libc.c、crt0.s和头文件),
@@ -171,8 +171,8 @@ MKFS_FILES =
 else
 MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
 MKFS_FILES += -d include $(DISK_INCLUDE) -d lib $(DISK_LIB)
-MKFS_FILES += $(if $(DISK_DEMO),-d demo $(DISK_DEMO)) $(if $(DISK_CCTEST),-d cctest $(DISK_CCTEST))
-MKFS_FILES += -d pylib $(DISK_PYLIB) -d pytest $(DISK_PYTEST)
+MKFS_FILES += $(if $(DISK_DEMO),-d demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
+MKFS_FILES += -d pylib $(DISK_PYLIB) -d test/pytest $(DISK_PYTEST)
 endif
 ifneq ($(filter 2 3,$(TEST)),)
 CFLAGS += -DFS_TEST_BUFFER

@@ -3,7 +3,7 @@
  */
 /*
 	测试十三 (Astra拓展) gcc的C编译器
-	在Astra里用/bin/gcc编译/cctest下的C程序, 运行生成的程序并检查结果:
+	在Astra里用/bin/gcc编译/test/gcctest下的C程序, 运行生成的程序并检查结果:
 	  - c_*.c       自检程序: 每个程序用CHECK逐项比较表达式的值与预期值 (预期值事先用宿主机的原生gcc验证过),
 	                全部正确时输出 "PASS <文件名> (<n> checks)", 退出码为失败的项数
 	                覆盖整数运算与类型转换、指针与数组、结构体/联合/枚举、控制流、函数与可变参数、
@@ -61,8 +61,8 @@ static int contains(char *s, char *sub)
 
 static char *path_of(char *buf, char *name)
 {
-	strcpy(buf, "/cctest/");
-	strcpy(buf + 8, name);
+	strcpy(buf, "/test/gcctest/");
+	strcpy(buf + strlen(buf), name);
 	return buf;
 }
 
@@ -129,7 +129,7 @@ void main(int argc, char *argv[])
 
 	/* -S: 只生成汇编文件; -E: 预处理结果输出到标准输出 */
 	sys_unlink("/c_pp.s");
-	char *s_argv[] = {"/bin/gcc", "-S", "/cctest/c_pp.c", "-o", "/c_pp.s", NULL};
+	char *s_argv[] = {"/bin/gcc", "-S", "/test/gcctest/c_pp.c", "-o", "/c_pp.s", NULL};
 	int st = run(s_argv);
 	uint32 fd = sys_open("/c_pp.s", OPEN_READ);
 	int n = 0;
@@ -140,7 +140,7 @@ void main(int argc, char *argv[])
 	}
 	check(st == 0 && fd != (uint32)-1 && contains(out, "main:") && contains(out, "call check_"), "gcc -S writes assembly (main: ... call check_)");
 	sys_unlink("/c_pp.s");
-	char *e_argv[] = {"/bin/gcc", "-E", "/cctest/c_pp.c", NULL};
+	char *e_argv[] = {"/bin/gcc", "-E", "/test/gcctest/c_pp.c", NULL};
 	st = run(e_argv);
 	check(st == 0 && contains(out, "check_((long)(((3 + 1) * (3 + 1)))"), "gcc -E expands macros");
 

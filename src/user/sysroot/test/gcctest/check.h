@@ -1,4 +1,4 @@
-/* check.h: cctest 测试程序共用的检查宏。每个测试最后调用 DONE(), 全部通过时输出 "PASS <文件> (<n> checks)" */
+/* check.h: gcctest 测试程序共用的检查宏。每个测试最后调用 DONE(), 全部通过时输出 "PASS <文件> (<n> checks)" */
 #include <stdio.h>
 
 static int check_fails, check_count;

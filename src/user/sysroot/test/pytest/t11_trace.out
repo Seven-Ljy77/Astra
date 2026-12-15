@@ -2,34 +2,34 @@ to stdout
 to stderr
 recursion
 Traceback (most recent call last):
-  File "/pytest/t11_trace.py", line 13, in c
+  File "/test/pytest/t11_trace.py", line 13, in c
     a(2)
-  File "/pytest/t11_trace.py", line 6, in a
+  File "/test/pytest/t11_trace.py", line 6, in a
     return b(n)
-  File "/pytest/t11_trace.py", line 10, in b
+  File "/test/pytest/t11_trace.py", line 10, in b
     return a(n - 1)
-  File "/pytest/t11_trace.py", line 6, in a
+  File "/test/pytest/t11_trace.py", line 6, in a
     return b(n)
-  File "/pytest/t11_trace.py", line 10, in b
+  File "/test/pytest/t11_trace.py", line 10, in b
     return a(n - 1)
-  File "/pytest/t11_trace.py", line 6, in a
+  File "/test/pytest/t11_trace.py", line 6, in a
     return b(n)
-  File "/pytest/t11_trace.py", line 9, in b
+  File "/test/pytest/t11_trace.py", line 9, in b
     raise MyError("deep", n)
 __main__.MyError: ('deep', 0)
 
 During handling of the above exception, another exception occurred:
 
 Traceback (most recent call last):
-  File "/pytest/t11_trace.py", line 25, in <module>
+  File "/test/pytest/t11_trace.py", line 25, in <module>
     c()
-  File "/pytest/t11_trace.py", line 15, in c
+  File "/test/pytest/t11_trace.py", line 15, in c
     {}["missing"]
 KeyError: 'missing'
 
 The above exception was the direct cause of the following exception:
 
 Traceback (most recent call last):
-  File "/pytest/t11_trace.py", line 27, in <module>
+  File "/test/pytest/t11_trace.py", line 27, in <module>
     raise ValueError("final") from e
 ValueError: final

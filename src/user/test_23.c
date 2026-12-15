@@ -3,7 +3,7 @@
  */
 /*
 	测试二十三 (Astra拓展) Python解释器
-	1. /pytest下的每个程序tNN_*.py: 输出必须与宿主机上的CPython 3.10给出的tNN_*.out逐字节相同
+	1. /test/pytest下的每个程序tNN_*.py: 输出必须与宿主机上的CPython 3.10给出的tNN_*.out逐字节相同
 	   (包括未捕获异常时的调用栈); 同时给出运行耗时 (时钟滴答为0.1秒)
 	2. 命令行: -V、-c、从标准输入读程序、命令行参数、退出码、打不开的文件
 	3. 与系统的配合: 作为管道的一环、写文件、Ctrl-C (SIGINT)、内存用尽时得到MemoryError、退出后不泄漏内存
@@ -113,7 +113,7 @@ static void test_files(void)
 	static dentry_t de[MAX_TESTS * 2 + 2];
 	static char names[MAX_TESTS][MAXLEN_FILENAME];
 	int n = 0;
-	uint32 fd = sys_open("/pytest", OPEN_READ);
+	uint32 fd = sys_open("/test/pytest", OPEN_READ);
 	uint32 len = sys_get_dentries(fd, de, sizeof(de));
 	sys_close(fd);
 	for (uint32 i = 0; i < len / sizeof(dentry_t); i++) {
@@ -126,10 +126,11 @@ static void test_files(void)
 			strcpy(names[j], names[j - 1]);
 		strcpy(names[j], de[i].name);
 	}
-	check(n > 0, "found test programs in /pytest");
+	check(n > 0, "found test programs in /test/pytest");
 	for (int i = 0; i < n; i++) {
-		char path[128] = "/pytest/", what[160];
-		strcpy(path + 8, names[i]);
+		char path[128], what[160];
+		strcpy(path, "/test/pytest/");
+		strcpy(path + strlen(path), names[i]);
 		char *argv[] = {"python", path, NULL};
 		uint64 t0 = sys_uptime();
 		run(argv, NULL);

@@ -57,7 +57,7 @@ crt0.s、用户的 .s ───────────────────�
 - **词法**（`lex.c`）：先把文件切成"预处理 token"，预处理结束后才把数字转换成整数常量，并按 C 标准确定类型（`2147483648` 是 `long`，`0x80000000` 是 `unsigned int`）。
   没有结尾引号的 `'` 或 `"` 先作为单独的符号保留，只有在预处理之后仍然存在才报错。这样 `#if 0` 里写 `don't` 不会出错（与 GCC 一致）。
 - **预处理**（`cpp.c`）：宏展开使用 Prosser 算法的 hideset（每个 token 记录"已经由哪些宏展开过"），以此保证 `#define SELF SELF + 1` 这样的自引用宏不会无限展开。
-  `#if` 有自己的常量表达式求值器（支持 `defined`）。`#include <sys/stat.h>` 这样带目录的名字，在磁盘上对应 `/include/sys_stat.h`（Astra 的 `mkfs` 只支持一级子目录）。
+  `#if` 有自己的常量表达式求值器（支持 `defined`）。`#include <sys/stat.h>` 这样带目录的名字，在磁盘上对应 `/include/sys_stat.h`（编写这一章时 `mkfs` 只支持一级子目录）。
   `gcc -E` 输出预处理结果：宏展开得到的 token 按宏调用所在的源码行归行。
 - **语法与类型**（`parse.c`、`type.c`）：手写的递归下降分析器，生成带类型的 AST。
   `type.c` 负责整数提升和通常算术转换，例如 `unsigned char + unsigned char` 是 `int`，`-1 < 0u` 为假，`-1L < 0u` 为真。
@@ -66,7 +66,7 @@ crt0.s、用户的 .s ───────────────────�
 - **错误信息**：给出 `文件:行:列`、源码行和 `^` 指示，例如：
 
 ```
-/cctest/err_syntax.c:5:2: error: expected ',' or ';' before 'return'
+/test/gcctest/err_syntax.c:5:2: error: expected ',' or ';' before 'return'
      5 | 	return a;
        | 	^
 ```
@@ -147,23 +147,26 @@ asmcheck: identical (1908 bytes of .text, 477 source lines)
 ```
 /
 ├── bin/     sh ls cat vim ... gcc
-├── test/    test_1 ~ test_21、test_23
+├── test/    test_1 ~ test_23
+│   ├── gcctest/  编译器测试用例 (c_*.c、err_*.c、multi_*.c、asm_*.s、check.h)
+│   └── pytest/   Python 解释器的测试程序与预期输出 (第 16 章)
 ├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
 ├── lib/     crt0.s libc.c
 ├── demo/    hello.c sort.c files.c pipe.c signal.c calc.c life.c wordfreq.c bench.c  以及它们的参照版本 *.ref
-├── cctest/  编译器测试用例 (c_*.c、err_*.c、multi_*.c、asm_*.s、check.h)
+├── pylib/   用 Python 写的标准库模块 (第 16 章)
 └── dev/     stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
 - `mkfs` 原来只使用 10 个直接映射块，单个文件不能超过 40KB；而 `gcc` 本身（约 100KB）和 `libc.c` 都超过这个限制。在 Astra 上第一次运行 gcc 时，内核拒绝执行它：`exec /bin/gcc: rejected: segment data outside the file`（文件被截断了，拓展六的 ELF 校验拦下了它）。
   现在 `mkfs` 按照与内核 `inode.c` 相同的布局支持一级间接映射，单个文件最大 8MB。
 - `mkfs` 原来会去掉文件的扩展名，现在只去掉 `.elf`，所以 `.c`、`.h`、`.s` 文件保留原名；节点数上限从 128 提高到 256。
+- `mkfs` 的 `-d` 后来支持多级目录（如 `-d test/gcctest`），编译器与 Python 解释器的测试文件因此都放在 `/test` 下；它们最初是根目录下的 `/cctest` 和 `/pytest`。
 
 ## 8.9 测试
 
-**test_12：汇编器**（前一阶段完成）。汇编 `/cctest/asm_*.s` 并运行，覆盖函数调用、递归、乘除法、各种数据宽度、`.equ`、64 位 `li`；另外验证向只读段写入时进程被内核终止，以及汇编错误时报告行号且不生成输出文件。
+**test_12：汇编器**（前一阶段完成）。汇编 `/test/gcctest/asm_*.s` 并运行，覆盖函数调用、递归、乘除法、各种数据宽度、`.equ`、64 位 `li`；另外验证向只读段写入时进程被内核终止，以及汇编错误时报告行号且不生成输出文件。
 
-**test_13：C 语言**。在 Astra 里用 `/bin/gcc` 编译 `/cctest` 下的自检程序并运行。每个程序用 `CHECK(表达式, 预期值)` 逐项比较，预期值事先在宿主机上用原生 GCC（`-funsigned-char`，同为 LP64）运行同一份源码验证过：
+**test_13：C 语言**。在 Astra 里用 `/bin/gcc` 编译 `/test/gcctest` 下的自检程序并运行。每个程序用 `CHECK(表达式, 预期值)` 逐项比较，预期值事先在宿主机上用原生 GCC（`-funsigned-char`，同为 LP64）运行同一份源码验证过：
 
 | 程序 | 检查项 | 内容 |
 | --- | --- | --- |

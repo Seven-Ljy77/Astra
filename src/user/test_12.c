@@ -3,7 +3,7 @@
  */
 /*
 	测试十二 (Astra拓展) gcc的汇编器与ELF输出
-	用/bin/gcc汇编/cctest下的汇编程序 (gcc -nostdlib x.s -o /t12), 再运行生成的程序, 检查输出和退出码:
+	用/bin/gcc汇编/test/gcctest下的汇编程序 (gcc -nostdlib x.s -o /t12), 再运行生成的程序, 检查输出和退出码:
 	  - asm_hello.s    ecall输出一行
 	  - asm_calc.s     函数调用、递归、栈、乘除法
 	  - asm_data.s     .data/.bss/.rodata、各种宽度的数据、.equ、标签地址、64位li
@@ -58,12 +58,12 @@ static int contains(char *s, char *sub)
 	return 0;
 }
 
-/* 汇编一个/cctest下的文件, 成功返回1 */
+/* 汇编一个/test/gcctest下的文件, 成功返回1 */
 static int build(char *name)
 {
 	char path[64];
-	strcpy(path, "/cctest/");
-	strcpy(path + 8, name);
+	strcpy(path, "/test/gcctest/");
+	strcpy(path + strlen(path), name);
 	char *argv[] = {"/bin/gcc", "-nostdlib", path, "-o", OUT, NULL};
 	sys_unlink(OUT);
 	int st = run(argv);
@@ -100,7 +100,7 @@ void main(int argc, char *argv[])
 	check(run_out() == -1, "writing to .rodata kills the process (read-only text segment)");
 
 	sys_unlink(OUT);
-	char *bad[] = {"/bin/gcc", "-nostdlib", "/cctest/asm_bad.s", "-o", OUT, NULL};
+	char *bad[] = {"/bin/gcc", "-nostdlib", "/test/gcctest/asm_bad.s", "-o", OUT, NULL};
 	st = run(bad);
 	fprintf(STDOUT, "%s", out);
 	check(st == 1, "asm_bad.s: gcc fails with exit status 1");

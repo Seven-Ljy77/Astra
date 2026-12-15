@@ -50,7 +50,7 @@ src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}   内核 (C 与汇编)
 src/kernel/rust                                            内核的 Rust 部分 (no_std 静态库, 与 C 链接进同一个内核)
 src/user                                                   用户态: initcode、系统调用封装、测试程序、shell 与工具
 src/user/gcc                                               C 编译器 gcc (预处理、语法分析、代码生成、汇编器、ELF 输出)
-src/user/sysroot                                           磁盘上的 /include /lib (头文件、libc.c、crt0.s) 与 /demo /cctest
+src/user/sysroot                                           磁盘上的 /include /lib (头文件、libc.c、crt0.s) 与 /demo /pylib /test/gcctest /test/pytest
 src/mkfs                                                   磁盘映像生成工具与一致性检查工具 fsck (运行在宿主机上)
 scripts/                                                   自动化测试脚本 (回归、lab 测试比对、断电实验、按键)
 kernel.ld / user.ld / user_test.ld                          链接脚本
