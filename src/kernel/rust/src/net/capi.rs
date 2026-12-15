@@ -105,9 +105,9 @@ fn code(r: Result<usize, NetErr>) -> i64 {
     }
 }
 
-/// mac 指向 6 个字节; 没有网卡时为 NULL
+/// mac 指向 6 个字节; 没有网卡时为 NULL。seed 用来让 TCP 的初始序号不容易猜到
 #[no_mangle]
-pub unsafe extern "C" fn rs_net_init(mac: *const u8) {
+pub unsafe extern "C" fn rs_net_init(mac: *const u8, seed: u32) {
     let mac = if mac.is_null() {
         None
     } else {
@@ -115,7 +115,10 @@ pub unsafe extern "C" fn rs_net_init(mac: *const u8) {
         m.copy_from_slice(slice::from_raw_parts(mac, 6));
         Some(m)
     };
-    with_net(|s, _| s.init(mac));
+    with_net(|s, _| {
+        s.init(mac);
+        s.tcp_seed(seed);
+    });
 }
 
 /// 网卡收到的一帧 (不含 virtio 头部)
@@ -136,6 +139,7 @@ pub unsafe extern "C" fn rs_net_open(kind: u32) -> i32 {
     let kind = match kind {
         1 => Kind::Icmp,
         2 => Kind::Udp,
+        3 => Kind::Tcp,
         _ => return NetErr::Invalid as i32,
     };
     with_net(|s, _| s.socks.open(kind)).map_or(NetErr::Invalid as i32, |i| i as i32)
@@ -143,7 +147,7 @@ pub unsafe extern "C" fn rs_net_open(kind: u32) -> i32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn rs_net_close(sock: i32) {
-    with_net(|s, _| s.socks.close(sock as usize));
+    with_net(|s, phy| s.close(phy, sock as usize));
 }
 
 /// 返回绑定后的端口号, 失败返回负数
@@ -162,7 +166,29 @@ pub unsafe extern "C" fn rs_net_sendto(sock: i32, buf: *const u8, len: u32, to: 
 #[no_mangle]
 pub unsafe extern "C" fn rs_net_recvfrom(sock: i32, buf: *mut u8, cap: u32, from: *mut NetAddr) -> i64 {
     let buf = slice::from_raw_parts_mut(buf, cap as usize);
-    code(with_net(|s, _| s.recv_from(sock as usize, buf, &mut *from)))
+    code(with_net(|s, phy| s.recv_from(phy, sock as usize, buf, &mut *from)))
+}
+
+/// 连接建立之前返回 NET_EAGAIN, 由 C 一侧睡眠后用同样的参数再次调用
+#[no_mangle]
+pub unsafe extern "C" fn rs_net_connect(sock: i32, to: *const NetAddr) -> i64 {
+    code(with_net(|s, phy| s.tcp_connect(phy, sock as usize, *to)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_net_listen(sock: i32, backlog: u32) -> i64 {
+    code(with_net(|s, _| s.tcp_listen(sock as usize, backlog as usize)))
+}
+
+/// 返回新连接的套接字编号; 还没有连接时返回 NET_EAGAIN
+#[no_mangle]
+pub unsafe extern "C" fn rs_net_accept(sock: i32, from: *mut NetAddr) -> i64 {
+    code(with_net(|s, _| s.tcp_accept(sock as usize, &mut *from)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rs_net_shutdown(sock: i32) -> i64 {
+    code(with_net(|s, phy| s.tcp_shutdown(phy, sock as usize)))
 }
 
 /// 与 C 的 netinfo_t 布局一致

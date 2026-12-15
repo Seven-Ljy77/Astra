@@ -19,6 +19,8 @@ pub enum Kind {
     Free = 0,
     Icmp = 1,
     Udp = 2,
+    /// 数据和状态在 tcp.rs 的连接里, 这里只有端口
+    Tcp = 3,
 }
 
 /// 报文的来源 (与 C 的 netaddr_t 布局一致, 整数都是主机字节序)

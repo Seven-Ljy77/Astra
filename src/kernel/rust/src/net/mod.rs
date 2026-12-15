@@ -1,5 +1,5 @@
 // 来源: 本项目原创，拓展十五（网络）。GPL v2。
-// 参考: RFC 791 (IPv4)、RFC 792 (ICMP)、RFC 768 (UDP)、RFC 1122 (主机的要求)。
+// 参考: RFC 791 (IPv4)、RFC 792 (ICMP)、RFC 768 (UDP)、RFC 9293 (TCP, 见 tcp.rs)、RFC 1122 (主机的要求)。
 
 //! 网络协议栈 (Astra 拓展)
 //!
@@ -15,12 +15,14 @@ pub mod arp;
 #[cfg(not(test))]
 mod capi;
 pub mod socket;
+pub mod tcp;
 #[cfg(test)]
 mod tests;
 pub mod wire;
 
 use arp::{ArpCache, Lookup};
 use socket::{Kind, NetAddr, SocketTable, PKT_MAX};
+use tcp::Tcp;
 use wire::*;
 
 /// 协议栈对外的出口
@@ -43,6 +45,9 @@ pub enum NetErr {
     TooBig = -5,     // 一个报文放不下
     AddrInUse = -6,  // 端口已经被占用
     Refused = -7,    // 对方的端口没有人接收
+    Reset = -8,      // 连接被对方中断
+    TimedOut = -9,   // 反复重传都没有回应
+    NoSpace = -10,   // 套接字或连接用完了
 }
 
 /// 计数器 (与 C 的 netstat_t 布局一致)
@@ -82,6 +87,7 @@ pub struct Stack {
     pub stats: Stats,
     pub arp: ArpCache,
     pub socks: SocketTable,
+    pub tcp: Tcp,
     /// 当前时间 (毫秒), 由调用者在每次进入协议栈之前设置
     pub now: u64,
     ip_id: u16,
@@ -96,6 +102,7 @@ impl Stack {
             stats: Stats { rx_frames: 0, tx_frames: 0, rx_dropped: 0, tx_dropped: 0 },
             arp: ArpCache::new(),
             socks: SocketTable::new(),
+            tcp: Tcp::new(),
             now: 0,
             ip_id: 0,
             tx: [0; FRAME_MAX],
@@ -178,6 +185,7 @@ impl Stack {
         match ip.proto {
             PROTO_ICMP => self.input_icmp(phy, &ip),
             PROTO_UDP => self.input_udp(phy, &ip),
+            PROTO_TCP => self.input_tcp(phy, &ip),
             _ => false,
         }
     }
@@ -220,6 +228,9 @@ impl Stack {
                         self.socks.socks[s].refused = true;
                         phy.wake(s);
                         true
+                    }
+                    PROTO_TCP if m[0] == ICMP_UNREACHABLE => {
+                        self.tcp_unreachable(phy, get32(orig, 16), (get16(inner, 0), get16(inner, 2)))
                     }
                     _ => false,
                 }
@@ -322,8 +333,8 @@ impl Stack {
     }
 
     /// 发送 self.tx 中已经写好的 len 字节传输层数据
-    /// 返回 Ok 只表示交给了网卡或暂存等待 ARP, 不保证送达
-    fn send_ip(&mut self, phy: &mut dyn Phy, src: u32, dst: u32, proto: u8, len: usize) -> Result<(), NetErr> {
+    /// 返回 Ok(true) 表示交给了网卡或暂存等待 ARP, 不保证送达; Ok(false) 表示队列满了, 已经丢弃
+    fn send_ip(&mut self, phy: &mut dyn Phy, src: u32, dst: u32, proto: u8, len: usize) -> Result<bool, NetErr> {
         if len > PKT_MAX {
             return Err(NetErr::TooBig);
         }
@@ -332,10 +343,11 @@ impl Stack {
         let end = L4 + len;
 
         if self.is_local(dst) {
-            if !phy.loopback(&self.tx[ETH_HLEN..end]) {
+            let ok = phy.loopback(&self.tx[ETH_HLEN..end]);
+            if !ok {
                 self.stats.tx_dropped += 1;
             }
-            return Ok(());
+            return Ok(ok);
         }
         if !self.cfg.up {
             return Err(NetErr::Unreachable);
@@ -348,17 +360,17 @@ impl Stack {
         } else {
             match self.arp.lookup(hop, &self.tx[..end], self.now) {
                 Lookup::Found(mac) => mac,
-                Lookup::Wait => return Ok(()),
+                Lookup::Wait => return Ok(true),
                 Lookup::Request => {
                     self.send_arp(phy, 1, [0; 6], hop);
-                    return Ok(());
+                    return Ok(true);
                 }
             }
         };
         self.tx[0..6].copy_from_slice(&mac);
         let ok = phy.tx(&self.tx[..end]);
         self.count_tx(ok);
-        Ok(())
+        Ok(ok)
     }
 
     /// 时钟滴答 (约 0.1 秒一次)
@@ -368,13 +380,19 @@ impl Stack {
                 self.send_arp(phy, 1, [0; 6], ip);
             }
         }
+        self.tcp_tick(phy);
     }
 
     /* ---------------- 套接字 ---------------- */
 
     /// 绑定端口, 返回实际使用的端口; port 为 0 时保留创建套接字时选好的临时端口
     pub fn bind(&mut self, s: usize, port: u16) -> Result<usize, NetErr> {
-        if self.socks.socks[s].kind != Kind::Udp {
+        let ok = match self.socks.socks[s].kind {
+            Kind::Udp => true,
+            Kind::Tcp => !self.tcp_started(s), // 连接或监听之后端口不能再改
+            _ => false,
+        };
+        if !ok {
             return Err(NetErr::Invalid);
         }
         if port != 0 && !self.socks.bind(s, port) {
@@ -426,11 +444,22 @@ impl Stack {
                 self.send_ip(phy, src, to.ip, PROTO_UDP, len)?;
                 Ok(data.len())
             }
+            Kind::Tcp => self.tcp_write(phy, s, data), // 地址在连接时已经确定
             Kind::Free => Err(NetErr::Invalid),
         }
     }
 
-    pub fn recv_from(&mut self, s: usize, buf: &mut [u8], from: &mut NetAddr) -> Result<usize, NetErr> {
+    pub fn close(&mut self, phy: &mut dyn Phy, s: usize) {
+        if self.socks.socks[s].kind == Kind::Tcp {
+            self.tcp_close(phy, s);
+        }
+        self.socks.close(s);
+    }
+
+    pub fn recv_from(&mut self, phy: &mut dyn Phy, s: usize, buf: &mut [u8], from: &mut NetAddr) -> Result<usize, NetErr> {
+        if self.socks.socks[s].kind == Kind::Tcp {
+            return self.tcp_read(phy, s, buf, from);
+        }
         if let Some(n) = self.socks.pop(s, buf, from) {
             return Ok(n);
         }
