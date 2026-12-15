@@ -12,7 +12,7 @@ Astra 来自一门操作系统课程的实验（ECNU-OSLAB-2026），基础版�
 make run                     # 编译并启动, 进入 shell
 make run PROG=test_8         # 直接运行某个测试程序
 make debug                   # 启动 QEMU 并等待 gdb 连接 (另开终端运行 gdb-multiarch)
-make test                    # 回归测试, 约 3 分钟
+make test                    # 回归测试, 约 4 分钟
 ```
 
 QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
@@ -31,7 +31,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 | 进程间通信 | [第 2 章](extensions/02-pipe-shell.md)、[第 7 章](extensions/07-signal.md) | `fs/pipe.c`、`proc/signal.c` 的 `signal_deliver` |
 | 作业控制、终端 | [第 11 章](extensions/11-job-control.md) | `proc/signal.c`、`lib/console.c`、`user/sh.c` 的 `wait_fg` |
 | 线程、同步、多核 | [第 12 章](extensions/12-threads.md) | `mem/mm.c`、`proc/thread.c`（futex）、`user/thread.c`（互斥锁与条件变量） |
-| 文件系统、崩溃一致性 | [第 9 章](extensions/09-fs-log.md) | `fs/log.c`（全部日志逻辑约 300 行）、`fs/dentry.c` |
+| 文件系统、崩溃一致性 | [第 9 章](extensions/09-fs-log.md)、[第 13 章](extensions/13-fs-semantics.md) | `fs/log.c`（全部日志逻辑约 300 行）、`fs/dentry.c` |
 | 程序加载、ELF | [第 6 章](extensions/06-rust-elf.md) | `rust/src/elf.rs`、`proc/exec.c` |
 | 编译与链接 | [第 8 章](extensions/08-gcc.md) | `user/gcc/` 各模块，从 `main.c` 开始 |
 

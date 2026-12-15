@@ -29,6 +29,8 @@
 | 10 / 12 | `SIGUSR1` / `SIGUSR2` | 终止（138 / 140） | 能 | 测试与演示 |
 | 15 | `SIGTERM` | 终止（退出码 143） | 能 | `kill -TERM` |
 
+（[第 11 章](11-job-control.md)另外增加了 `SIGHUP`、`SIGCONT`、`SIGSTOP`、`SIGTSTP`、`SIGTTIN`，见 11.2 节。）
+
 退出码采用 shell 的惯例 `128 + 信号号`（bash 中 Ctrl-C 后 `$?` 是 130），父进程从 `wait` 的退出码就能知道子进程是被哪个信号终止的。因非法访问被内核终止的进程仍然是 -1。
 
 ## 7.4 数据结构
@@ -55,6 +57,8 @@ typedef struct sigframe {
 ```
 
 控制台 `console_t` 新增 `fg_pgid`，记录前台进程组。
+
+（[第 12 章](12-threads.md)加入线程后，这些字段仍在每个线程的 `proc_t` 上；处理方式与进程组由整个进程一起改，见 12.8 节。）
 
 ## 7.5 关键流程
 

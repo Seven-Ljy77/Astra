@@ -49,7 +49,7 @@ src/user                                                   用户态: initcode�
 src/user/gcc                                               C 编译器 gcc (预处理、语法分析、代码生成、汇编器、ELF 输出)
 src/user/sysroot                                           磁盘上的 /include /lib (头文件、libc.c、crt0.s) 与 /demo /cctest
 src/mkfs                                                   磁盘映像生成工具与一致性检查工具 fsck (运行在宿主机上)
-scripts/                                                   自动化测试脚本 (回归、lab 测试比对、断电实验)
+scripts/                                                   自动化测试脚本 (回归、lab 测试比对、断电实验、按键)
 kernel.ld / user.ld / user_test.ld                          链接脚本
 docs/                                                      设计文档
 ```
@@ -61,7 +61,7 @@ docs/                                                      设计文档
 - [docs/teaching.md](docs/teaching.md)：教学使用指南——按主题的阅读路线、课堂对照实验、练习题
 - [docs/architecture.md](docs/architecture.md)：架构总览（模块分层、启动流程、地址空间、系统调用路径、文件系统格式、测试一览）
 - [docs/labs.md](docs/labs.md)：lab1~lab9 各阶段的功能、实现要点与验证结果
-- [docs/extensions/](docs/README.md#拓展改造)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）、拓展七（信号机制与 Ctrl-C）、拓展八（C 编译器 gcc）、拓展九（文件系统日志）、拓展十（内存耗尽时不 panic）、拓展十一（作业控制）与拓展十二（线程）的设计、测试与数据，每章一个文件
+- [docs/extensions/](docs/README.md#拓展改造)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）、拓展七（信号机制与 Ctrl-C）、拓展八（C 编译器 gcc）、拓展九（文件系统日志）、拓展十（内存紧张时不 panic 与缓冲区借页）、拓展十一（作业控制）、拓展十二（线程）与拓展十三（文件系统语义补全）的设计、测试与数据，每章一个文件
 - [docs/design.md](docs/design.md)：基础版本、增量贡献与回归测试、引用来源与授权、AI 工具使用说明
 
 ## 许可

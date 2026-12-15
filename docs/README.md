@@ -58,11 +58,21 @@ docs/
 | [7 信号机制与 Ctrl-C](extensions/07-signal.md) | 信号的发送与投递、用户处理函数与 sigreturn、处理期间屏蔽、128+sig 退出码；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `proc/signal.c` `lib/console.c` `trap/trap_user.c` `user/sh.c` | 修改 46 `kill`，新增 49 `signal` 50 `sigreturn` 51 `setpgid` 52 `tcsetpgrp` | `test_11`、Ctrl-C 按键脚本 | — |
 | [8 C 编译器 gcc](extensions/08-gcc.md) | 在 Astra 里编译 C 程序：预处理、语法分析、栈式代码生成、两遍汇编器、ELF 输出，去掉未用到的代码；磁盘上的头文件与 libc；`mkfs` 支持一级间接映射 | `src/user/gcc/` `src/user/sysroot/` `src/mkfs/mkfs.c` | — | `test_12`（汇编器）、`test_13`（459 项语言检查与错误用例）、`test_14`（与 GCC 编译结果对比）、`make gcc-asmcheck` | — |
 | [9 文件系统日志](extensions/09-fs-log.md) | 事务与日志、带校验和的提交记录、位图块单独预留、延迟提交（写回）与 `update` 进程；断电实验与宿主机 `fsck`；lab7 测试调用只在 `TEST≠0` 时提供 | `fs/log.c` `fs/buffer.c` `fs/fs.c` `src/mkfs/fsck.c` `scripts/crashtest.sh` | 53 `sync` 54 `fsstat` 55 `crash`，23~34 改为只在 `TEST≠0` 时提供 | `test_15`、断电实验、`fsbench` | `FSLOG=0`、`CRASH=1` |
-| [10 内存耗尽时不 panic](extensions/10-oom.md) | 页表页申请失败时错误逐层传回：fork/exec/brk 返回 -1，缺页时只终止该进程；内核页或用户页不足时磁盘缓冲区交还页面，内核页不够时缓冲区借用空闲的用户页；修复栈增长失败后的重复映射 | `mem/kvm.c` `mem/pmem.c` `mem/uvm.c` `proc/proc.c` `fs/buffer.c` | — | `test_16` | `NO_BORROW=1` |
+| [10 内存紧张时：不 panic 与缓冲区借页](extensions/10-oom.md) | 页表页申请失败时错误逐层传回：fork/exec/brk 返回 -1，缺页时只终止该进程；内核页或用户页不足时磁盘缓冲区交还页面，内核页不够时缓冲区借用空闲的用户页；修复栈增长失败后的重复映射 | `mem/kvm.c` `mem/pmem.c` `mem/uvm.c` `proc/proc.c` `fs/buffer.c` | — | `test_16` | `NO_BORROW=1` |
 | [11 作业控制](extensions/11-job-control.md) | 停止状态与 `SIGSTOP/SIGTSTP/SIGTTIN/SIGCONT`；`waitpid` 报告停止；被停止打断的系统调用在继续后重新执行；Ctrl-Z；后台读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`；shell 的 `fg` `bg` `jobs` | `proc/signal.c` `proc/proc.c` `syscall/syscall.c` `lib/console.c` `user/sh.c` | 扩展 48 `waitpid`（`WAIT_UNTRACED`） | `test_17`、`make jobtest`（按键） | — |
 | [12 线程](extensions/12-threads.md) | 进程拆成共享的 `mm_t`/`files_t` 与线程；trapframe 槽位；线程组的退出与回收；地址空间加锁、拷贝时钉住页面、远程 TLB 刷新；futex、互斥锁、条件变量；信号、停止、fork、exec 作用于整个进程 | `mem/mm.c` `mem/uvm.c` `proc/thread.c` `proc/proc.c` `proc/signal.c` `user/thread.c` | 56 `clone` 57 `thread_exit` 58 `thread_join` 59 `gettid` 60 `futex` | `test_18` | `NO_SHOOTDOWN=1` |
 | [13 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；打开时清空与追加写；原子改名 | `fs/dentry.c` `fs/fs.c` `fs/inode.c` `src/mkfs/` `user/mv.c` | 61 `rename` | `test_19`、`test_20`、`test_21`、断电实验 | — |
 | [14 引用说明](extensions/14-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
+
+章号按开发的先后排列。按主题查阅：
+
+| 主题 | 章节 |
+| --- | --- |
+| 内存管理 | [1 写时复制与懒分配](extensions/01-cow-lazy.md)、[10 内存紧张时的处理](extensions/10-oom.md) |
+| 进程、线程与调度 | [3 调度器](extensions/03-mlfq.md)、[4 进程管理](extensions/04-proc-mgmt.md)、[7 信号](extensions/07-signal.md)、[11 作业控制](extensions/11-job-control.md)、[12 线程](extensions/12-threads.md) |
+| 文件系统 | [9 日志](extensions/09-fs-log.md)、[13 语义补全](extensions/13-fs-semantics.md)（缓冲区借页见 [10.5 节](extensions/10-oom.md)） |
+| 用户态环境 | [2 管道与 shell](extensions/02-pipe-shell.md)、[8 C 编译器](extensions/08-gcc.md) |
+| Rust | [5 构建接入](extensions/05-rust-build.md)、[6 ELF 解析](extensions/06-rust-elf.md) |
 
 对照开关是编译选项，切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。
 

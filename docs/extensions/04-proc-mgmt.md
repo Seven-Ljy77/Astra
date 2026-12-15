@@ -23,7 +23,7 @@ Astra 没有 `/proc` 文件系统。现有的设备文件机制拿不到读偏�
 | 43 | `sys_uname(utsname_t *)` | 系统名 `Astra`、主机名 `astra`、版本 `1.0-contest`、构建时间、架构 `riscv64`、CPU 核数 | 内核常量，构建时间来自编译器的 `__DATE__`、`__TIME__` |
 | 44 | `sys_procinfo(slot, procinfo_t *)` | 第 `slot` 个进程表槽位的 pid、父进程 pid、状态、MLFQ 级别、进程名、累计 CPU 滴答、地址空间大小；槽位空闲时 pid 为 0；`slot` 越界返回 -1 | `proc_info`，持有该进程的锁读取 |
 | 45 | `sys_statfs(statfs_t *)` | 块大小、数据区总块数、空闲块数、inode 总数、空闲 inode 数 | 位图空闲计数（见 4.4） |
-| 46 | `sys_kill(pid)` | 成功 0；进程不存在、已经是僵尸、或者是 1 号进程时返回 -1 | `proc_kill`（见 4.3） |
+| 46 | `sys_kill(pid)` | 成功 0；进程不存在、已经是僵尸、或者是 1 号进程时返回 -1（[第 7 章](07-signal.md)起多一个信号参数） | `proc_kill`（见 4.3） |
 | 47 | `sys_uptime()` | 开机以来的时钟滴答数（1 滴答约 0.1 秒） | `timer_get_ticks` |
 | 48 | `sys_waitpid(pid, &status, options)` | 等待指定子进程（`pid` 为 -1 时等待任意子进程）；`options` 为 `WAIT_NOHANG` 时不阻塞，子进程都还没退出就返回 0；没有符合条件的子进程返回 -1 | `proc_waitpid`，原来的 `proc_wait` 等于 `proc_waitpid(-1, addr, false)`（见 4.6） |
 
@@ -93,7 +93,7 @@ lab7/lab8 的测试模式（`TEST=1~7`）不做这次扫描：扫描会把位图
 | `uname` | `uname [-a \| -s \| -n \| -r \| -v \| -m]` | 默认显示系统名；`-a` 显示全部 |
 | `free` | `free` | 内核区、用户区和合计的总量、已用、空闲（KB），以及累计的 COW、懒分配缺页次数（[第 10 章](10-oom.md)起另有一行显示磁盘缓冲区借用的用户内存） |
 | `df` | `df` | 磁盘数据区容量（KB）、已用、可用、使用率，以及 inode 总数、已用、空闲 |
-| `ps` | `ps` | 每个进程的 PID、PPID、状态（`R` 运行、`r` 就绪、`S` 睡眠、`Z` 僵尸）、MLFQ 级别、CPU 时间（秒）、VSZ（KB）、名字 |
+| `ps` | `ps` | 每个进程的 PID、PPID、状态（`R` 运行、`r` 就绪、`S` 睡眠、`Z` 僵尸；[第 11 章](11-job-control.md)起还有 `T` 停止）、MLFQ 级别、CPU 时间（秒）、VSZ（KB）、名字 |
 | `kill` | `kill pid...` | 终止进程（[第 7 章](07-signal.md)起支持 `kill -INT pid`、`kill -TERM -pgid` 等） |
 | `uptime` | `uptime` | 运行时间和当前进程数 |
 | `sleep` | `sleep N`、`sleep N.M` | 睡眠 N 秒（支持一位小数，时钟精度 0.1 秒），配合 `&` 可以造一个后台进程来测试 `ps` 和 `kill` |
@@ -145,7 +145,7 @@ up 10.1 s, 3 processes (1 running or runnable)
 **shell 的任务表**：
 - 一个后台任务就是一条以 `&` 结尾的命令行，可以是多个阶段的管道。最多 8 个任务，编号是槽位下标 + 1，和 bash 一样优先使用最小的空闲编号。
 - 启动时输出 `[编号] 最后一个阶段的pid`。
-- 回收到一个 pid 时，找到它所属的任务，剩余阶段数减 1。全部阶段都回收后，按最后一个阶段的退出码报告：0 为 `Done`，-1 为 `Killed`（被 kill 或者非法访问），其他为 `Exit N`。
+- 回收到一个 pid 时，找到它所属的任务，剩余阶段数减 1。全部阶段都回收后，按最后一个阶段的退出码报告：0 为 `Done`，-1 为 `Killed`（被 kill 或者非法访问），其他为 `Exit N`（[第 7 章](07-signal.md)起按信号区分为 `Interrupt`、`Killed`、`Terminated`、`Fault`）。
 - 内置命令 `jobs` 先回收一次，再列出还在运行的任务。
 - 后台任务第一个阶段的标准输入改为 `/dev/null`（除非有 `<` 重定向），否则它会和 shell 抢键盘输入。bash 在没有作业控制时也是这么做的。
 - 结束报告在下一次显示提示符时输出，和 bash 一样。shell 在等待键盘输入的时候不会被打断。
@@ -225,6 +225,17 @@ ERROR: sh: syntax error         ← & 只能在行尾
 - 没有作业控制：没有 `fg`、`bg`、`Ctrl-Z`，后台任务不能切回前台；也没有进程组，`kill` 一次只能终止一个进程。（进程组已在[第 7 章](07-signal.md)实现，作业控制已在[第 11 章](11-job-control.md)实现）
 - `ps` 显示的是 VSZ，不是实际占用的物理内存（RSS）。
 - 在磁盘 I/O 中的进程要等 I/O 完成才会退出。
+
+## 4.10 代码位置
+
+| 内容 | 位置 |
+| --- | --- |
+| 系统调用 43~48 | `src/kernel/syscall/sysfunc.c` |
+| 进程信息、`waitpid` | `src/kernel/proc/proc.c` |
+| 页数统计 | `src/kernel/mem/pmem.c` 的 `pmem_total` |
+| 空闲块、inode 计数 | `src/kernel/fs/bitmap.c` |
+| 命令 | `src/user/{uname,free,df,ps,kill,uptime,sleep}.c`、`src/user/sh.c`、`src/user/initcode.c` |
+| 测试 | `src/user/test_9.c` |
 
 ---
 

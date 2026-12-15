@@ -54,7 +54,7 @@ flowchart TB
 | `src/kernel/trap` | trampoline、用户/内核 trap 处理、PLIC、时钟 | `trampoline.S` `trap.S` `trap_user.c` `trap_kernel.c` `plic.c` `timer.c` | lab3、lab4 |
 | `src/kernel/proc` | 进程表、fork/exit/wait、睡眠与唤醒、调度器、exec、信号、线程与 futex | `proc.c` `sched.c` `exec.c` `signal.c` `thread.c` `swtch.S` | lab4~6、lab9、拓展三/四/七/十一/十二 |
 | `src/kernel/syscall` | 系统调用表与参数读取 | `syscall.c` `sysfunc.c` | lab5 起 |
-| `src/kernel/fs` | 磁盘驱动、块缓冲、日志、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `log.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二/九 |
+| `src/kernel/fs` | 磁盘驱动、块缓冲、日志、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `log.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二/九/十/十三 |
 | `src/kernel/rust` | Rust 部分：ELF 解析、输出与 panic 桥接 | `src/elf.rs` `src/console.rs` | 拓展五/六 |
 | `src/user` | initcode、系统调用封装、shell 与工具、测试程序 | `initcode.c` `syscall.c` `sh.c` `vim.c` `thread.c` `test_*.c` | lab4 起、拓展二/四/七/九/十一/十二 |
 | `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `asm.c` `elf.c` | 拓展八 |
@@ -139,7 +139,7 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 ```
 
 内核读写用户内存一律通过 `uvm_copyin / uvm_copyout / uvm_copyin_str`：它们逐页检查用户页表的权限，遇到懒分配页或 COW 页时先调用 `uvm_fault()`，地址非法时返回 -1，而不是让内核出错。
-系统调用号的完整列表见 `src/user/syscall_num.h`（1~60；其中 23~34 是 lab7 测试用的块/缓冲区接口，只在 `make run TEST=1~7` 时提供）。
+系统调用号的完整列表见 `src/user/syscall_num.h`（1~61；其中 23~34 是 lab7 测试用的块/缓冲区接口，只在 `make run TEST=1~7` 时提供）。
 会修改磁盘的系统调用在分发处包在一个文件系统操作（`begin_op / end_op`）里，见[拓展九 9.5 节](extensions/09-fs-log.md)。
 
 ## 5 进程与调度
@@ -157,7 +157,7 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 ```
 系统调用   sys_open / sys_read / sys_write / sys_pipe ...     syscall/sysfunc.c
 文件层     file_t (N_FILE = 128): 数据文件、目录、设备、管道   fs/fs.c  fs/pipe.c  fs/device.c
-路径与目录 path_to_inode, dentry_search/create/delete           fs/dentry.c
+路径与目录 path_to_inode, dentry_search/create/delete, rename   fs/dentry.c
 inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode.c
 分配       inode 位图 / 数据块位图, 空闲计数                  fs/bitmap.c
 日志       begin_op/end_op, log_write, 提交与启动时重放       fs/log.c
@@ -209,9 +209,9 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 | `test_15` | 文件系统日志：合并写入、大写入拆分、并发写入、删除 | [拓展九](extensions/09-fs-log.md) |
 | `test_16` | 内核页、用户页耗尽时 fork 失败、进程被终止而内核继续运行；磁盘缓冲区借用户页、交还页面 | [拓展十](extensions/10-oom.md) |
 | `test_17` | 作业控制：停止与继续、`waitpid` 报告停止、系统调用重新执行、孤儿进程、`SIGTTIN` | [拓展十一](extensions/11-job-control.md) |
-| `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |
 | `test_18` | 线程：创建与回收、退出语义、futex/互斥锁/条件变量、并发缺页、`munmap` 后的 TLB 刷新、并行加速、停止整个进程、多线程进程的 fork/exec | [拓展十二](extensions/12-threads.md) |
-| `test_19` | 超过一个块的目录：创建、查找、读目录、槽位复用、间接块、反查路径、非空判断、`ls` | 本文 6.2 节 |
-| `test_20` | `O_TRUNC`、`O_APPEND`：清空后仍是同一个文件并归还数据块、并发追加、shell 重定向与 `cp` | 本文 6.2 节 |
+| `test_19` | 超过一个块的目录：创建、查找、读目录、槽位复用、间接块、反查路径、非空判断、`ls` | [拓展十三](extensions/13-fs-semantics.md) |
+| `test_20` | `O_TRUNC`、`O_APPEND`：清空后仍是同一个文件并归还数据块、并发追加、shell 重定向与 `cp` | [拓展十三](extensions/13-fs-semantics.md) |
 | `test_21` | 原子改名：覆盖已有目标、各种失败情形、跨目录、并发读者、反方向改名 | [拓展十三](extensions/13-fs-semantics.md) |
+| `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |
 | `scripts/jobctl.sh` | 作业控制的按键测试：Ctrl-Z、`jobs`、`ps`、`bg`、`fg` | [拓展十一](extensions/11-job-control.md) |

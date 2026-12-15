@@ -1,7 +1,7 @@
 # 设计说明：基础版本、增量贡献、引用来源与 AI 工具
 
 本文集中说明比赛要求披露的内容：哪些是基础版本、哪些是本项目的增量贡献、借鉴了哪些来源、如何使用了 AI 工具。
-各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions/](README.md#拓展改造)（拓展一~拓展十二，每章一个文件）；模块之间的整体关系见 [architecture.md](architecture.md)；整体思路、重点与创新点、功能与性能测试的汇总见 [highlights.md](highlights.md)；教学用法见 [teaching.md](teaching.md)。
+各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions/](README.md#拓展改造)（拓展一~拓展十三，每章一个文件）；模块之间的整体关系见 [architecture.md](architecture.md)；整体思路、重点与创新点、功能与性能测试的汇总见 [highlights.md](highlights.md)；教学用法见 [teaching.md](teaching.md)。
 
 ## 1 基础版本
 
@@ -56,7 +56,7 @@
 | [七 信号机制与 Ctrl-C](extensions/07-signal.md) | 信号的发送与投递、用户处理函数与 sigreturn；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `test_11`、按键脚本 |
 | [八 C 编译器 gcc](extensions/08-gcc.md) | 自行编写的 `/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；磁盘上的头文件与约 1600 行的 C 库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 9 个示例程序与宿主机 GCC 编译的版本对比输出） |
 | [九 文件系统日志](extensions/09-fs-log.md) | 事务与日志：提交记录带校验和（4KB 的块写入不是原子的）、位图块在日志里单独预留（删除大文件不会撑爆日志）、延迟提交与 `update` 进程（写回）；`CRASH=1` 断电注入、宿主机 `fsck`、自动化断电实验脚本。顺带把 lab7 的测试系统调用限制在 `TEST≠0` 的构建中 | `test_15`、`scripts/crashtest.sh`、`fsbench` |
-| [十 内存耗尽时不 panic](extensions/10-oom.md) | 原来页表页（内核页）耗尽时内核 panic，普通用户程序就能触发。现在 `vm_mappages` 可以失败并撤销，错误逐层传回 fork/exec/brk/缺页；内核页或用户页耗尽时磁盘缓冲区交还不活跃的页面（回收函数由 fs 注册给 mem），内核页不够时缓冲区向用户区借页；顺带修复栈增长中途失败后的重复映射 | `test_16` |
+| [十 内存紧张时：不 panic 与缓冲区借页](extensions/10-oom.md) | 原来页表页（内核页）耗尽时内核 panic，普通用户程序就能触发。现在 `vm_mappages` 可以失败并撤销，错误逐层传回 fork/exec/brk/缺页；内核页或用户页耗尽时磁盘缓冲区交还不活跃的页面（回收函数由 fs 注册给 mem），内核页不够时缓冲区向用户区借页；顺带修复栈增长中途失败后的重复映射 | `test_16` |
 | [十一 作业控制](extensions/11-job-control.md) | 进程新增 STOPPED 状态与停止/继续信号；`waitpid(WAIT_UNTRACED)` 报告停止；进程在等待中被 Ctrl-Z 停止时，继续之后重新执行系统调用（把 pc 退回到 `ecall`），而不是返回"读到 0 字节"；后台进程读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`。shell 支持 Ctrl-Z、`fg`、`bg`、`jobs` | `test_17`、`make jobtest` |
 | [十二 线程](extensions/12-threads.md) | 把进程拆成共享资源（引用计数的 `mm_t`、`files_t`）与执行流；每个线程一个 trapframe 槽位，trampoline 不变；`clone/thread_exit/thread_join/gettid`，exit 与致命信号结束整个进程；地址空间加锁、拷贝用户数据时钉住页面、撤销映射后通过 SBI 刷新其他核的 TLB（有对照实验）；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | `test_18` |
 | [十三 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；`O_TRUNC`、`O_APPEND`；原子的 `rename`（一个日志事务内完成，名字空间锁避免死锁） | `test_19` ~ `test_21`、断电实验 |
@@ -68,7 +68,7 @@
 
 每次较大的改动之后跑一轮完整回归。现在这些步骤都由脚本完成（`make test`、`make labtest`、`make crashtest`、`make jobtest`，见 [testing.md](testing.md)），并在 GitHub Actions 上随每次推送自动运行：
 
-- `test_1` ~ `test_20` 在默认、`RUST=0`、`FSLOG=0` 三种构建下全部通过。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
+- `test_1` ~ `test_21` 在默认、`RUST=0`、`FSLOG=0` 三种构建下全部通过。唯一的例外是 `RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
 - lab7/lab8 的测试 `TEST=1~7` 的输出与保存的标准输出一致，标准输出与加日志之前的版本一致。
 - 自动化之后的第一轮回归发现了 virtio 驱动中断处理的一个竞争，已修复，见 [testing.md 第 4 节](testing.md)。
 
@@ -82,7 +82,7 @@
 | MIT xv6 | 整体架构思想（trampoline/trapframe、睡眠锁、buffer cache、inode 层次、管道等，课程框架本身沿用了这些设计）；文件系统日志的基本做法（拓展九：`begin_op/end_op`、`log_write`、"写日志 → 写提交记录 → 写回 → 清空"、启动时重放） | MIT License，与 GPL v2 兼容 |
 | Ailen 的 VisionFive2 SD 卡驱动（`github.com/os-module/visionfive2-sd`） | 课程框架中的 `sdio.c` 参考了它（框架自带的说明） | 见原仓库 |
 | 《Operating Systems: Three Easy Pieces》第 8 章 | MLFQ 调度的规则（拓展三） | 教材思想，代码自行编写 |
-| Unix/POSIX 与 Linux 公开文档 | 信号、进程组与前台进程组（拓展七）；作业控制（拓展十一）；线程组、`clone`、`futex`、`mm_struct/files_struct` 的拆分思路（拓展十二） | 公开文档，代码自行编写 |
+| Unix/POSIX 与 Linux 公开文档 | 信号、进程组与前台进程组（拓展七）；作业控制（拓展十一）；线程组、`clone`、`futex`、`mm_struct/files_struct` 的拆分思路（拓展十二）；`rename`、`O_TRUNC`、`O_APPEND` 的语义（拓展十三） | 公开文档，代码自行编写 |
 | Ulrich Drepper《Futexes Are Tricky》 | 用户态互斥锁的 mutex2 算法（拓展十二） | 论文中的算法，代码自行编写 |
 | RISC-V SBI 规范 | IPI 与远程 TLB 刷新（RFENCE 扩展）的调用接口（拓展三、拓展十二） | 公开规范 |
 | Rust 工具链与 `core` 库 | 编译 `src/kernel/rust`；内核中链接了 `core` 的格式化等代码 | MIT / Apache-2.0 双许可 |
@@ -102,7 +102,7 @@
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
 | 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 67 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`test_5` ~ `test_21` |
 
-设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh` 与 CI 配置为本项目原创，同样在文件头注明。
+设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
 
 ### 3.2 课程框架文件逐个对照
 
@@ -217,6 +217,7 @@
 
   以上都是作者的决定。在此基础上，AI 完成了以下工作：
   - 设计并实现各拓展的代码与测试：`test_6` ~ `test_21`、按键脚本测试、`cargo test` 单元测试；
+  - 拓展一~四：写时复制与懒分配、管道与 shell 及用户工具、MLFQ 调度器、系统信息与进程管理命令；
   - 拓展五、六：Rust 模块的构建接入（crate 配置、FFI 约定、`kprintln!`、panic 桥接、Makefile 改造）；分析基础版本 ELF 加载的缺陷，实现 Rust 的 ELF 校验模块，在 Rust 与 C 两种构建下实测对比；
   - 拓展七：内核 `signal.c`，以及控制台、shell、`kill`、`ps` 的改造；
   - 拓展八：C 编译器的全部模块（汇编器、预处理器、语法分析、代码生成、ELF 输出、C 库与头文件），以及 `mkfs` 的间接映射与示例程序。验证方式：用 GNU as 交叉验证汇编器，用宿主机原生 GCC 验证测试的预期值，用宿主机 riscv64 GCC 编译参照版本做对比测试；
@@ -228,10 +229,11 @@
   - 在 QEMU 中启动并运行完整回归，编写各章文档初稿。
 - **提交前的检查阶段**：
   - AI 逐个文件对照教师仓库，统计与课程框架相同的行（第 3.2 节），发现课程框架以 GPL v2 发布而本项目原先声明 MIT。作者决定改为 GPL v2；
-  - AI 给全部 138 个源码文件加上来源说明；
+  - AI 给当时的全部 138 个源码文件加上来源说明；
   - AI 按子系统审查代码，修正了 2 个文件系统问题（第 2.1 节）和 2 个依赖调度时机的测试。
   - 第三轮审查中 AI 找出缺陷并在 QEMU 中复现，作者确定修复顺序、优先级和验证方法，AI 按此实现（第 2.1 节）；
-  - 之后按作者确定的清单，AI 扩大磁盘缓冲区并让它借用空闲的用户页（第 10 章），给 shell 加上 `&&`（第 2 章），并对照代码核对全部文档。
+  - 之后按作者确定的清单，AI 扩大磁盘缓冲区并让它借用空闲的用户页（第 10 章），给 shell 加上 `&&`（第 2 章），并对照代码核对全部文档；
+  - 拓展十三：目录改为多块、`O_TRUNC` / `O_APPEND`、原子的 `rename`，各自先写测试、在修改前的实现上确认失败。
 
 ### 4.3 如何保证结果可信
 
