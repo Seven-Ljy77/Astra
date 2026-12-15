@@ -39,7 +39,7 @@ if ! make -j"$(nproc)" build > "$LOG.build" 2>&1; then
     exit 1
 fi
 qemu_start "$LOG" run
-if ! qemu_wait '/ \$' 60; then
+if ! qemu_wait '/home \$' 60; then
     echo "[FAIL] shell prompt did not appear"
     qemu_stop
     exit 1

@@ -1,6 +1,6 @@
 /*
  * signal.c: 信号演示 —— 安装SIGUSR1处理函数并给自己发信号; 子进程忽略SIGINT、被SIGKILL终止, 父进程看到 128+9
- * 用法: gcc /demo/signal.c -o signal && ./signal
+ * 用法: gcc /home/demo/signal.c -o signal && ./signal
  * (运行 ./signal wait 会一直等待, 可以按 Ctrl-C 看处理函数的效果)
  */
 #include <signal.h>

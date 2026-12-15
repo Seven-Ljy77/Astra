@@ -91,21 +91,21 @@ DISK_BIN_ELF += $(PY_ELF)
 # 宿主机版本的python (同一份源码), 用来与CPython对比输出
 HOST_PY  = $(TARGET)/host/python
 # gcc在Astra里用到的文本文件: 头文件放/include, crt0.s和libc.c放/lib;
-# /demo是示例程序源码, /test/gcctest是编译器测试用例 (test_12、test_13使用)
+# /home/demo是示例程序源码, /test/gcctest是编译器测试用例 (test_12、test_13使用)
 SYSROOT     = $(UserPath)/sysroot
 DISK_INCLUDE = $(wildcard $(SYSROOT)/include/*.h)
 DISK_LIB     = $(wildcard $(SYSROOT)/lib/*.c $(SYSROOT)/lib/*.s)
-DISK_DEMO    = $(wildcard $(SYSROOT)/demo/*)
+DISK_DEMO    = $(wildcard $(SYSROOT)/home/demo/*)
 DISK_GCCTEST  = $(wildcard $(SYSROOT)/test/gcctest/*)
 # /lib/python是用Python写的标准库模块, /test/pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
 DISK_PYLIB   = $(wildcard $(SYSROOT)/lib/python/*.py)
 DISK_PYTEST  = $(wildcard $(SYSROOT)/test/pytest/*)
 # 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
 HOST_GCC = $(TARGET)/host/gcc
-# 对比测试 (test_14): /demo下的每个程序再用宿主机上真正的riscv64 gcc编译一份 (同样的libc.c、crt0.s和头文件),
-# 放在磁盘的/demo/<名字>.ref; test_14在Astra里用/bin/gcc编译同一份源码, 比较两者的运行结果
-DEMO_C   = $(wildcard $(SYSROOT)/demo/*.c)
-DEMO_REF = $(patsubst $(SYSROOT)/demo/%.c, $(TARGET)/ref/%.ref, $(DEMO_C))
+# 对比测试 (test_14): /home/demo下的每个程序再用宿主机上真正的riscv64 gcc编译一份 (同样的libc.c、crt0.s和头文件),
+# 放在磁盘的/home/demo/<名字>.ref; test_14在Astra里用/bin/gcc编译同一份源码, 比较两者的运行结果
+DEMO_C   = $(wildcard $(SYSROOT)/home/demo/*.c)
+DEMO_REF = $(patsubst $(SYSROOT)/home/demo/%.c, $(TARGET)/ref/%.ref, $(DEMO_C))
 DISK_DEMO += $(DEMO_REF)
 REF_INC  = $(TARGET)/ref/include
 REF_CFLAGS = -O1 -std=gnu11 -w -mcmodel=medany -march=rv64gc -mabi=lp64d -mno-relax
@@ -126,7 +126,7 @@ QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟�
 #   make run FWD=8080  宿主机的8080端口转给Astra的80端口: 在Astra里运行httpd, 用浏览器打开 http://localhost:8080/
 #   10.0.2.100的7号端口是回显服务 (QEMU对每个连接运行一次cat), 供test_22使用, 不需要宿主机能上网
 NET ?= 1
-SHARE ?= $(SYSROOT)/demo
+SHARE ?= $(SYSROOT)/home/demo
 ifneq ($(NET),0)
 NETDEV = user,id=net0,tftp=$(SHARE),guestfwd=tcp:10.0.2.100:7-cmd:cat
 ifneq ($(FWD),)
@@ -171,7 +171,7 @@ MKFS_FILES =
 else
 MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
 MKFS_FILES += -d include $(DISK_INCLUDE) -d lib $(DISK_LIB)
-MKFS_FILES += $(if $(DISK_DEMO),-d demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
+MKFS_FILES += $(if $(DISK_DEMO),-d home/demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
 MKFS_FILES += -d lib/python $(DISK_PYLIB) -d test/pytest $(DISK_PYTEST)
 endif
 ifneq ($(filter 2 3,$(TEST)),)
@@ -342,13 +342,13 @@ $(HOST_GCC): $(GCC_C) $(wildcard $(GCCPath)/*.h)
 	@mkdir -p $(dir $@)
 	gcc -std=gnu11 -Wall -Werror -g -O1 -DGCC_HOST -o $@ $(GCC_C)
 
-# /demo程序的参照版本: <sys/stat.h>这样的头文件在sysroot里存放为sys_stat.h, 这里生成转发用的头文件
+# /home/demo程序的参照版本: <sys/stat.h>这样的头文件在sysroot里存放为sys_stat.h, 这里生成转发用的头文件
 REF_SYS_H = $(REF_INC)/sys/stat.h $(REF_INC)/sys/wait.h
 $(REF_SYS_H): $(REF_INC)/sys/%.h:
 	@mkdir -p $(dir $@)
 	@echo "#include <sys_$*.h>" > $@
 
-$(TARGET)/ref/%.ref: $(SYSROOT)/demo/%.c $(SYSROOT)/lib/libc.c $(SYSROOT)/lib/crt0.s $(DISK_INCLUDE) $(REF_SYS_H) $(USER_TEST_LD)
+$(TARGET)/ref/%.ref: $(SYSROOT)/home/demo/%.c $(SYSROOT)/lib/libc.c $(SYSROOT)/lib/crt0.s $(DISK_INCLUDE) $(REF_SYS_H) $(USER_TEST_LD)
 	@mkdir -p $(dir $@)
 	$(CC) $(REF_CFLAGS) -T $(USER_TEST_LD) -e _start -s $(SYSROOT)/lib/crt0.s $< $(SYSROOT)/lib/libc.c -o $@
 

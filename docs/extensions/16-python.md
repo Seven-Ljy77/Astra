@@ -23,7 +23,7 @@
 
 退出码：正常结束为 0，未捕获的异常为 1，用法错误或文件打不开为 2，`sys.exit(n)` 为 n。
 
-`/demo` 下有三个示例：`bench.py`（各方面的速度）、`words.py`（统计单词）、`mandel.py`（字符画的 Mandelbrot 集）。
+`/home/demo` 下有三个示例：`bench.py`（各方面的速度）、`words.py`（统计单词）、`mandel.py`（字符画的 Mandelbrot 集）。
 
 为了能在命令行里写 `-c` 后面的代码，shell 同时增加了引号与反斜杠，见 [2.5 节](02-pipe-shell.md)。
 

@@ -3,9 +3,9 @@
  */
 /*
 	测试十四 (Astra拓展) gcc与真正的GCC对比
-	/demo下的每个示例程序有两个版本:
+	/home/demo下的每个示例程序有两个版本:
 	  - 在Astra里用/bin/gcc编译 (本测试当场编译)
-	  - 在宿主机上用riscv64-linux-gnu-gcc -O1编译的参照版本 /demo/<名字>.ref (同样的libc.c、crt0.s和头文件, 见Makefile)
+	  - 在宿主机上用riscv64-linux-gnu-gcc -O1编译的参照版本 /home/demo/<名字>.ref (同样的libc.c、crt0.s和头文件, 见Makefile)
 	用相同的参数和标准输入运行两个版本, 要求退出码和全部输出完全相同;
 	同时给出编译耗时、两个版本的文件大小和运行耗时 (时钟滴答为0.1秒) 作为参考;
 	bench.c是计算密集型的基准, 它输出的各项耗时不参与比较
@@ -116,8 +116,8 @@ static int same_output(char *a, char *b)
 static void compare(char *name, char *arg, char *input)
 {
 	char src[64], ref[64], what[128];
-	strcpy(src, "/demo/");
-	strcpy(src + 6, name);
+	strcpy(src, "/home/demo/");
+	strcpy(src + strlen(src), name);
 	strcpy(ref, src);
 	strcpy(src + strlen(src), ".c");
 	strcpy(ref + strlen(ref), ".ref");
@@ -163,7 +163,7 @@ void main(int argc, char *argv[])
 	compare("signal", NULL, NULL);
 	compare("calc", NULL, "1+2*3\nx = (4 - 6) * -5\nx % 3 + x / 3\ny = x * x - 1\n7/0\n2 +\n(1\nquit\n");
 	compare("life", "12", NULL);
-	compare("wordfreq", "/demo/wordfreq.c", NULL);
+	compare("wordfreq", "/home/demo/wordfreq.c", NULL);
 	compare("bench", "20", NULL);
 
 	sys_unlink(OUT);

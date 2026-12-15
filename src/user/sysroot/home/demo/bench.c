@@ -1,7 +1,7 @@
 /*
  * bench.c: 计算密集型的小基准 —— 素数筛、递归斐波那契、矩阵乘法、字符串处理, 每项输出一个校验值和耗时
  * test_14 用它比较 Astra gcc 和 GCC -O1 生成代码的运行速度 (时钟滴答为0.1秒)
- * 用法: gcc /demo/bench.c -o bench && ./bench [规模, 默认1; 各项的工作量与规模成正比]
+ * 用法: gcc /home/demo/bench.c -o bench && ./bench [规模, 默认1; 各项的工作量与规模成正比]
  */
 #include <astra.h>
 #include <stdio.h>

@@ -71,6 +71,11 @@ int main()
             print(argv[i]);
         }
         print("\n\n======== test start  ========\n\n");
+        // shell从用户的工作区/home开始 (Astra拓展二); 测试程序使用相对路径, 仍然从根目录开始
+        if (arg0[0] == 's' && arg0[1] == 'h' && arg0[2] == '\0') {
+            char home[] = "/home";
+            syscall(SYS_chdir, home);
+        }
         int ret = syscall(SYS_exec, path, argv);
         if (ret < 0) {
             print("initcode: exec fail!\n");

@@ -153,14 +153,15 @@ asmcheck: identical (1908 bytes of .text, 477 source lines)
 ├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
 ├── lib/     crt0.s libc.c
 │   └── python/   用 Python 写的标准库模块 (第 16 章)
-├── demo/    hello.c sort.c files.c pipe.c signal.c calc.c life.c wordfreq.c bench.c  以及它们的参照版本 *.ref
+├── home/    用户的工作区, shell 从这里启动
+│   └── demo/     示例程序 (*.c、*.py) 以及 C 程序的参照版本 *.ref
 └── dev/     stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
 - `mkfs` 原来只使用 10 个直接映射块，单个文件不能超过 40KB；而 `gcc` 本身（约 100KB）和 `libc.c` 都超过这个限制。在 Astra 上第一次运行 gcc 时，内核拒绝执行它：`exec /bin/gcc: rejected: segment data outside the file`（文件被截断了，拓展六的 ELF 校验拦下了它）。
   现在 `mkfs` 按照与内核 `inode.c` 相同的布局支持一级间接映射，单个文件最大 8MB。
 - `mkfs` 原来会去掉文件的扩展名，现在只去掉 `.elf`，所以 `.c`、`.h`、`.s` 文件保留原名；节点数上限从 128 提高到 256。
-- `mkfs` 的 `-d` 后来支持多级目录（如 `-d test/gcctest`），编译器与 Python 解释器的测试文件因此都放在 `/test` 下；它们最初是根目录下的 `/cctest` 和 `/pytest`。Python 的标准库也从 `/pylib` 移到 `/lib/python`，与 Linux 把它放在 `/usr/lib/python3.x` 的做法一致。
+- `mkfs` 的 `-d` 后来支持多级目录（如 `-d test/gcctest`），编译器与 Python 解释器的测试文件因此都放在 `/test` 下；它们最初是根目录下的 `/cctest` 和 `/pytest`。Python 的标准库也从 `/pylib` 移到 `/lib/python`，与 Linux 把它放在 `/usr/lib/python3.x` 的做法一致。示例程序最初在 `/demo`，后来增加了用户的工作区 `/home`，示例移到 `/home/demo`。
 
 ## 8.9 测试
 
@@ -193,7 +194,7 @@ QEMU 中的实测结果：10 个程序全部输出 `PASS`（共 459 项检查）
 - 链接错误报告的是生成的汇编的行号；
 - 超过 8 个参数并且有局部变量的函数，第 9 个以后参数的偏移算错（局部变量在链表中排在形参前面）。
 
-**test_14：与真正的 GCC 对比**。`/demo` 下的每个示例程序都由 `Makefile` 在宿主机上用 `riscv64-linux-gnu-gcc -O1` 编译一份参照版本 `/demo/<名字>.ref`，使用同样的 `libc.c`、`crt0.s` 和头文件。
+**test_14：与真正的 GCC 对比**。`/home/demo` 下的每个示例程序都由 `Makefile` 在宿主机上用 `riscv64-linux-gnu-gcc -O1` 编译一份参照版本 `/home/demo/<名字>.ref`，使用同样的 `libc.c`、`crt0.s` 和头文件。
 test_14 在 Astra 里用 `/bin/gcc` 编译同一份源码，用相同的参数和标准输入运行两个版本，要求退出码和全部输出完全相同（`bench` 输出的耗时除外）。QEMU 中的实测结果（大小是本章完成时测得的，C 库之后有改动，数值会略有变化）：
 
 | 示例 | 内容 | Astra gcc 大小 | GCC -O1 大小 | 输出 |
@@ -212,13 +213,13 @@ test_14 在 Astra 里用 `/bin/gcc` 编译同一份源码，用相同的参数�
 `bench` 的总耗时：Astra gcc 编译的版本 20 个时钟滴答（2 秒），GCC -O1 的版本 2 个滴答。其中 Astra 版本的各项为：斐波那契 1、素数筛 4、矩阵乘法 12、字符串处理 3。
 对于计算密集的代码，栈式代码生成大约比 GCC -O1 慢一个数量级，矩阵乘法这类数组下标运算多的代码差距最大。其余示例主要花时间在系统调用上，两个版本的耗时都在 1 个滴答以内（`signal.c` 两者都是 10 个滴答，来自程序里的 `sleep(1)`）。
 
-**编译耗时**：在 QEMU 中运行 `gcc -v /demo/hello.c -o hello`，实测输出如下（gcc 的提示信息写到标准错误，sh 会在前面加上 `ERROR:`）：
+**编译耗时**：在 QEMU 中运行 `gcc -v /home/demo/hello.c -o hello`，实测输出如下（gcc 的提示信息写到标准错误，sh 会在前面加上 `ERROR:`）：
 
 ```
-gcc: /demo/hello.c: preprocess 4 ms, parse 3 ms, codegen 1 ms
-gcc: /lib/libc.c: preprocess 23 ms, parse 36 ms, codegen 26 ms
+gcc: /home/demo/hello.c: preprocess 3 ms, parse 3 ms, codegen 2 ms
+gcc: /lib/libc.c: preprocess 29 ms, parse 38 ms, codegen 28 ms
 gcc: kept 35 of 317 functions and variables (the rest are unused)
-gcc: assemble 3 file(s): text 14211 bytes, data 96 bytes, bss 1300 bytes (21 ms)
+gcc: assemble 3 file(s): text 15075 bytes, data 96 bytes, bss 1300 bytes (24 ms)
 gcc: wrote hello (22032 bytes)
 ```
 

@@ -119,7 +119,7 @@ main 循环:
 
 | 命令 | 说明 |
 | --- | --- |
-| `cd 目录` | 改变 shell 的工作目录 |
+| `cd [目录]` | 改变 shell 的工作目录；没有参数时回到 `/home`。`initcode` 启动的 shell 也从 `/home` 开始，在 shell 里再运行 `sh` 则沿用当前目录。教师的 `test_3`、`test_4` 使用相对根目录的路径，在 shell 里运行它们之前先 `cd /` |
 | `pwd` | 输出工作目录 |
 | `exit` | 退出 shell |
 | `jobs` | 列出后台任务和被停止的任务 |
@@ -266,7 +266,7 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 └── dev/    stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
-（这是本章完成时的布局；之后各章加入了新的工具和测试，[第 8 章](08-gcc.md)又加入 `/include` `/lib` `/demo` 等目录，`-d` 也改为支持多级目录，最终的布局见 [8.8](08-gcc.md)。）
+（这是本章完成时的布局；之后各章加入了新的工具和测试，[第 8 章](08-gcc.md)又加入 `/include` `/lib` `/home` 等目录，`-d` 也改为支持多级目录，最终的布局见 [8.8](08-gcc.md)。）
 
 `initcode` 启动的程序也随之改变：`PROG` 以 `test_` 开头时启动 `/test/$(PROG)`，否则启动 `/bin/$(PROG)`（`Makefile` 计算出 `INIT_DIR` 传给 `initcode.c`）。默认 `make run` 启动 `/bin/sh`。
 验证：`ls /` 只显示 `bin`、`test`、`dev`；`ls /bin` 列出当时的 12 个工具（之后又加入 `head`、`touch`）；`ls /test | wc` 输出 8 行；shell 中直接输入 `test_7 | grep passed` 输出 `all checks passed`；`/bin/echo full path` 正常执行；`vi`+Tab 补全为 `vim `；`make run PROG=test_1` ~ `test_8` 启动 `/test/test_N` 并全部通过。

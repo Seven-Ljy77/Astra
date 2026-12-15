@@ -32,12 +32,12 @@ make clean                # 切换 TEST / PROG 之前必须先 clean
 Astra 里自带 C 编译器 `/bin/gcc`（拓展八），可以在 shell 中直接编写、编译、运行 C 程序：
 
 ```
-/ $ vim hello.c                      # 或者直接编译自带的示例: gcc /demo/hello.c -o hello
-/ $ gcc hello.c -o hello
-/ $ ./hello
+/home $ vim hello.c                  # 或者直接编译自带的示例: gcc demo/hello.c -o hello
+/home $ gcc hello.c -o hello
+/home $ ./hello
 ```
 
-头文件在 `/include`，C 库源码在 `/lib/libc.c`，`/demo` 下有排序、文件、管道、信号、计算器、生命游戏等示例。
+头文件在 `/include`，C 库源码在 `/lib/libc.c`，shell 启动后位于用户的工作区 `/home`，`/home/demo` 下有排序、文件、管道、信号、计算器、生命游戏等示例。
 `make gcc-host` 生成宿主机版本的编译器（`target/qemu/host/gcc --sysroot=src/user/sysroot ...`），`make gcc-asmcheck` 把汇编器与 GNU as 逐字节对比。
 
 `test_4` 与 `test_1` 需要键盘输入（行缓冲，回车提交），按照屏幕提示输入即可。`TEST=4~7` 为 lab8 的内核态自测，
@@ -50,7 +50,7 @@ src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}   内核 (C 与汇编)
 src/kernel/rust                                            内核的 Rust 部分 (no_std 静态库, 与 C 链接进同一个内核)
 src/user                                                   用户态: initcode、系统调用封装、测试程序、shell 与工具
 src/user/gcc                                               C 编译器 gcc (预处理、语法分析、代码生成、汇编器、ELF 输出)
-src/user/sysroot                                           磁盘上的 /include /lib (头文件、libc.c、crt0.s) 与 /lib/python /demo /test/gcctest /test/pytest
+src/user/sysroot                                           磁盘上的 /include /lib (头文件、libc.c、crt0.s) 与 /lib/python /home/demo /test/gcctest /test/pytest
 src/mkfs                                                   磁盘映像生成工具与一致性检查工具 fsck (运行在宿主机上)
 scripts/                                                   自动化测试脚本 (回归、lab 测试比对、断电实验、按键)
 kernel.ld / user.ld / user_test.ld                          链接脚本

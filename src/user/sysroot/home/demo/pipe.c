@@ -3,7 +3,7 @@
  *   生产者: 把 2..N 写进管道1
  *   筛选者: 从管道1读数, 只把素数写进管道2
  *   父进程: 从管道2读出所有素数, 最后用waitpid收集两个子进程的退出码
- * 用法: gcc /demo/pipe.c -o pipe && ./pipe [N]
+ * 用法: gcc /home/demo/pipe.c -o pipe && ./pipe [N]
  */
 #include <stdio.h>
 #include <stdlib.h>

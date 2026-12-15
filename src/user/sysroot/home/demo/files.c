@@ -1,6 +1,6 @@
 /*
  * files.c: 文件读写演示 —— fopen/fprintf 写文件, fgets 逐行读回, 追加写, fseek/ftell 随机访问, 统计行数和单词数
- * 用法: gcc /demo/files.c -o files && ./files
+ * 用法: gcc /home/demo/files.c -o files && ./files
  */
 #include <ctype.h>
 #include <stdio.h>

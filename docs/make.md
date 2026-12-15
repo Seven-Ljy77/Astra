@@ -51,7 +51,7 @@ make clean && make run PROG=test_8 SCHED=rr
 | --- | --- | --- | --- |
 | `NET` | `1` | `0` | `0` 表示没有网卡，只能用 `127.0.0.1`；这时下面三个参数不起作用 |
 | `FWD` | 不设置（不转发） | 端口号，如 `8080` | 宿主机的这个端口转给 Astra 的 80 端口。在 Astra 里运行 `httpd / &`，再用浏览器打开 `http://localhost:8080/` |
-| `SHARE` | `src/user/sysroot/demo` | 宿主机上的目录 | Astra 里可以用 `tftp 10.0.2.2 文件名` 下载这个目录中的文件 |
+| `SHARE` | `src/user/sysroot/home/demo` | 宿主机上的目录 | Astra 里可以用 `tftp 10.0.2.2 文件名` 下载这个目录中的文件 |
 | `PCAP` | 不设置（不记录） | `1` | 把收发的每一帧记录到 `target/net.pcap`，可以用 Wireshark 打开 |
 
 ### 测试脚本自动使用的

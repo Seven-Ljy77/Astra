@@ -9,7 +9,7 @@
  *   1. 以 4KB 为单位写一个 1MB 的文件
  *   2. 在一个目录里创建 100 个 100 字节的小文件
  *   3. 删除这 100 个文件和目录
- *   4. 用 gcc 编译 /demo/sort.c
+ *   4. 用 gcc 编译 /home/demo/sort.c
  *   5. 写一个 8MB 的文件, 再从头读两遍 (看磁盘缓冲区能缓存多少; 可与 NO_BORROW=1 对比)
  */
 #include "help.h"
@@ -90,13 +90,13 @@ void main(int argc, char *argv[])
 	begin();
 	int pid = sys_fork();
 	if (pid == 0) {
-		char *args[] = {"gcc", "/demo/sort.c", "-o", "/bench_sort", 0};
+		char *args[] = {"gcc", "/home/demo/sort.c", "-o", "/bench_sort", 0};
 		sys_exec("/bin/gcc", args);
 		sys_exit(1);
 	}
 	uint32 status = 1;
 	sys_wait(&status);
-	end(status == 0 ? "gcc /demo/sort.c" : "gcc /demo/sort.c (FAILED)");
+	end(status == 0 ? "gcc /home/demo/sort.c" : "gcc /home/demo/sort.c (FAILED)");
 	sys_unlink("/bench_sort");
 
 	fd = sys_open("/bench_8m", OPEN_CREATE | OPEN_WRITE);

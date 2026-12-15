@@ -27,7 +27,7 @@ fi
 while IFS='|' read -r n reason func what; do
     log=$OUT/panic_$n.log
     qemu_start "$log" run PANIC_TEST=1
-    qemu_wait '/ \$' 60 && qemu_send "panic $n"$'\r'
+    qemu_wait '/home \$' 60 && qemu_send "panic $n"$'\r'
     qemu_wait 'all cpus halted' 30
     sleep 1
     size=$(stat -c %s "$log"); sleep 1

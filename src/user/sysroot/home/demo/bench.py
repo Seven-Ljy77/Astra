@@ -1,5 +1,5 @@
 # 来源: 本项目原创，拓展十六（Python 解释器）。GPL v2。
-# 解释器各方面的速度: python /demo/bench.py [倍数], 在CPython上也能运行, 便于对比
+# 解释器各方面的速度: python /home/demo/bench.py [倍数], 在CPython上也能运行, 便于对比
 import sys
 import time
 

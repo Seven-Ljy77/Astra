@@ -25,7 +25,7 @@ IMG=target/qemu/mkfs/disk.img
 # 启动 QEMU, 等 shell 出现后输入一行命令, 等到日志里出现结束标志 (最多 timeout 秒) 后关掉
 boot() { # $1 = make 目标  $2 = 命令  $3 = 日志  $4 = 结束标志  $5 = 超时
     qemu_start "$3" $1 CRASH=1 FSLOG=$LOG
-    qemu_wait '/ \$' 120 && qemu_send "$2"$'\r'
+    qemu_wait '/home \$' 120 && qemu_send "$2"$'\r'
     qemu_wait "$4" "$5"
     sleep 0.5
     qemu_stop

@@ -1,7 +1,7 @@
 /*
  * calc.c: 整数计算器 —— 用递归下降法解析表达式
  * 支持 + - * / % ( )、一元负号、变量 (a ~ z) 赋值 如 x = 3 * 4
- * 用法: gcc /demo/calc.c -o calc && ./calc     然后逐行输入表达式, 输入 quit 或 Ctrl-D 结束
+ * 用法: gcc /home/demo/calc.c -o calc && ./calc     然后逐行输入表达式, 输入 quit 或 Ctrl-D 结束
  *
  * 文法:
  *   line   = ident "=" expr | expr

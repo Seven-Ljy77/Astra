@@ -144,7 +144,7 @@ QEMU 的第二个 virtio-mmio 设备（`0x1000_2000`，中断号 2）是网卡�
 `make run` 的相关选项：
 
 - `NET=0`：没有网卡；
-- `SHARE=目录`：`tftp 10.0.2.2 文件名` 能下载的目录，默认是 `src/user/sysroot/demo`；
+- `SHARE=目录`：`tftp 10.0.2.2 文件名` 能下载的目录，默认是 `src/user/sysroot/home/demo`；
 - `FWD=8080`：宿主机的 8080 端口转给 Astra 的 80 端口。在 Astra 里运行 `httpd / &`，就可以用宿主机的浏览器打开 `http://localhost:8080/`；
 - `PCAP=1`：把收发的每一帧记录到 `target/net.pcap`，可以用 Wireshark 或 `tcpdump` 打开。
 

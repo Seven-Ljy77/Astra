@@ -1,5 +1,5 @@
 # 来源: 本项目原创，拓展十六（Python 解释器）。GPL v2。
-# 用字符画出Mandelbrot集: python /demo/mandel.py [行数]
+# 用字符画出Mandelbrot集: python /home/demo/mandel.py [行数]
 import sys
 
 rows = int(sys.argv[1]) if len(sys.argv) > 1 else 23

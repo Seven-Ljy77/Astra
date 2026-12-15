@@ -1,7 +1,7 @@
 /*
  * sort.c: 排序算法演示 —— 同一组随机数用 快速排序(libc的qsort)、归并排序(链表)、堆排序 各排一遍,
  * 比较结果是否一致, 并统计比较次数
- * 用法: gcc /demo/sort.c -o sort && ./sort [个数]
+ * 用法: gcc /home/demo/sort.c -o sort && ./sort [个数]
  */
 #include <stdio.h>
 #include <stdlib.h>

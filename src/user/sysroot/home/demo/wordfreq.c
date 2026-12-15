@@ -1,6 +1,6 @@
 /*
  * wordfreq.c: 单词频率统计 —— 从文件或标准输入读入文本, 用哈希表统计每个单词出现的次数, 按次数排序输出前若干名
- * 用法: gcc /demo/wordfreq.c -o wordfreq && ./wordfreq /demo/wordfreq.c
+ * 用法: gcc /home/demo/wordfreq.c -o wordfreq && ./wordfreq /home/demo/wordfreq.c
  */
 #include <ctype.h>
 #include <stdio.h>

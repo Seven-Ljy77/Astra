@@ -1,5 +1,5 @@
 # 来源: 本项目原创，拓展十六（Python 解释器）。GPL v2。
-# 统计单词出现次数: python /demo/words.py 文件...   或   cat 文件 | python /demo/words.py
+# 统计单词出现次数: python /home/demo/words.py 文件...   或   cat 文件 | python /home/demo/words.py
 import sys
 from collections import Counter
 

@@ -618,7 +618,8 @@ static int run_line(int ncmd)
 	if (ncmd == 1) {
 		char *a0 = cmds[0].argv[0];
 		if (strcmp(a0, "cd") == 0) {
-			if (cmds[0].argc < 2 || sys_chdir(cmds[0].argv[1]) == (uint32)-1) {
+			/* 没有参数时回到用户的工作区 */
+			if (sys_chdir(cmds[0].argc < 2 ? "/home" : cmds[0].argv[1]) == (uint32)-1) {
 				fprintf(STDERR, "sh: cd failed\n");
 				return 1;
 			}

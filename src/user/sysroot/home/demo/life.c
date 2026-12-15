@@ -1,6 +1,6 @@
 /*
  * life.c: 康威生命游戏 —— 在 40x20 的环形棋盘上演化一个"滑翔机"和一个"振荡器", 打印若干代
- * 用法: gcc /demo/life.c -o life && ./life [代数]
+ * 用法: gcc /home/demo/life.c -o life && ./life [代数]
  */
 #include <stdio.h>
 #include <stdlib.h>

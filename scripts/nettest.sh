@@ -34,17 +34,17 @@ fwd=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)
 url=http://127.0.0.1:$fwd
 
 qemu_start $log run PROG=sh FWD="$fwd" "$@"
-qemu_wait '/ \$ ' 60 || { echo "[FAIL] no shell prompt"; qemu_stop; exit 1; }
+qemu_wait '/home \$ ' 60 || { echo "[FAIL] no shell prompt"; qemu_stop; exit 1; }
 
 check "wget downloads 5 MB from the host" guest "wget -O /big http://10.0.2.2:$port/big" '/big: 5000000 bytes' 60
 check "wget reports 404" guest "wget http://10.0.2.2:$port/none" 'the server answered 404'
 check "httpd starts in the background" guest "httpd / &" 'listening on port 80'
 check "httpd returns the same 5 MB" sh -c "curl -s -m 60 $url/big | cmp - $tmp/www/big"
-check "httpd returns a source file" sh -c "curl -s -m 20 $url/demo/bench.c | cmp - src/user/sysroot/demo/bench.c"
-check "httpd lists a directory" sh -c "curl -s -m 20 $url/demo | grep -q 'href=\"/demo/bench.c\"'"
+check "httpd returns a source file" sh -c "curl -s -m 20 $url/home/demo/bench.c | cmp - src/user/sysroot/home/demo/bench.c"
+check "httpd lists a directory" sh -c "curl -s -m 20 $url/home/demo | grep -q 'href=\"/home/demo/bench.c\"'"
 status() { [ "$(curl -s -m 20 -o /dev/null -w '%{http_code}' --path-as-is "$@")" = "$want" ]; }
 want=404 check "missing file: 404" status "$url/nothing"
-want=403 check "leaving the directory: 403" status "$url/demo/../../x"
+want=403 check "leaving the directory: 403" status "$url/home/../../x"
 want=501 check "POST: 501, the answer is not lost" status -d "some data" "$url/"
 want=200 check "HEAD" status -I "$url/big"
 
@@ -62,7 +62,7 @@ check "12 downloads at the same time next to a silent client" $ok
 # 下载到一半就离开的客户不影响后面的
 for _ in 1 2 3 4 5; do curl -s -m 20 "$url/big" 2>/dev/null | head -c 100000 > /dev/null; done
 check "httpd survives clients that leave early" sh -c "curl -s -m 60 $url/big | cmp - $tmp/www/big"
-check "the shell is still alive" guest 'ls /demo/bench.c' 'bench.c +file +size='
+check "the shell is still alive" guest 'ls /home/demo/bench.c' 'bench.c +file +size='
 qemu_stop
 
 if [ $fails = 0 ]; then echo "nettest : all passed"; else echo "nettest : $fails failed, log in $log"; exit 1; fi

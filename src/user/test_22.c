@@ -473,7 +473,7 @@ void main(int argc, char *argv[])
 		check(found, "the gateway is in the ARP cache");
 		check(echo(fd, info.ip, 1, 10), "our own address is reached through loopback");
 		/* 同一子网中不存在的主机: 没有应答, 不影响之后的通信 */
-		check(run("/bin/tftp", "10.0.2.2", "bench.c", "/t22") == 0 && same_file("/t22", "/demo/bench.c"),
+		check(run("/bin/tftp", "10.0.2.2", "bench.c", "/t22") == 0 && same_file("/t22", "/home/demo/bench.c"),
 		      "tftp downloads a file from the host");
 		sys_unlink("/t22");
 		check(run("/bin/tftp", "10.0.2.2", "no-such-file", "/t22") == 1 && sys_open("/t22", OPEN_READ) == (uint32)-1,
