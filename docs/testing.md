@@ -8,18 +8,19 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 
 | 命令 | 内容 | 判断标准 | 本机耗时（参考） |
 | --- | --- | --- | --- |
-| `make test` | 依次构建并运行 `/test/test_1` ~ `test_22`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 229 秒 |
-| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 239 秒 |
-| `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 235 秒 |
-| `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 90 秒 |
-| `make crashtest` | 断电实验（拓展九），每隔 5 次写盘取一个断电点 | 每个断电点重启后都处于完整状态，两次 `fsck` 都是 `CLEAN` | 55 秒 |
+| `make test` | 依次构建并运行 `/test/test_1` ~ `test_22`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 145 秒 |
+| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 131 秒 |
+| `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 145 秒 |
+| `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 54 秒 |
+| `make crashtest` | 断电实验（拓展九），每隔 5 次写盘取一个断电点 | 每个断电点重启后都处于完整状态，两次 `fsck` 都是 `CLEAN` | 51 秒 |
 | `make crashtest ALL=1` | 断电实验，全部断电点 | 同上 | 248 秒 |
-| `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 22 秒 |
-| `make panictest` | 用 `PANIC_TEST=1` 构建，触发四种内核 panic（普通、内核非法访问、持有 `printf` 锁、另一个核正在等锁） | 打印原因与调用栈，没有递归，之后没有任何输出 | 19 秒 |
+| `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C | 13 项输出检查都满足 | 16 秒 |
+| `make panictest` | 用 `PANIC_TEST=1` 构建，触发四种内核 panic（普通、内核非法访问、持有 `printf` 锁、另一个核正在等锁） | 打印原因与调用栈，没有递归，之后没有任何输出 | 14 秒 |
+| `make nettest` | 宿主机与 Astra 用 HTTP 互传文件（拓展十五）；需要 `python3` 和 `curl` | 13 项都通过，文件内容一致 | 9 秒 |
 | `make gcc-asmcheck` | 在宿主机上比较 `/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
 | `cargo test --target x86_64-unknown-linux-gnu`（在 `src/kernel/rust` 下） | Rust ELF 解析与网络协议栈的单元测试，在宿主机上运行（拓展六、拓展十五） | 全部通过 | 未单独计时 |
 
-- 表中耗时是 2026-12-15 在开发机上跑一轮的数据；`make crashtest ALL=1` 一行是当天较早的数据，第四轮审查之后没有重跑。
+- 表中耗时是 2026-12-16 在开发机（16 线程，并行编译）上跑一轮的数据；`make crashtest ALL=1` 一行是 2026-12-15 的数据，之后没有重跑。
 - 只跑其中几个：`make test TESTS="9 15"`、`LABS="2 5" scripts/labtest.sh`。
 - 每个测试的完整串口输出保存在 `test-logs/` 下（已加入 `.gitignore`），失败时先看对应的 `.log`；结尾的 `summary.txt` 是汇总。
 - 这些脚本每个测试之前都会 `make clean`（`PROG`、`TEST` 等开关改变的是编译选项，make 不会自动重新编译），所以运行期间不要在同一个目录里另外构建。
