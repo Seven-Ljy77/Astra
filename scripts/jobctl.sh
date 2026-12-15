@@ -1,7 +1,7 @@
 #!/bin/bash
 # 来源: 本项目原创。GPL v2。
 # 作业控制的按键测试 (拓展十一): 启动 shell, 用命名管道模拟键盘输入 Ctrl-Z、jobs、ps、bg、fg、Ctrl-C,
-# 检查 shell 与内核的输出
+# 检查 shell 与内核的输出; 另外检查 Tab 补全命令名
 #
 # 用法: scripts/jobctl.sh [日志文件]       (默认 test-logs/jobctl.log)
 # 有一项不满足就返回 1
@@ -44,6 +44,10 @@ if ! qemu_wait '/home \$' 60; then
     qemu_stop
     exit 1
 fi
+
+# Tab 补全命令名时不列出目录: /test/pytest 不算候选, 所以 pyt 能唯一补全为 python
+qemu_send $'pyt\t-V\r'
+expect '^Python 3\.10' 1 "Tab completes a command name, ignoring directories"
 
 C_Z=$'\x1a'; C_C=$'\x03'; C_D=$'\x04'
 

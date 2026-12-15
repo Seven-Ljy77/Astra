@@ -6,7 +6,7 @@
 
 ## 1 设计思路
 
-Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)）出发，做了 13 项拓展。选题和做法遵循三条原则：
+Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)）出发，做了 15 项拓展（[第 14 章](extensions/14-references.md)是引用说明，不计在内）。选题和做法遵循三条原则：
 
 1. **从基础版本的具体问题出发**。每一章都先写"基础版本怎么做、问题在哪里"，再写"现在怎么做"。例如：
    - fork 要复制全部数据页（拓展一）；
@@ -45,7 +45,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | 用户态 | 自己编写的 C 编译器 `/bin/gcc`（预处理、语法分析、代码生成、与 GNU as 逐字节一致的汇编器、ELF 输出）和磁盘上的 C 库：在 Astra 里用类 vim 编辑器写程序、编译并运行 | [第 8 章](extensions/08-gcc.md) |
 | 用户态 | 从零编写的 Python 解释器 `/bin/python`：字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数；11 个测试程序的输出与 CPython 3.10 逐字节相同 | [第 16 章](extensions/16-python.md) |
 | 用户态 | 管道、重定向、带行编辑与 Tab 补全的 shell、`ps` `kill` `free` `df` 等工具 | [第 2 章](extensions/02-pipe-shell.md)、[第 4 章](extensions/04-proc-mgmt.md) |
-| 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本；GitHub Actions 8 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
+| 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本；GitHub Actions 9 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
 
 ## 3 功能测试汇总
 
@@ -56,7 +56,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | `test_1` ~ `test_4` | 教师提供的 lab9 测试 | 输出 `test sucess` |
 | `test_5` | 错误路径与内存边界（非法指针、fd 耗尽、目录边界、exec 失败、非法访存只终止自己、已删除目录、长文件名、`mv` 到同一文件） | 47 |
 | `test_6` | 写时复制与懒分配 | 17 |
-| `test_7` | 管道、`dup2`、`getcwd`、shell 的 `&&` | 19 |
+| `test_7` | 管道、`dup2`、`getcwd`、shell 的 `&&`、引号与 `cd` | 19 |
 | `test_8` | MLFQ 调度 | 11 |
 | `test_9` | 系统信息、`kill`、`waitpid` | 23 |
 | `test_10` | 18 个畸形 ELF 文件 | 18（`RUST=0` 下有 6 个预期失败） |
@@ -78,7 +78,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 
 - `make labtest`：lab7/lab8 的内核自测 `TEST=1~7`，与保存的标准输出逐行比对。
 - `make crashtest`：断电实验，日志版本 20 个抽样断电点全部一致。
-- `make jobtest`：作业控制的按键测试，13 项。
+- `make jobtest`：作业控制与 Tab 补全的按键测试，14 项。
 - `make panictest`：四种内核 panic，16 项。
 - `make nettest`：宿主机与 Astra 用 HTTP 互传文件，13 项。
 - `make gcc-asmcheck`：汇编器与 GNU as 逐字节对比。
@@ -117,11 +117,11 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 | 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 4415 |
 | Python 解释器（`src/user/python`） | 12832 |
 | Python 标准库、测试与示例（`src/user/sysroot` 下的 `.py`） | 2121 |
-| 其他用户程序与测试（`src/user`） | 10109 |
-| 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 966 |
-| 测试脚本（`scripts`） | 915 |
+| 其他用户程序与测试（`src/user`） | 10132 |
+| 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 988 |
+| 测试脚本（`scripts`） | 919 |
 
-基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 54445 行；截至 2026-12-16（提交 `77ee12b`），`base-lab9` 之后有 143 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
+基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 54490 行；截至 2026-12-16（提交 `5111877`），`base-lab9` 之后有 151 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
 
 ---
 

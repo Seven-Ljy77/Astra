@@ -161,6 +161,10 @@ void main(int argc, char *argv[])
 	check(created("/sh_dir/rel"), "cd before && affects the next command (no spaces needed)");
 	sys_unlink("/sh_dir");
 
+	/* 不带参数的cd回到用户的工作区/home */
+	run_sh("cd /dev && cd && echo x > sh_home\n");
+	check(created("/home/sh_home"), "cd without arguments goes to /home");
+
 	/* 语法错误时整行都不执行 */
 	run_sh("echo x > /sh_k &&\n"
 	       "&& echo x > /sh_l\n"

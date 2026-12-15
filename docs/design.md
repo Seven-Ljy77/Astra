@@ -171,7 +171,7 @@
 | `src/kernel/proc/type.h` | lab4 | 257 | 54% |
 | `src/kernel/trap/trampoline.S` | lab4 | 112 | 100% |
 | `src/kernel/trap/trap_user.c` | lab4 | 112 | 14% |
-| `src/user/initcode.c` | lab4 | 167 | 10% |
+| `src/user/initcode.c` | lab4 | 171 | 10% |
 | `src/user/sys.h` | lab4 | 24 | 100% |
 | `src/user/syscall_arch.h` | lab4 | 56 | 100% |
 | `src/user/syscall_num.h` | lab4 | 71 | 30% |
@@ -192,7 +192,7 @@
 | `src/kernel/fs/sdio.c` | lab7 | 357 | 100% |
 | `src/kernel/fs/type.h` | lab7 | 447 | 82% |
 | `src/kernel/fs/virtio.c` | lab7 | 206 | 81% |
-| `src/mkfs/mkfs.c` | lab7 | 332 | 53% |
+| `src/mkfs/mkfs.c` | lab7 | 347 | 51% |
 | `src/mkfs/mkfs.h` | lab7 | 111 | 69% |
 | `src/kernel/fs/dentry.c` | lab8 | 518 | 20% |
 | `src/kernel/fs/inode.c` | lab8 | 332 | 30% |

@@ -236,7 +236,7 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 
 ## 2.8 测试
 
-- **`test_7`**（`make run PROG=test_7`）：父子进程通过管道传数据、写端关闭后读到 EOF；100000 字节穿过 4000 字节缓冲区且内容校验正确（验证读写双方的阻塞与唤醒）；读端关闭后写入不阻塞；`dup2` 把子进程标准输出重定向到管道；管道上的 `fstat` 被拒绝；越界或未打开的 `dup2` 失败；`getcwd` 正确、缓冲区太小时失败。之后增加了 shell `&&` 的检查：用管道把脚本交给 `/bin/sh`，根据哪些文件被创建判断哪些命令执行了（成功链、失败命令、不存在的命令、`cd` 失败、管道退出码、语法错误整行不执行）；在改动前的 shell 上有 4 项失败。实际输出全部 `[ ok ]`。
+- **`test_7`**（`make run PROG=test_7`）：父子进程通过管道传数据、写端关闭后读到 EOF；100000 字节穿过 4000 字节缓冲区且内容校验正确（验证读写双方的阻塞与唤醒）；读端关闭后写入不阻塞；`dup2` 把子进程标准输出重定向到管道；管道上的 `fstat` 被拒绝；越界或未打开的 `dup2` 失败；`getcwd` 正确、缓冲区太小时失败。之后增加了 shell `&&` 的检查：用管道把脚本交给 `/bin/sh`，根据哪些文件被创建判断哪些命令执行了（成功链、失败命令、不存在的命令、`cd` 失败、管道退出码、语法错误整行不执行）；在改动前的 shell 上有 4 项失败。后来又增加一项：不带参数的 `cd` 回到 `/home`。实际输出全部 `[ ok ]`。
 - **shell**：在 QEMU 中实际执行 `echo hello world`、`mkdir d`、`cd d`、`pwd`（输出 `/d`）、`echo abc > f`、`echo def >> f`、`cat f`（输出 abc、def 两行）、`cat f | wc`（输出 `2 2 8`）、`cat < f | grep de`（输出 def）、`ls | grep test_ | wc`。
 - **行编辑**：向 QEMU 输入脚本化按键，实际观察到 `ech`+Tab 补全为 `echo `；↑ 调出上一条命令并执行；`echo abXd` 后按两次 ← 插入 `c` 得到 `abcXd`；`/dev/`+Tab 列出 `stdin stdout stderr zero null gpt0`。
 - **插入模式方向键**：脚本化按键 `i abc ← ← X → def 回车 line2 ↑ up`，然后 Esc、`G o last` Esc、`:wq`，文件内容为 `aXbdeupf` / `line2c` / `last`，与逐步推算的光标位置一致，说明方向键没有退出插入模式；shell 中 `echo ab` 后单独按 Esc 被忽略，再按 ← 插入 `Z`，执行输出 `aZb`。
@@ -246,7 +246,7 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 ## 2.9 磁盘布局：`/bin` 与 `/test`
 
 基础版本的 `mkfs` 只能把文件放进根目录（`mkfs disk.img 文件...`），所有用户程序和测试程序混在一起，并且最多 30 个文件（数组按 `ELF_MAXARGS` 分配）。
-现在 `mkfs`（`src/mkfs/mkfs.c`）支持一级子目录：
+本章让 `mkfs`（`src/mkfs/mkfs.c`）支持一级子目录（后来扩展为多级，见 [8.8 节](08-gcc.md)）：
 
 ```
 mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
@@ -269,7 +269,7 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 （这是本章完成时的布局；之后各章加入了新的工具和测试，[第 8 章](08-gcc.md)又加入 `/include` `/lib` `/home` 等目录，`-d` 也改为支持多级目录，最终的布局见 [8.8](08-gcc.md)。）
 
 `initcode` 启动的程序也随之改变：`PROG` 以 `test_` 开头时启动 `/test/$(PROG)`，否则启动 `/bin/$(PROG)`（`Makefile` 计算出 `INIT_DIR` 传给 `initcode.c`）。默认 `make run` 启动 `/bin/sh`。
-验证：`ls /` 只显示 `bin`、`test`、`dev`；`ls /bin` 列出当时的 12 个工具（之后又加入 `head`、`touch`）；`ls /test | wc` 输出 8 行；shell 中直接输入 `test_7 | grep passed` 输出 `all checks passed`；`/bin/echo full path` 正常执行；`vi`+Tab 补全为 `vim `；`make run PROG=test_1` ~ `test_8` 启动 `/test/test_N` 并全部通过。
+本章完成时的验证：`ls /` 只显示 `bin`、`test`、`dev`；`ls /bin` 列出当时的 12 个工具（之后又加入 `head`、`touch`）；`ls /test | wc` 输出 8 行；shell 中直接输入 `test_7 | grep passed` 输出 `all checks passed`；`/bin/echo full path` 正常执行；`vi`+Tab 补全为 `vim `；`make run PROG=test_1` ~ `test_8` 启动 `/test/test_N` 并全部通过。
 
 ## 2.10 限制
 
