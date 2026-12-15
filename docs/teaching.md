@@ -11,8 +11,8 @@ Astra 来自一门操作系统课程的实验（ECNU-OSLAB-2026），基础版�
 ```bash
 make run                     # 编译并启动, 进入 shell
 make run PROG=test_8         # 直接运行某个测试程序
-make debug                   # 启动 QEMU 并等待 gdb 连接 (另开终端运行 gdb-multiarch)
-make test                    # 回归测试, 约 4 分钟
+make debug                   # 启动 QEMU 并等待 gdb 连接 (另开终端运行 gdb-multiarch -x .gdbinit)
+make test                    # 回归测试, 约 3 分钟
 ```
 
 QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。

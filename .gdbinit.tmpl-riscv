@@ -1,0 +1,7 @@
+# 来源: 本项目原创。GPL v2。
+# make debug 用它生成 .gdbinit (把端口 1234 换成实际端口)。用法: 另开终端运行 gdb-multiarch -x .gdbinit
+set confirm off
+set architecture riscv:rv64
+set disassemble-next-line auto
+symbol-file target/qemu/kernel/kernel-qemu.elf
+target remote 127.0.0.1:1234

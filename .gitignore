@@ -3,3 +3,5 @@ target
 src/user/initcode.h
 # 自动化测试的串口输出 (scripts/*.sh)
 test-logs
+# make debug 生成的gdb配置
+.gdbinit
