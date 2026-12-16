@@ -180,6 +180,7 @@ def test():
         a.read(0.2)
     check("leaving the shell closes the connection", a.closed, a.text)
 
+    time.sleep(3)   # 服务端的会话进程收到回应后才清理完, 在那之前仍占一个名额 (机器慢时会撞上)
     more = [Terminal() for _ in range(3)]
     ready = all(t.expect(PROMPT) is not None for t in more)
     check("four terminals at once", ready, " / ".join(t.text for t in more))

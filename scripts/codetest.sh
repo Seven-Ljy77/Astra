@@ -84,12 +84,15 @@ fails=$((fails + $(grep -c '^\[FAIL\]' test-logs/codetest.term.log)))
 grep -q 'a fifth one is refused' test-logs/codetest.term.log || { echo "[FAIL] the terminal tests did not finish"; fails=$((fails + 1)); }
 # 串口上运行ps, 数出名字匹配$2的进程 (NAME列在最后)
 processes() { # $1 = 标记, $2 = 名字
+    # 先敲一个回车: sh在打印提示符之前回收结束的后台任务, 否则机器慢时刚杀掉的code还是僵尸
+    qemu_send $'\r'
+    sleep 1
     qemu_send $'ps\r'
     sleep 1
     qemu_send "echo ps-$1"$'\r'
     qemu_wait "^ps-$1" 30
     tr -d '\r' < $log | awk -v mark="ps-$1" -v re=" ($2)\$" \
-        '/PID +PPID/ { n = 0; on = 1 } on && $0 ~ re { n++ } index($0, mark) == 1 { print n + 0; exit }'
+        '/PID +PPID/ { n = 0; on = 1 } on && /^ *[0-9]+ +[0-9]+ / && $0 ~ re { n++ } index($0, mark) == 1 { print n + 0; exit }'
 }
 sleep 4   # 挂断后最多2秒强制结束
 check "closed terminals leave no process" "$(processes closed 'sh|sleep|python|cat')" 1     # 只剩串口上的sh
