@@ -81,17 +81,17 @@
 | [十一 作业控制](extensions/11-job-control.md) | 进程新增 STOPPED 状态与停止/继续信号；`waitpid(WAIT_UNTRACED)` 报告停止；进程在等待中被 Ctrl-Z 停止时，继续之后重新执行系统调用（把 pc 退回到 `ecall`），而不是返回"读到 0 字节"；后台进程读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`。shell 支持 Ctrl-Z、`fg`、`bg`、`jobs` | `test_17`、`make jobtest` |
 | [十二 线程](extensions/12-threads.md) | 把进程拆成共享资源（引用计数的 `mm_t`、`files_t`）与执行流；每个线程一个 trapframe 槽位，trampoline 不变；`clone/thread_exit/thread_join/gettid`，exit 与致命信号结束整个进程；地址空间加锁、拷贝用户数据时钉住页面、撤销映射后通过 SBI 刷新其他核的 TLB（有对照实验）；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | `test_18` |
 | [十三 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；`O_TRUNC`、`O_APPEND`；原子的 `rename`（一个日志事务内完成，名字空间锁避免死锁） | `test_19` ~ `test_21`、断电实验 |
-| [十五 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP），不依赖硬件、可以在宿主机上测试；套接字以打开文件的形式提供；域名查询；`ping` `nslookup` `tftp` `wget` `httpd` `nc` `ifconfig` | `test_22`、`make nettest`、`cargo test` |
+| [十五 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP），不依赖硬件、可以在宿主机上测试；套接字以打开文件的形式提供；域名查询；`make run` 默认把宿主机 127.0.0.1 的 8000~8079 端口同号转发给 Astra；`ping` `nslookup` `tftp` `wget` `httpd` `nc` `ifconfig` | `test_22`、`make nettest`、`cargo test` |
 | [十六 Python 解释器](extensions/16-python.md) | 从零编写的 `/bin/python`：语法分析、字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数、用 Python 写的标准库；同一份源码可以在宿主机上与 CPython 对比 | `test_23`、`make python-check` |
-| [十七 浏览器编辑器](extensions/17-code.md) | `/bin/code` 和它的编辑页面：在浏览器里编辑 Astra 的文件；保存使用原子改名与校验和；与 `httpd` 共用 `http.c` | `make codetest` |
+| [十七 浏览器编辑器](extensions/17-code.md) | `/bin/code` 和它的编辑页面：在浏览器里编辑 Astra 的文件，启动时可以指定工作目录，只能修改目录内的内容；活动栏、深浅主题、可调宽度的布局与图标都是自己编写的；保存使用原子改名与校验和；与 `httpd` 共用 `http.c` | `make codetest` |
 | [十八 伪终端与网页终端](extensions/18-pty-terminal.md) | 终端状态改为每个终端一份，增加伪终端与控制终端，挂断时发 `SIGHUP`；`code` 增加 WebSocket 终端，页面里的终端模拟器自己编写；`vim` 按窗口大小显示 | `test_24`、`make codetest` |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest / jobtest` 一条命令完成回归、lab 测试的标准输出比对、断电实验与按键测试；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
-各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~13 章，汇总见 [highlights.md](highlights.md)。
+各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~13、15~18 章，汇总见 [highlights.md](highlights.md)。
 
 ### 2.3 回归测试
 
-每次较大的改动之后跑一轮完整回归。现在这些步骤都由脚本完成（`make test`、`make labtest`、`make crashtest`、`make jobtest`，见 [testing.md](testing.md)），并在 GitHub Actions 上随每次推送自动运行：
+每次较大的改动之后跑一轮完整回归。现在这些步骤都由脚本完成（`make test`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`、`make nettest`、`make codetest`，见 [testing.md](testing.md)），并在 GitHub Actions 上随每次推送自动运行：
 
 - `test_1` ~ `test_24` 在默认、`RUST=0`、`FSLOG=0` 三种构建下全部通过。例外有两个：`RUST=0` 没有网络协议栈，跳过 `test_22`；`RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
 - lab7/lab8 的测试 `TEST=1~7` 的输出与保存的标准输出一致，标准输出与加日志之前的版本一致。
@@ -114,6 +114,10 @@
 | chibicc（Rui Ueyama） | C 编译器（拓展八）的设计思路：预处理 token 与 hideset 宏展开、递归下降分析与 AST、栈式代码生成、初始化器的处理方式 | MIT License，代码自行编写 |
 | RISC-V 指令集手册、RISC-V ELF psABI、System V ELF 规范 | 汇编器的指令编码、调用约定、ELF 文件格式；ELF 校验（拓展六） | 公开规范 |
 | K&R《The C Programming Language》8.7 节 | C 库 `malloc` 的空闲链表算法（重新实现） | 书中算法 |
+| 网络相关 RFC、virtio 1.1 规范 | 网络协议栈与网卡驱动（拓展十五） | 公开规范，代码自行编写 |
+| Python 3.10 语言与标准库文档 | Python 解释器的行为（拓展十六），以 CPython 3.10 的输出为准 | 公开文档，代码自行编写 |
+| RFC 9110、VS Code 的 Dark Modern 外观 | `ETag`/`If-Match` 的用法；编辑页面的配色与布局风格（拓展十七） | 只参考外观与语义，没有使用其代码或图标 |
+| RFC 6455、RFC 3174、ECMA-48 与 xterm 控制序列、pty(7) | WebSocket、SHA-1、转义序列与伪终端语义（拓展十八） | 公开规范，代码自行编写 |
 
 - 每一项具体借鉴了什么，见[第 14 章"引用说明"](extensions/14-references.md)。
 
@@ -131,7 +135,7 @@
 
 ### 3.2 课程框架文件逐个对照
 
-方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13；目录改为多块后，`dentry.c`、`inode.c`、`fs/method.h`、`mkfs.c` 以及本次增加打开标志改到的行于 2026-12-14 重算；增加 `rename` 和第四轮审查及之后改到的行于 2026-12-16 重算。
+方法：对每个框架文件，取它在教师仓库中最后出现的版本（lab9），统计 Astra 现有文件里（去掉文件头的来源说明，去掉空白后长度大于 3 的行）有多少行在框架版本中原样出现。`buffer.c` 对照框架中的 `buf.c`。统计于 2026-12-13；目录改为多块后，`dentry.c`、`inode.c`、`fs/method.h`、`mkfs.c` 以及本次增加打开标志改到的行于 2026-12-14 重算；增加 `rename` 和第四轮审查及之后改到的行于 2026-12-16 重算；全表于 2026-12-16 网页终端等改动完成后又核对一遍，`console.c` 为支持伪终端重写，与框架相同的行从 51% 降到 20%。
 
 | 文件 | 引入 | 有效行数 | 与框架相同的行 |
 | --- | --- | --- | --- |
@@ -142,10 +146,10 @@
 | `src/kernel/boot/entry.S` | lab1 | 57 | 100% |
 | `src/kernel/boot/start.c` | lab1 | 15 | 46% |
 | `src/kernel/lib/cpu.c` | lab1 | 11 | 100% |
-| `src/kernel/lib/method.h` | lab1 | 38 | 60% |
+| `src/kernel/lib/method.h` | lab1 | 51 | 45% |
 | `src/kernel/lib/mod.h` | lab1 | 5 | 100% |
 | `src/kernel/lib/print.c` | lab1 | 95 | 41% |
-| `src/kernel/lib/type.h` | lab1 | 62 | 85% |
+| `src/kernel/lib/type.h` | lab1 | 78 | 64% |
 | `src/kernel/lib/uart.c` | lab1 | 48 | 93% |
 | `src/kernel/lock/method.h` | lab1 | 13 | 100% |
 | `src/kernel/lock/mod.h` | lab1 | 6 | 83% |
@@ -166,44 +170,44 @@
 | `src/kernel/trap/timer.c` | lab3 | 42 | 45% |
 | `src/kernel/trap/trap.S` | lab3 | 81 | 97% |
 | `src/kernel/trap/trap_kernel.c` | lab3 | 132 | 65% |
-| `src/kernel/proc/method.h` | lab4 | 61 | 21% |
+| `src/kernel/proc/method.h` | lab4 | 63 | 20% |
 | `src/kernel/proc/mod.h` | lab4 | 7 | 71% |
-| `src/kernel/proc/proc.c` | lab4 | 773 | 8% |
+| `src/kernel/proc/proc.c` | lab4 | 776 | 8% |
 | `src/kernel/proc/swtch.S` | lab4 | 34 | 100% |
-| `src/kernel/proc/type.h` | lab4 | 257 | 54% |
+| `src/kernel/proc/type.h` | lab4 | 260 | 52% |
 | `src/kernel/trap/trampoline.S` | lab4 | 112 | 100% |
 | `src/kernel/trap/trap_user.c` | lab4 | 112 | 14% |
 | `src/user/initcode.c` | lab4 | 171 | 10% |
 | `src/user/sys.h` | lab4 | 24 | 100% |
 | `src/user/syscall_arch.h` | lab4 | 56 | 100% |
-| `src/user/syscall_num.h` | lab4 | 71 | 30% |
+| `src/user/syscall_num.h` | lab4 | 73 | 30% |
 | `user.ld` | lab4 | 28 | 100% |
 | `src/kernel/mem/mmap.c` | lab5 | 44 | 61% |
 | `src/kernel/mem/uvm.c` | lab5 | 561 | 11% |
-| `src/kernel/syscall/method.h` | lab5 | 81 | 34% |
+| `src/kernel/syscall/method.h` | lab5 | 83 | 33% |
 | `src/kernel/syscall/mod.h` | lab5 | 8 | 75% |
-| `src/kernel/syscall/syscall.c` | lab5 | 189 | 33% |
-| `src/kernel/syscall/sysfunc.c` | lab5 | 891 | 17% |
-| `src/kernel/syscall/type.h` | lab5 | 109 | 24% |
+| `src/kernel/syscall/syscall.c` | lab5 | 191 | 32% |
+| `src/kernel/syscall/sysfunc.c` | lab5 | 942 | 17% |
+| `src/kernel/syscall/type.h` | lab5 | 115 | 23% |
 | `src/kernel/lock/sleeplock.c` | lab6 | 39 | 20% |
 | `src/kernel/fs/bitmap.c` | lab7 | 138 | 42% |
 | `src/kernel/fs/buffer.c` | lab7 | 259 | 27% |
-| `src/kernel/fs/fs.c` | lab7 | 266 | 13% |
+| `src/kernel/fs/fs.c` | lab7 | 282 | 12% |
 | `src/kernel/fs/method.h` | lab7 | 94 | 69% |
 | `src/kernel/fs/mod.h` | lab7 | 4 | 100% |
-| `src/kernel/fs/sdio.c` | lab7 | 357 | 100% |
-| `src/kernel/fs/type.h` | lab7 | 447 | 82% |
+| `src/kernel/fs/sdio.c` | lab7 | 355 | 100% |
+| `src/kernel/fs/type.h` | lab7 | 451 | 81% |
 | `src/kernel/fs/virtio.c` | lab7 | 206 | 81% |
 | `src/mkfs/mkfs.c` | lab7 | 347 | 51% |
 | `src/mkfs/mkfs.h` | lab7 | 111 | 69% |
 | `src/kernel/fs/dentry.c` | lab8 | 518 | 20% |
 | `src/kernel/fs/inode.c` | lab8 | 332 | 30% |
-| `src/kernel/fs/device.c` | lab9 | 121 | 48% |
-| `src/kernel/lib/console.c` | lab9 | 182 | 51% |
+| `src/kernel/fs/device.c` | lab9 | 123 | 47% |
+| `src/kernel/lib/console.c` | lab9 | 253 | 20% |
 | `src/kernel/proc/exec.c` | lab9 | 237 | 34% |
-| `src/user/help.c` | lab9 | 178 | 60% |
-| `src/user/help.h` | lab9 | 258 | 32% |
-| `src/user/syscall.c` | lab9 | 199 | 46% |
+| `src/user/help.c` | lab9 | 177 | 60% |
+| `src/user/help.h` | lab9 | 266 | 31% |
+| `src/user/syscall.c` | lab9 | 203 | 45% |
 | `src/user/test_1.c` | lab9 | 19 | 100% |
 | `src/user/test_2.c` | lab9 | 45 | 100% |
 | `src/user/test_3.c` | lab9 | 54 | 100% |
