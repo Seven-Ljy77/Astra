@@ -14,7 +14,7 @@ flowchart TB
         SH["sh / vim / ls cat grep ...<br/>src/user"]
         GCC["gcc 编译器<br/>src/user/gcc"]
         LIBC["系统调用封装 syscall.c<br/>磁盘上的 libc.c"]
-        TEST["test_1 ~ test_23"]
+        TEST["test_1 ~ test_24"]
     end
 
     subgraph K["内核 (S-mode)"]
@@ -51,7 +51,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `src/kernel/boot` | 入口、清 BSS、每核初始栈 | `entry.S` `start.c` | lab1 |
 | `src/kernel/arch` | CSR 读写、SBI 调用（HSM、TIME、IPI、SRST） | `method.h` `sbi.c` | lab1 |
-| `src/kernel/lib` | 串口、控制台（行模式/原始模式、前台进程组）、`printf`、panic 与调用栈 | `uart.c` `console.c` `print.c` `panic.c` | lab1、lab9、拓展二/七 |
+| `src/kernel/lib` | 串口、终端（控制台与伪终端：行模式/原始模式、前台进程组，`pty.c`）、`printf`、panic 与调用栈 | `uart.c` `console.c` `pty.c` `print.c` `panic.c` | lab1、lab9、拓展二/七 |
 | `src/kernel/lock` | 自旋锁（中断嵌套计数）、睡眠锁 | `spinlock.c` `sleeplock.c` | lab2 |
 | `src/kernel/mem` | 物理页与引用计数、内核页表、用户页表、缺页处理、mmap 区域、可共享的地址空间对象与跨核 TLB 刷新 | `pmem.c` `kvm.c` `uvm.c` `mmap.c` `mm.c` | lab2、lab5、拓展一/十/十二 |
 | `src/kernel/trap` | trampoline、用户/内核 trap 处理、PLIC、时钟 | `trampoline.S` `trap.S` `trap_user.c` `trap_kernel.c` `plic.c` `timer.c` | lab3、lab4 |
@@ -213,7 +213,7 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 
 ### 6.3 磁盘映像的内容
 
-`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc、python）、`/test`（test_1 ~ test_23，子目录 `gcctest` 与 `pytest` 分别是编译器和 Python 解释器的测试文件）、`/include` `/lib`（头文件与 C 库，子目录 `/lib/python` 是用 Python 写的标准库，`/lib/code` 是浏览器编辑器的网页）、`/home`（用户的工作区，shell 从这里启动；示例程序在 `/home/demo`，欢迎页 `Astra.html` 由 `httpd` 提供），`/dev` 由内核启动时创建。
+`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc、python）、`/test`（test_1 ~ test_24，子目录 `gcctest` 与 `pytest` 分别是编译器和 Python 解释器的测试文件）、`/include` `/lib`（头文件与 C 库，子目录 `/lib/python` 是用 Python 写的标准库，`/lib/code` 是浏览器编辑器的网页）、`/home`（用户的工作区，shell 从这里启动；示例程序在 `/home/demo`，欢迎页 `Astra.html` 由 `httpd` 提供），`/dev` 由内核启动时创建。
 
 ## 7 出错时：panic 与调用栈
 
@@ -269,8 +269,9 @@ all cpus halted
 | `test_21` | 原子改名：覆盖已有目标、各种失败情形、跨目录、并发读者、反方向改名 | [拓展十三](extensions/13-fs-semantics.md) |
 | `test_22` | 网络：回环、参数检查、超时与信号、UDP、TCP 与域名查询、经过网卡向网关发回显请求与下载文件、资源归还 | [拓展十五](extensions/15-network.md) |
 | `test_23` | Python 解释器：11 个程序的输出与 CPython 逐字节比较、命令行、Ctrl-C、内存用尽 | [拓展十六](extensions/16-python.md) |
+| `test_24` | 伪终端：行编辑、信号只影响自己的终端、挂断、窗口大小、缓冲区写满、资源归还 | [拓展十八](extensions/18-pty-terminal.md) |
 | `scripts/crashtest.sh` | 断电实验：每一次写盘之后断电，检查重启后的一致性 | [拓展九](extensions/09-fs-log.md) |
 | `scripts/panictest.sh` | 四种内核 panic：打印原因与调用栈，之后所有核停下 | 第 7 节 |
 | `scripts/nettest.sh` | 宿主机与 Astra 用 HTTP 互传文件 | [拓展十五](extensions/15-network.md) |
-| `scripts/codetest.sh` | 浏览器编辑器 `code` 的服务端 | [拓展十七](extensions/17-code.md) |
+| `scripts/codetest.sh` | 浏览器编辑器 `code` 的服务端与网页终端 | [拓展十七](extensions/17-code.md)、[拓展十八](extensions/18-pty-terminal.md) |
 | `scripts/jobctl.sh` | 作业控制的按键测试：Ctrl-Z、`jobs`、`ps`、`bg`、`fg` | [拓展十一](extensions/11-job-control.md) |

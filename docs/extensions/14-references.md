@@ -17,6 +17,7 @@
 - 网络（[第 15 章](15-network.md)）的报文格式与行为依据公开的 RFC（826、791、792、768、1035、1071、1122、1123、1350、1945、5961、6298、6582、9293），网卡接口依据 virtio 1.1 规范；ICMP 套接字由内核填写标识符的做法与 Linux 的非特权 ping 套接字相同。代码为本项目自行编写。
 - Python 解释器（[第 16 章](16-python.md)）：语言与标准库的行为依据《Python 语言参考》《Python 标准库》3.10 版，并以 CPython 3.10 的实际输出为准；字典的“紧凑数组 + 下标表”布局、数值的哈希规则、`random` 的种子与取值方式与 CPython 公开的行为相同；保守式标记-清除出自 Boehm 与 Weiser（1988），MT19937 出自 Matsumoto 与 Nishimura（1998），C3 方法解析顺序、Knuth《The Art of Computer Programming》的长除法算法 D、双倍精度（double-double）算术都是公开的算法。代码、标准库模块与测试程序均为本项目自行编写，没有复制 CPython 的代码；`/test/pytest` 下的预期输出由 CPython 运行本项目的测试程序生成。
 - 浏览器编辑器（[第 17 章](17-code.md)）：用透明的输入框叠加着色文字是网页编辑器的常见做法；`ETag` 与 `If-Match` 的用法依据 RFC 9110。页面与服务端均为本项目自行编写，没有使用 VS Code 或其他编辑器组件的代码。
+- 伪终端与网页终端（[第 18 章](18-pty-terminal.md)）：伪终端、控制终端与挂断的语义依据 POSIX 与 Linux 的 pty(7)、termios(3)；WebSocket 协议依据 RFC 6455，握手用的 SHA-1 依据 RFC 3174；转义序列依据 ECMA-48 与 xterm 的控制序列说明。内核代码、服务端与终端模拟器均为本项目自行编写，没有使用 xterm.js 或其他终端组件的代码。
 - 其余内容为本项目原创。
 
 ---

@@ -8,7 +8,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 
 | 命令 | 内容 | 判断标准 | 本机耗时（参考） |
 | --- | --- | --- | --- |
-| `make test` | 依次构建并运行 `/test/test_1` ~ `test_23`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 165 秒 |
+| `make test` | 依次构建并运行 `/test/test_1` ~ `test_24`（自动包含 `src/user` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 165 秒 |
 | `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 152 秒 |
 | `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 165 秒 |
 | `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 57 秒 |
@@ -17,7 +17,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 | `make jobtest` | 作业控制的按键测试（拓展十一）：启动 shell，模拟输入 Ctrl-Z、`jobs`、`ps`、`bg`、`fg`、Ctrl-C；另外检查 Tab 补全命令名 | 14 项输出检查都满足 | 17 秒 |
 | `make panictest` | 用 `PANIC_TEST=1` 构建，触发四种内核 panic（普通、内核非法访问、持有 `printf` 锁、另一个核正在等锁） | 打印原因与调用栈，没有递归，之后没有任何输出 | 14 秒 |
 | `make nettest` | 宿主机与 Astra 用 HTTP 互传文件（拓展十五）；需要 `python3` 和 `curl` | 18 项都通过，文件内容一致 | 8 秒 |
-| `make codetest` | 浏览器编辑器 `code` 的服务端（拓展十七）；需要 `python3` 和 `curl` | 34 项都通过 | 33 秒 |
+| `make codetest` | 浏览器编辑器 `code` 的服务端与网页终端（拓展十七、十八）；需要 `python3` 和 `curl` | 63 项都通过 | 58 秒 |
 | `make gcc-asmcheck` | 在宿主机上比较 `/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
 | `make libm-check` | 在宿主机上把 C 库的浮点输入输出和数学函数与 glibc 比较（拓展八） | 输出逐字节一致，误差不超过 1 ulp | 8 秒 |
 | `make python-check` | 在宿主机上运行 Python 解释器的测试程序（拓展十六） | 输出与预期输出、与宿主机的 CPython 3.10 一致 | 4 秒 |
@@ -41,6 +41,7 @@ Astra 的测试都运行在 QEMU 里：内核自己没有"测试框架"，测试
 | `scripts/panictest.sh` | 内核 panic 的测试 |
 | `scripts/nettest.sh` | 宿主机与 Astra 之间的 TCP 测试，见[第 15 章 15.7 节](extensions/15-network.md) |
 | `scripts/codetest.sh` | 浏览器编辑器的服务端测试，见[第 17 章 17.5 节](extensions/17-code.md) |
+| `scripts/wsterm.py` | 网页终端的测试客户端（WebSocket），由 `codetest.sh` 运行，见[第 18 章 18.7 节](extensions/18-pty-terminal.md) |
 | `scripts/fullcheck.sh` | 依次运行上面全部测试（与 CI 相同），每组一行结果 |
 | `scripts/pycheck.sh` | 在宿主机上检查 Python 解释器；`--update` 用 CPython 3.10 重新生成预期输出 |
 | `scripts/backtrace.sh` | 把 panic 打印的地址换成函数名和行号；`regress.sh` 遇到 panic 时自动调用 |

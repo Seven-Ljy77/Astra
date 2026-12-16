@@ -29,7 +29,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 | 内存耗尽与错误处理 | [第 10 章](extensions/10-oom.md) | `mem/kvm.c` 的 `vm_mappages`、`mem/pmem.c` 的回收函数 |
 | 进程、调度 | [第 3 章](extensions/03-mlfq.md) | `proc/sched.c`（MLFQ 全部规则在一个文件里）、`proc/proc.c` 的 `proc_scheduler` |
 | 进程间通信 | [第 2 章](extensions/02-pipe-shell.md)、[第 7 章](extensions/07-signal.md) | `fs/pipe.c`、`proc/signal.c` 的 `signal_deliver` |
-| 作业控制、终端 | [第 11 章](extensions/11-job-control.md) | `proc/signal.c`、`lib/console.c`、`user/sh.c` 的 `wait_fg` |
+| 作业控制、终端 | [第 11 章](extensions/11-job-control.md)、[第 18 章](extensions/18-pty-terminal.md) | `proc/signal.c`、`lib/console.c`、`lib/pty.c`、`user/sh.c` 的 `wait_fg` |
 | 线程、同步、多核 | [第 12 章](extensions/12-threads.md) | `mem/mm.c`、`proc/thread.c`（futex）、`user/thread.c`（互斥锁与条件变量） |
 | 文件系统、崩溃一致性 | [第 9 章](extensions/09-fs-log.md)、[第 13 章](extensions/13-fs-semantics.md) | `fs/log.c`（全部日志逻辑约 300 行）、`fs/dentry.c` |
 | 程序加载、ELF | [第 6 章](extensions/06-rust-elf.md) | `rust/src/elf.rs`、`proc/exec.c` |

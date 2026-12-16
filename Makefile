@@ -139,7 +139,7 @@ QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟�
 #   make run PCAP=1    把收发的每一帧记录到target/net.pcap, 可以用Wireshark或tcpdump查看
 #   make run SHARE=目录  在Astra里用 tftp 10.0.2.2 文件名 下载这个目录里的文件
 #   make run FWD=8080  宿主机的8080端口转给Astra的80端口: 在Astra里运行httpd, 用浏览器打开 http://localhost:8080/
-#                      下一个端口8081转给81端口: 在Astra里运行code, 用浏览器打开 http://localhost:8081/ 编辑文件
+#                      下一个端口8081转给81端口: 在Astra里运行code, 用浏览器打开 http://localhost:8081/ 编辑文件、使用终端
 #   10.0.2.100的7号端口是回显服务 (QEMU对每个连接运行一次cat), 供test_22使用, 不需要宿主机能上网
 NET ?= 1
 SHARE ?= $(SYSROOT)/home/demo
@@ -156,7 +156,7 @@ endif
 
 # 默认(TEST=0)是Lab9及拓展后的完整系统: 工具在/bin, 测试程序在/test, initcode通过fork+exec启动其中一个
 #   make run                 启动/bin/sh
-#   make run PROG=test_2     启动/test/test_2 (test_1 ~ test_23)
+#   make run PROG=test_2     启动/test/test_2 (test_1 ~ test_24)
 # Lab7/Lab8的实验测试: make run TEST=<编号>, 1~3由src/user/initcode.c解释, 4~7由src/kernel/fs/selftest.c解释
 # 这些测试要求磁盘布局保持原样, 所以磁盘里只放ABCD.txt/abcd.txt, 内核也不创建/dev
 # (切换TEST或PROG后请先make clean)
@@ -424,7 +424,7 @@ fsck: $(FSCK)
 #   make jobtest                                 作业控制的按键测试 (Ctrl-Z、jobs、fg、bg, 拓展十一)
 #   make panictest                               内核panic: 停下所有核、打印调用栈
 #   make nettest                                 宿主机与Astra之间的TCP: wget、httpd (需要python3与curl)
-#   make codetest                                浏览器编辑器code的服务端 (同上)
+#   make codetest                                浏览器编辑器code的服务端与网页终端 (同上)
 .PHONY: test labtest crashtest jobtest panictest nettest codetest
 test:
 	scripts/regress.sh $(if $(filter command line,$(origin RUST)),RUST=$(RUST)) $(if $(filter command line,$(origin FSLOG)),FSLOG=$(FSLOG))
