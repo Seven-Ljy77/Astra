@@ -1,4 +1,4 @@
-> [← 上一章](15-network.md) · [文档索引](../README.md)
+> [← 上一章](15-network.md) · [文档索引](../README.md) · [下一章 →](17-code.md)
 
 # 16 Python 解释器
 
@@ -154,4 +154,4 @@ all checks passed
 
 ---
 
-> [← 上一章](15-network.md) · [文档索引](../README.md)
+> [← 上一章](15-network.md) · [文档索引](../README.md) · [下一章 →](17-code.md)

@@ -1,7 +1,7 @@
 # 设计说明：基础版本、增量贡献、引用来源与 AI 工具
 
 本文集中说明比赛要求披露的内容：哪些是基础版本、哪些是本项目的增量贡献、借鉴了哪些来源、如何使用了 AI 工具。
-各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions/](README.md#拓展改造)（拓展一~拓展十三、拓展十五、拓展十六，每章一个文件）；模块之间的整体关系见 [architecture.md](architecture.md)；整体思路、重点与创新点、功能与性能测试的汇总见 [highlights.md](highlights.md)；教学用法见 [teaching.md](teaching.md)。
+各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions/](README.md#拓展改造)（拓展一~拓展十三、拓展十五~拓展十七，每章一个文件）；模块之间的整体关系见 [architecture.md](architecture.md)；整体思路、重点与创新点、功能与性能测试的汇总见 [highlights.md](highlights.md)；教学用法见 [teaching.md](teaching.md)。
 
 ## 1 基础版本
 
@@ -83,6 +83,7 @@
 | [十三 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；`O_TRUNC`、`O_APPEND`；原子的 `rename`（一个日志事务内完成，名字空间锁避免死锁） | `test_19` ~ `test_21`、断电实验 |
 | [十五 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP），不依赖硬件、可以在宿主机上测试；套接字以打开文件的形式提供；域名查询；`ping` `nslookup` `tftp` `wget` `httpd` `nc` `ifconfig` | `test_22`、`make nettest`、`cargo test` |
 | [十六 Python 解释器](extensions/16-python.md) | 从零编写的 `/bin/python`：语法分析、字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数、用 Python 写的标准库；同一份源码可以在宿主机上与 CPython 对比 | `test_23`、`make python-check` |
+| [十七 浏览器编辑器](extensions/17-code.md) | `/bin/code` 和它的编辑页面：在浏览器里编辑 Astra 的文件并编译运行；保存使用原子改名与校验和；与 `httpd` 共用 `http.c` | `make codetest` |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest / jobtest` 一条命令完成回归、lab 测试的标准输出比对、断电实验与按键测试；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
 各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~13 章，汇总见 [highlights.md](highlights.md)。
@@ -117,13 +118,13 @@
 
 ### 3.1 源码中的标注
 
-每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 183 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
+每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 186 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
 
 | 种类 | 文件头写法 | 文件 |
 | --- | --- | --- |
 | 课程框架，基本保持原样 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。本项目基本保持原样。` | 下表中与框架相同的行 ≥ 90% 的文件；`test_1~4.c` 注明"教师提供的测试程序，原样保留" |
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
-| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 109 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`、`fpu.S`、`panic.c`、`net/`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`python/`、`test_5` ~ `test_23` |
+| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 112 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`、`fpu.S`、`panic.c`、`net/`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`python/`、`test_5` ~ `test_23` |
 
 设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh`、`floatcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
 
@@ -249,6 +250,7 @@
   - 拓展十一：停止状态、系统调用重新执行、`SIGTTIN` 与孤儿进程处理，shell 的 `fg/bg/jobs`；
   - 拓展十二：`mm_t/files_t` 的拆分、`clone` 与线程组的退出、地址空间加锁与 TLB 刷新、futex 与用户态同步库，以及 `NO_SHOOTDOWN` 对照实验；
   - 拓展十六：Python 解释器的全部模块、标准库与测试程序。验证方式：以宿主机的 CPython 3.10 为标准逐字节比较输出，并做随机运算对比与变异测试；
+  - 拓展十七：浏览器编辑器的服务端、编辑页面与测试。作者提出用浏览器代替图形界面，并要求单独做成一个程序、不使用现成的编辑器组件；
   - 自动化测试脚本与 GitHub Actions 配置；
   - 在 QEMU 中启动并运行完整回归，编写各章文档初稿。
 - **提交前的检查阶段**：

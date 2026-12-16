@@ -23,7 +23,7 @@ make run FSLOG=0          # 文件系统不使用日志, 每次修改直接写�
 make run NET=0            # 没有网卡 (默认有一块virtio网卡, 在shell里可以 ping 10.0.2.2)
 make run-keep             # 用上一次的磁盘映像启动 (make run 每次都会重新生成磁盘)
 make fsck                 # 在宿主机上检查磁盘映像的一致性
-make test                 # 回归: 依次运行全部 test_N (另有 make labtest、make crashtest、make jobtest、make panictest、make nettest, 见 docs/testing.md)
+make test                 # 回归: 依次运行全部 test_N (另有 make labtest、make crashtest、make jobtest、make panictest、make nettest、make codetest, 见 docs/testing.md)
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
 
@@ -38,6 +38,7 @@ Astra 里自带 C 编译器 `/bin/gcc`（拓展八），可以在 shell 中直�
 ```
 
 头文件在 `/include`，C 库源码在 `/lib/libc.c`，数学库在 `/lib/libm.c`（编译时加 `-lm`），shell 启动后位于用户的工作区 `/home`，`/home/demo` 下有排序、文件、管道、信号、计算器、生命游戏、行星轨道（`gcc demo/orbit.c -o orbit -lm`）等示例。
+也可以用浏览器编辑：`make run FWD=8080` 启动，在 Astra 里运行 `code &`，打开 `http://localhost:8081/`（拓展十七）。
 `make gcc-host` 生成宿主机版本的编译器（`target/qemu/host/gcc --sysroot=src/user/sysroot ...`），`make gcc-asmcheck` 把汇编器与 GNU as 逐字节对比，`make libm-check` 把浮点输入输出和数学函数与 glibc 对比。
 
 `test_4` 与 `test_1` 需要键盘输入（行缓冲，回车提交），按照屏幕提示输入即可。`TEST=4~7` 为 lab8 的内核态自测，
@@ -64,7 +65,7 @@ docs/                                                      设计文档
 - [docs/teaching.md](docs/teaching.md)：教学使用指南——按主题的阅读路线、课堂对照实验、练习题
 - [docs/architecture.md](docs/architecture.md)：架构总览（模块分层、启动流程、地址空间、系统调用路径、文件系统格式、测试一览）
 - [docs/labs.md](docs/labs.md)：lab1~lab9 各阶段的功能、实现要点与验证结果
-- [docs/extensions/](docs/README.md#拓展改造)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）、拓展七（信号机制与 Ctrl-C）、拓展八（C 编译器 gcc）、拓展九（文件系统日志）、拓展十（内存紧张时不 panic 与缓冲区借页）、拓展十一（作业控制）、拓展十二（线程）、拓展十三（文件系统语义补全）、拓展十五（网络）与拓展十六（Python 解释器）的设计、测试与数据，每章一个文件
+- [docs/extensions/](docs/README.md#拓展改造)：拓展一（写时复制 + 懒分配）、拓展二（管道 + shell）、拓展三（MLFQ 调度器）、拓展四（系统信息与进程管理）、拓展五（Rust 模块接入）、拓展六（Rust ELF 解析）、拓展七（信号机制与 Ctrl-C）、拓展八（C 编译器 gcc）、拓展九（文件系统日志）、拓展十（内存紧张时不 panic 与缓冲区借页）、拓展十一（作业控制）、拓展十二（线程）、拓展十三（文件系统语义补全）、拓展十五（网络）、拓展十六（Python 解释器）与拓展十七（浏览器编辑器）的设计、测试与数据，每章一个文件
 - [docs/design.md](docs/design.md)：基础版本、增量贡献与回归测试、引用来源与授权、AI 工具使用说明
 
 ## 许可
