@@ -93,7 +93,7 @@ Buf elf_write(AsmImage *img)
 	put64(&b, 64);                // e_phoff
 	uint64_t shoff_pos = b.len;
 	put64(&b, 0);                 // e_shoff, 最后回填
-	put32(&b, 0);                 // e_flags: 没有压缩指令, 没有浮点
+	put32(&b, 4);                 // e_flags: EF_RISCV_FLOAT_ABI_DOUBLE (浮点参数用fa寄存器传递), 没有压缩指令
 	put16(&b, 64);                // e_ehsize
 	put16(&b, 56);                // e_phentsize
 	put16(&b, (uint16_t)phnum);
