@@ -30,7 +30,7 @@ head -c 5000000 /dev/urandom > "$tmp/www/big"
 server=$!
 for _ in $(seq 50); do grep -q "port" "$tmp/server.log" && break; sleep 0.1; done
 port=$(sed -n 's/.* port \([0-9]*\) .*/\1/p' "$tmp/server.log" | head -1)
-fwd=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+fwd=$(free_ports)
 url=http://127.0.0.1:$fwd
 
 qemu_start $log run PROG=sh FWD="$fwd" "$@"

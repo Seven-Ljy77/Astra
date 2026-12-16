@@ -50,3 +50,18 @@ qemu_stop() {
     wait "$QEMU_PID" 2>/dev/null
     rm -f "$QEMU_FIFO"
 }
+
+# 找两个相邻的空闲端口, 输出第一个: make run FWD=端口 会占用它和下一个
+free_ports() {
+    python3 -I -c '
+import socket
+while True:
+    a, b = socket.socket(), socket.socket()
+    a.bind(("127.0.0.1", 0))
+    try:
+        b.bind(("127.0.0.1", a.getsockname()[1] + 1))
+    except OSError:
+        continue
+    print(a.getsockname()[1])
+    break'
+}

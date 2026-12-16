@@ -63,7 +63,11 @@ KernelSourceFile += $(wildcard $(KernelPath)/*/*.c) $(wildcard $(KernelPath)/*/*
 # 用户程序分为: 启动程序(initcode.c), 通用库(USER_LIB_C), 测试程序(test_*.c)
 USER_INIT_C = $(UserPath)/initcode.c
 USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c $(UserPath)/thread.c $(UserPath)/net.c
-USER_TEST_C = $(filter-out $(USER_INIT_C) $(USER_LIB_C), $(wildcard $(UserPath)/*.c))
+# http.c只供网页服务器httpd和code使用, 不链接进其他程序
+USER_HTTP_C = $(UserPath)/http.c
+USER_HTTP_OBJ = $(TARGET)/user/http.o
+USER_HTTP_ELF = $(TARGET)/user/httpd.elf $(TARGET)/user/code.elf
+USER_TEST_C = $(filter-out $(USER_INIT_C) $(USER_LIB_C) $(USER_HTTP_C), $(wildcard $(UserPath)/*.c))
 
 # 生成目标文件（.o）路径列表
 KernelOBJ = $(patsubst $(KernelPath)/%.S, $(TARGET)/kernel/%.o, $(filter %.S, $(KernelSourceFile)))
@@ -101,6 +105,8 @@ DISK_DEMO    = $(wildcard $(SYSROOT)/home/demo/*)
 DISK_GCCTEST  = $(wildcard $(SYSROOT)/test/gcctest/*)
 # /lib/python是用Python写的标准库模块, /test/pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
 DISK_PYLIB   = $(wildcard $(SYSROOT)/lib/python/*.py)
+# 浏览器编辑器code的网页
+DISK_CODE    = $(wildcard $(SYSROOT)/lib/code/*)
 DISK_PYTEST  = $(wildcard $(SYSROOT)/test/pytest/*)
 # 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
 HOST_GCC = $(TARGET)/host/gcc
@@ -130,13 +136,14 @@ QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟�
 #   make run PCAP=1    把收发的每一帧记录到target/net.pcap, 可以用Wireshark或tcpdump查看
 #   make run SHARE=目录  在Astra里用 tftp 10.0.2.2 文件名 下载这个目录里的文件
 #   make run FWD=8080  宿主机的8080端口转给Astra的80端口: 在Astra里运行httpd, 用浏览器打开 http://localhost:8080/
+#                      下一个端口8081转给81端口: 在Astra里运行code, 用浏览器打开 http://localhost:8081/ 编辑文件
 #   10.0.2.100的7号端口是回显服务 (QEMU对每个连接运行一次cat), 供test_22使用, 不需要宿主机能上网
 NET ?= 1
 SHARE ?= $(SYSROOT)/home/demo
 ifneq ($(NET),0)
 NETDEV = user,id=net0,tftp=$(SHARE),guestfwd=tcp:10.0.2.100:7-cmd:cat
 ifneq ($(FWD),)
-NETDEV := $(NETDEV),hostfwd=tcp:127.0.0.1:$(FWD)-:80
+NETDEV := $(NETDEV),hostfwd=tcp:127.0.0.1:$(FWD)-:80,hostfwd=tcp:127.0.0.1:$(shell expr $(FWD) + 1)-:81
 endif
 QEMUOPTS += -netdev $(NETDEV) -device virtio-net-device,netdev=net0,bus=virtio-mmio-bus.1
 ifeq ($(PCAP),1)
@@ -178,7 +185,7 @@ else
 MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
 MKFS_FILES += -d include $(DISK_INCLUDE) -d lib $(DISK_LIB)
 MKFS_FILES += $(if $(DISK_HOME),-d home $(DISK_HOME)) $(if $(DISK_DEMO),-d home/demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
-MKFS_FILES += -d lib/python $(DISK_PYLIB) -d test/pytest $(DISK_PYTEST)
+MKFS_FILES += -d lib/python $(DISK_PYLIB) -d lib/code $(DISK_CODE) -d test/pytest $(DISK_PYTEST)
 endif
 ifneq ($(filter 2 3,$(TEST)),)
 CFLAGS += -DFS_TEST_BUFFER
@@ -230,7 +237,7 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 # 引入编译器生成的依赖文件(.d)
 # CFLAGS中的-MD会为每个.o生成同名的.d文件, 里面记录了该目标文件依赖的所有头文件
 # 不引入它们的话, 修改头文件(例如timer/type.h中的INTERVAL)不会触发重新编译
--include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d) $(GCC_OBJ:.o=.d) $(PY_OBJ:.o=.d)
+-include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_HTTP_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d) $(GCC_OBJ:.o=.d) $(PY_OBJ:.o=.d)
 
 .PHONY: cr
 cr:
@@ -318,7 +325,9 @@ $(InitcodeHeader): $(NakedUser)
 
 # 链接测试程序ELF (main位于USER_BASE, 由user_test.ld保证)
 $(TARGET)/user/%.elf: $(TARGET)/user/%.o $(USER_LIB_OBJ) $(USER_TEST_LD)
-	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $< $(USER_LIB_OBJ) -o $@
+	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $< $(EXTRA_OBJ) $(USER_LIB_OBJ) -o $@
+$(USER_HTTP_ELF): $(USER_HTTP_OBJ)
+$(USER_HTTP_ELF): EXTRA_OBJ = $(USER_HTTP_OBJ)
 
 # 链接gcc: 多个目标文件 + 用户库 (同样使用user_test.ld)
 $(GCC_ELF): $(GCC_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
@@ -410,7 +419,8 @@ fsck: $(FSCK)
 #   make jobtest                                 作业控制的按键测试 (Ctrl-Z、jobs、fg、bg, 拓展十一)
 #   make panictest                               内核panic: 停下所有核、打印调用栈
 #   make nettest                                 宿主机与Astra之间的TCP: wget、httpd (需要python3与curl)
-.PHONY: test labtest crashtest jobtest panictest nettest
+#   make codetest                                浏览器编辑器code的服务端 (同上)
+.PHONY: test labtest crashtest jobtest panictest nettest codetest
 test:
 	scripts/regress.sh $(if $(filter command line,$(origin RUST)),RUST=$(RUST)) $(if $(filter command line,$(origin FSLOG)),FSLOG=$(FSLOG))
 labtest:
@@ -423,6 +433,8 @@ panictest:
 	scripts/panictest.sh test-logs/panic
 nettest:
 	scripts/nettest.sh
+codetest:
+	scripts/codetest.sh
 
 # 清理目标：删除输出目录
 clean:

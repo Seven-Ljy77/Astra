@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Astra Code</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' fill='%23d2452d'/%3E%3C/svg%3E">
+<!--
+来源: 本项目原创，拓展十七（浏览器编辑器）。GPL v2。没有使用现成的编辑器组件。
+由 /bin/code 提供 (在Astra里运行 code &); 不依赖任何外部文件, 与服务端的约定见 src/user/code.c
+
+编辑区的做法: 输入由一个文字透明的<textarea>处理, 所以撤销、剪贴板、输入法都是浏览器原有的;
+它下面叠着一层按语法着色的文字, 两者的字体和行高相同, 滚动时一起移动。只画看得见的行, 文件大也不慢。
+-->
+<style>
+:root {
+	--bg: #f5f8fa; --side: #e6edf3; --ink: #15294a; --soft: #4a5f7d; --line: #c3d0dc; --mark: #c33d26; --now: #6b8fb01f; --sel: #b9d2ea;
+	--kw: #9b2f7d; --type: #1f6f78; --str: #8a5a00; --num: #2a62b8; --com: #657a92; --fn: #2c5d9e; --pre: #7a4fb0;
+	--sans: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+	--mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", monospace;
+	color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #0f1c31; --side: #172741; --ink: #e2eaf4; --soft: #9fb1c9; --line: #2f4362; --mark: #ff8063; --now: #8fb3e014; --sel: #2d4f7c;
+		--kw: #e58fca; --type: #74cbd2; --str: #e6bd6c; --num: #8db8f5; --com: #8296b0; --fn: #9cc4f5; --pre: #c3a4ec;
+	}
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; }
+body { display: grid; grid-template: auto minmax(0, 1fr) auto / 230px minmax(0, 1fr); background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
+
+header { grid-column: 1 / 3; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--side); border-bottom: 1px solid var(--line); }
+h1 { font-size: 18px; font-weight: 400; letter-spacing: -.01em; margin-right: auto; }
+header label { color: var(--soft); display: flex; align-items: center; gap: 8px; }
+header input { width: 200px; background: var(--bg); border: 1px solid var(--line); padding: 4px 8px; font-family: var(--mono); font-size: 13px; }
+.main { background: var(--mark); color: var(--bg); padding: 5px 18px; }
+.main:focus-visible { outline-color: var(--ink); outline-offset: 2px; }
+.quiet { padding: 5px 10px; border: 1px solid var(--line); }
+
+/* 文件列表 */
+nav { background: var(--side); border-right: 1px solid var(--line); overflow: auto; padding: 8px 0; }
+.new { display: flex; gap: 4px; padding: 0 12px 8px; }
+.new button { color: var(--soft); font-size: 13px; padding: 2px 6px; }
+.new button:hover, .row button:hover { color: var(--mark); }
+nav ul { list-style: none; padding: 0; }
+.row { display: flex; align-items: center; }
+.row:hover { background: var(--now); }
+.row .name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 8px; font-family: var(--mono); font-size: 13px; }
+.row .act { color: var(--soft); font-size: 12px; padding: 3px 5px; opacity: 0; width: 0; padding: 0; overflow: hidden; white-space: nowrap; }
+.row:hover .act, .row:focus-within .act { opacity: 1; width: auto; padding: 3px 5px; }
+.row[aria-current=true] .name { color: var(--mark); }
+
+/* 中间: 标签页、编辑区、输出 */
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#tabs { display: flex; overflow-x: auto; background: var(--side); border-bottom: 1px solid var(--line); flex: none; }
+.tab { display: flex; align-items: center; border-right: 1px solid var(--line); font-family: var(--mono); font-size: 13px; }
+.tab button:first-child { padding: 6px 4px 6px 14px; white-space: nowrap; }
+.tab button:last-child { padding: 6px 10px 6px 6px; color: var(--soft); width: 30px; }
+.tab[aria-selected=true] { background: var(--bg); box-shadow: inset 0 2px var(--mark); }
+#edit { position: relative; flex: 1; min-height: 80px; overflow: hidden; --lh: 20px; }
+#edit, #edit textarea { font: 14px/20px var(--mono); font-variant-ligatures: none; tab-size: 4; letter-spacing: 0; }
+#gutter { position: absolute; inset: 0 auto 0 0; width: 56px; color: var(--com); text-align: right; overflow: hidden; user-select: none; }
+#gutter div { height: 20px; padding-right: 14px; }
+#gutter .bad { color: var(--bg); background: var(--mark); }
+#gutter .cur { color: var(--ink); }
+#view { position: absolute; inset: 0 0 0 56px; overflow: hidden; pointer-events: none; }
+#code, #gutnum { position: absolute; top: 0; left: 0; min-width: 100%; will-change: transform; }
+#code div { height: 20px; white-space: pre; padding-left: 4px; }
+#code .cur { background: var(--now); }   /* 半透明: 下面是选中文字的底色 */
+#code .bad { text-decoration: underline wavy var(--mark); text-decoration-skip-ink: none; }
+#edit textarea { position: absolute; inset: 0 0 0 56px; width: calc(100% - 56px); height: 100%; padding: 0 0 0 4px; border: 0; resize: none; background: transparent; color: transparent; caret-color: var(--ink); white-space: pre; overflow: auto; outline: none; }
+#edit textarea::selection { background: var(--sel); color: transparent; }
+#view { z-index: 1; } #edit textarea { z-index: 0; }
+.k { color: var(--kw); } .t { color: var(--type); } .s { color: var(--str); } .n { color: var(--num); } .c { color: var(--com); } .f { color: var(--fn); } .p { color: var(--pre); }
+#empty { padding: 48px; color: var(--soft); max-width: 40em; font: 15px/1.7 var(--sans); }
+#empty h2 { color: var(--ink); font-size: 20px; font-weight: 600; margin-bottom: 12px; }
+#empty dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; margin-top: 16px; }
+#empty dt { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+#empty dd { margin: 0; }
+
+/* 补全 */
+#pop { position: absolute; z-index: 5; background: var(--side); border: 1px solid var(--line); box-shadow: 0 4px 16px #0003; max-height: 208px; overflow: auto; min-width: 220px; max-width: 560px; font: 13px/20px var(--mono); }
+#pop div { display: flex; gap: 16px; padding: 3px 10px; cursor: pointer; white-space: nowrap; }
+#pop span { color: var(--soft); margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
+#pop [aria-selected=true] { background: var(--sel); }
+
+#panel { flex: none; height: 240px; display: flex; flex-direction: column; border-top: 1px solid var(--line); position: relative; }
+#grip { position: absolute; inset: -4px 0 auto; height: 8px; cursor: ns-resize; z-index: 3; touch-action: none; }
+.heads { display: flex; align-items: center; padding: 0 8px; flex: none; }
+.heads button { padding: 6px 12px; color: var(--soft); }
+.heads button[aria-selected=true] { color: var(--ink); box-shadow: inset 0 -2px var(--mark); }
+#result { margin-left: auto; padding-right: 8px; color: var(--soft); font-size: 13px; }
+#out, #input { flex: 1; min-height: 0; overflow: auto; padding: 8px 20px; font: 13px/1.45 var(--mono); font-variant-ligatures: none; tab-size: 8; }
+#out { white-space: pre; }
+#out button { font: inherit; color: var(--mark); text-decoration: underline; padding: 0; text-align: left; white-space: pre; }
+#input { resize: none; border: 0; background: transparent; color: var(--ink); outline: none; }
+
+footer { grid-column: 1 / 3; display: flex; gap: 24px; padding: 3px 16px; background: var(--side); border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; min-height: 27px; }
+#message { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#message.bad { color: var(--mark); }
+#pos { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+dialog { margin: auto; width: min(440px, 90vw); background: var(--bg); color: var(--ink); border: 1px solid var(--line); padding: 24px; }
+dialog::backdrop { background: #0006; }
+dialog p { margin-bottom: 14px; overflow-wrap: anywhere; }
+dialog input { width: 100%; padding: 6px 10px; margin-bottom: 16px; background: var(--side); border: 1px solid var(--line); font-family: var(--mono); }
+dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
+@media (max-width: 760px) { body { grid-template-columns: 150px minmax(0, 1fr); } header input { width: 110px; } }
+</style>
+</head>
+<body>
+<header>
+	<h1>Astra Code</h1>
+	<label>参数 <input id="args" autocomplete="off" spellcheck="false"></label>
+	<button class="quiet" id="save" disabled>保存</button>
+	<button class="main" id="run" disabled>运行</button>
+</header>
+<nav aria-label="文件">
+	<div class="new"><button id="newfile">新建文件</button><button id="newdir">新建目录</button></div>
+	<ul id="tree"></ul>
+</nav>
+<main>
+	<div id="tabs" role="tablist"></div>
+	<div id="edit">
+		<div id="empty">
+			<h2>编辑 Astra 磁盘上的程序</h2>
+			<p>从左边打开一个文件，或者新建一个。保存后文件就在 Astra 的 /home 里，终端里马上能用。</p>
+			<dl>
+				<dt>Ctrl S</dt><dd>保存</dd>
+				<dt>Ctrl Enter</dt><dd>保存并运行</dd>
+				<dt>Ctrl 空格</dt><dd>显示补全，Tab 或回车选用</dd>
+				<dt>Ctrl /</dt><dd>注释或取消注释</dd>
+				<dt>Tab、Shift Tab</dt><dd>增加、减少所选各行的缩进</dd>
+			</dl>
+		</div>
+		<div id="gutter"><div id="gutnum"></div></div>
+		<div id="view"><div id="code" aria-hidden="true"></div></div>
+		<div id="pop" role="listbox" hidden></div>
+	</div>
+	<section id="panel">
+		<div id="grip"></div>
+		<div class="heads" role="tablist">
+			<button id="showout" role="tab" aria-selected="true">输出</button>
+			<button id="showin" role="tab" aria-selected="false">输入</button>
+			<span id="result" aria-live="polite"></span>
+		</div>
+		<div id="out" tabindex="0" aria-label="程序的输出"></div>
+		<textarea id="input" hidden spellcheck="false" aria-label="标准输入" placeholder="程序从标准输入读到的内容，运行之前写在这里"></textarea>
+	</section>
+</main>
+<footer><span id="message" aria-live="polite"></span><span id="state"></span><span id="pos"></span></footer>
+<dialog id="dialog"><form method="dialog"><p id="question"></p><input id="answer" autocomplete="off" spellcheck="false"><div class="buttons"></div></form></dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const base = p => p.slice(p.lastIndexOf("/") + 1), parent = p => p.slice(0, p.lastIndexOf("/"));
+const LH = 20, HOME = "/home";
+
+function say(text, bad) {
+	$("message").textContent = text;
+	$("message").className = bad ? "bad" : "";
+}
+
+/* ---- 与服务端通信 ---- */
+
+const encode = p => p.split("/").map(encodeURIComponent).join("/");
+async function ask(method, what, path, body, headers) {
+	let r;
+	try {
+		r = await fetch(what + encode(path), {method, body, cache: "no-store", headers: {"X-Astra": "1", ...headers}});
+	} catch {
+		throw new Error("没有收到回应，请确认 Astra 和 code 仍在运行");
+	}
+	if (!r.ok) {
+		const e = new Error(reason(r.status, r.statusText));
+		e.status = r.status;
+		throw e;
+	}
+	return r;
+}
+function reason(status, text) {
+	const known = {
+		"Bad Path": "名字不合法或太长", "Only Files In /home Can Be Changed": "只能修改 /home 里的文件", "Already Exists": "已经有同名的文件",
+		"File Already Exists": "已经有同名的文件", "Directories Cannot Be Renamed": "目录不能改名", "Disk Full": "磁盘已满",
+		"Cannot Create Directory": "不能新建目录，可能已经有同名的", "File Too Large": "文件太大", "Not Found": "找不到文件",
+		"Cannot Delete (Not Empty Or Missing)": "不能删除：目录不是空的，或者已经不存在", "Too Many Arguments": "参数太多", "Argument Too Long": "参数太长",
+	};
+	return known[text] || `${status} ${text}`;
+}
+
+/* 对话框: 有value时让用户输入; buttons的最后一个是主要的; 返回按下的按钮名 (输入时返回内容), 取消返回null */
+function dialog(question, buttons, value) {
+	const d = $("dialog"), input = $("answer");
+	$("question").textContent = question;
+	input.hidden = value === undefined;
+	input.value = value || "";
+	d.querySelector(".buttons").replaceChildren(
+		el("button", {className: "quiet", textContent: "取消", type: "button", onclick: () => d.close("")}),
+		...buttons.map((b, i) => el("button", {className: i === buttons.length - 1 ? "main" : "quiet", textContent: b, value: b, type: i === buttons.length - 1 ? "submit" : "button", onclick: i === buttons.length - 1 ? null : () => d.close(b)})));
+	d.returnValue = "";
+	d.showModal();
+	if (value !== undefined) {
+		const dot = value.lastIndexOf(".");
+		input.focus();
+		input.setSelectionRange(value.lastIndexOf("/") + 1, dot > value.lastIndexOf("/") ? dot : value.length);
+	}
+	return new Promise(done => d.onclose = () => done(!d.returnValue ? null : value === undefined ? d.returnValue : input.value.trim() || null));
+}
+
+/* ---- 语法: 把一行分成 [类别, 文字]; state是上一行留下的状态 (在多行注释或字符串里) ---- */
+
+const words = s => new Set(s.split(" "));
+const C = {
+	comment: "//",
+	kw: words("auto break case const continue default do else enum extern for goto if inline register return sizeof static struct switch typedef union volatile while _Alignof _Alignas _Static_assert _Noreturn"),
+	type: words("void char short int long float double signed unsigned _Bool bool size_t ssize_t off_t pid_t time_t va_list FILE int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t intptr_t uintptr_t ptrdiff_t"),
+	re: /(\/\/.*)|(\/\*)|("(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?)|((?:0[xX][\da-fA-F.]+(?:[pP][+-]?\d+)?|\d[\d.]*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)[uUlLfF]*)|([A-Za-z_]\w*)/g,
+};
+const PY = {
+	comment: "#",
+	kw: words("and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield True False None"),
+	type: words("self cls"),
+	re: /(#.*)|([rRbBfFuU]{0,2}(?:'''|"""))|([rRbBfFuU]{0,2}(?:"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?))|(0[xXoObB][\da-fA-F_]+|\d[\d_.]*(?:[eE][+-]?\d+)?j?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)/g,
+};
+const langOf = name => /\.[ch]$/.test(name) ? C : /\.py$/.test(name) ? PY : null;
+
+function tokenize(lang, line, state) {
+	const out = [];
+	if (!lang)
+		return [line ? [["", line]] : out, 0];
+	let at = 0;
+	const push = (cls, to) => { if (to > at) out.push([cls, line.slice(at, to)]); at = to; };
+	const finish = close => {   /* 多行的注释或字符串: 找结束的位置 */
+		const i = line.indexOf(close, at);
+		push(lang === C ? "c" : "s", i < 0 ? line.length : i + close.length);
+		return i < 0;
+	};
+	if (state && finish(state))
+		return [out, state];
+	if (lang === C && !state) {
+		const m = line.match(/^\s*#\s*(\w+)(\s*<[^>]*>?)?/);
+		if (m) {
+			push("p", m[0].length - (m[2] || "").length);
+			if (m[1] === "include" && m[2]) push("s", m[0].length);
+		}
+	}
+	const re = lang.re;
+	re.lastIndex = at;
+	for (let m; (m = re.exec(line));) {
+		push("", m.index);
+		const end = re.lastIndex;
+		if (m[2]) {
+			const close = lang === C ? "*/" : m[2].slice(-3);
+			push(lang === C ? "c" : "s", end);
+			if (finish(close))
+				return [out, close];
+			re.lastIndex = at;
+		} else if (m[1]) push("c", end);
+		else if (m[3]) push("s", end);
+		else if (m[4]) push("n", end);
+		else push(lang.kw.has(m[5]) ? "k" : lang.type.has(m[5]) ? "t" : /^\s*\(/.test(line.slice(end)) ? "f" : "", end);
+	}
+	push("", line.length);
+	return [out, 0];
+}
+
+/* ---- 打开的文件 ---- */
+
+const docs = [];
+let doc = null;          /* 正在显示的 */
+const dirty = d => d.ta.value !== d.saved;
+
+function remember() {
+	try { localStorage.setItem("astra-code", JSON.stringify({open: docs.map(d => d.path), now: doc && doc.path})); } catch { }
+}
+function parseText(bytes) {
+	if (bytes.byteLength > 1 << 20) throw new Error("文件超过 1 MB，不能在这里编辑");
+	let text;
+	try { text = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(bytes); } catch { }
+	if (text === undefined || text.includes("\0")) throw new Error("这不是文本文件，不能编辑");
+	return text;
+}
+/* <textarea>里的换行总是\n; 全部是\r\n的文件保存时还原, 混用两种换行的不支持 */
+function load(d, text) {
+	d.crlf = /\r\n/.test(text) && !/[^\r]\n|^\n/.test(text);
+	if (!d.crlf && text.includes("\r")) throw new Error("文件里混用了两种换行，不能在这里编辑");
+	d.ta.value = d.saved = d.crlf ? text.replace(/\r\n/g, "\n") : text;
+	const m = d.saved.match(/^(\t| {2,})(?=\S)/m);
+	d.unit = m ? (m[1] === "\t" ? "\t" : " ".repeat(m[1].length === 2 ? 2 : 4)) : d.lang === PY ? "    " : "\t";
+	scan(d);
+}
+async function open(path, line, col) {
+	let d = docs.find(d => d.path === path);
+	if (!d) {
+		try {
+			const r = await ask("GET", "/fs", path);
+			const text = parseText(await r.arrayBuffer());
+			d = docs.find(d => d.path === path);   /* 等待期间可能已经打开 */
+			if (!d) {
+				d = {path, lang: langOf(path), tag: r.headers.get("ETag"), errors: new Map(), args: "", ta: el("textarea", {spellcheck: false, wrap: "off", readOnly: !path.startsWith(HOME + "/")})};
+				d.ta.setAttribute("aria-label", path);
+				d.ta.setAttribute("autocapitalize", "off");
+				load(d, text);
+				d.ta.setSelectionRange(0, 0);
+				docs.push(d);
+			}
+			say("");
+		} catch (e) {
+			return say(`${base(path)}：${e.message}`, true);
+		}
+	}
+	show(d);
+	if (line) goTo(line, col);
+}
+function show(d) {
+	if (doc) { doc.args = $("args").value; doc.top = doc.ta.scrollTop; doc.left = doc.ta.scrollLeft; doc.ta.remove(); }
+	hidePop();
+	doc = d;
+	$("empty").hidden = !!d;
+	$("gutter").hidden = $("view").hidden = !d;
+	if (d) {
+		$("view").before(d.ta);
+		d.ta.scrollTop = d.top || 0;
+		d.ta.scrollLeft = d.left || 0;
+		$("args").value = d.args;
+		d.ta.focus({preventScroll: true});
+		draw();
+	}
+	update();
+	drawTree();
+	remember();
+}
+async function shut(d) {
+	if (dirty(d)) {
+		const a = await dialog(`${base(d.path)} 有没有保存的修改。`, ["不保存", "保存"]);
+		if (!a || (a === "保存" && !await save(d))) return;
+	}
+	const i = docs.indexOf(d);
+	docs.splice(i, 1);
+	if (doc === d) show(docs[i] || docs[i - 1] || null);
+	else { update(); remember(); }
+}
+function goTo(line, col) {
+	const text = doc.ta.value;
+	let at = 0;
+	for (let i = 1; i < line && at >= 0; i++) at = text.indexOf("\n", at) + 1 || -1;
+	if (at < 0) at = text.length;
+	/* 编译器的列按字节计算, 一个汉字占3列 */
+	let rest = (col || 1) - 1;
+	while (rest > 0 && at < text.length && text[at] !== "\n") {
+		const c = String.fromCodePoint(text.codePointAt(at));
+		rest -= new Blob([c]).size;
+		at += c.length;
+	}
+	doc.ta.focus({preventScroll: true});
+	doc.ta.setSelectionRange(at, at);
+	doc.ta.scrollTop = Math.max(0, (line - 1) * LH - doc.ta.clientHeight / 3);
+	draw();
+	place();
+}
+
+/* 标签、按钮与状态栏 */
+function update() {
+	$("tabs").replaceChildren(...docs.map(d => {
+		const t = el("div", {className: "tab", title: d.path},
+			el("button", {textContent: base(d.path), onclick: () => show(d)}),
+			el("button", {textContent: dirty(d) ? "●" : "×", ariaLabel: "关闭 " + base(d.path), onclick: () => shut(d)}));
+		t.setAttribute("role", "tab");
+		t.setAttribute("aria-selected", d === doc);
+		return t;
+	}));
+	$("save").disabled = !doc || doc.ta.readOnly || !dirty(doc);
+	$("run").disabled = !running && (!doc || doc.ta.readOnly || !/\.(c|py)$/.test(doc.path));
+	$("run").textContent = running ? "停止" : "运行";
+	$("state").textContent = !doc ? "" : doc.ta.readOnly ? "只读" : dirty(doc) ? "未保存" : "已保存";
+	document.title = (doc ? (dirty(doc) ? "● " : "") + base(doc.path) + " – " : "") + "Astra Code";
+	place();
+}
+function place() {
+	if (!doc) return void ($("pos").textContent = "");
+	const before = doc.ta.value.slice(0, doc.ta.selectionEnd), line = before.split("\n").length;
+	$("pos").textContent = `行 ${line}，列 ${before.length - before.lastIndexOf("\n")}`;
+	if (line - 1 !== doc.line) { doc.line = line - 1; draw(); }
+}
+
+async function save(d = doc, force) {
+	if (!d || d.ta.readOnly) return false;
+	if (d.saving) await d.saving;     /* 一次只保存一份 */
+	const text = d.ta.value;
+	let finished;
+	d.saving = new Promise(r => finished = r);
+	try {
+		const headers = force ? {} : d.tag ? {"If-Match": d.tag} : {"If-None-Match": "*"};
+		const r = await ask("PUT", "/fs", d.path, new Blob([d.crlf ? text.replace(/\n/g, "\r\n") : text]), headers);
+		d.tag = r.headers.get("ETag");
+		d.saved = text;
+		say(`已保存 ${d.path}`);
+		return true;
+	} catch (e) {
+		if (e.status !== 412) {
+			say(`${base(d.path)} 没有保存：${e.message}`, true);
+			return false;
+		}
+	} finally {
+		d.saving = null;
+		finished();
+		update();
+	}
+	const a = await dialog(`${d.path} 在磁盘上已经被别的程序修改或删除。要用这里的内容覆盖它吗？`, ["放弃这里的修改", "覆盖"]);
+	if (a === "覆盖") return save(d, true);
+	if (a) await reload(d);
+	return false;
+}
+async function reload(d) {
+	try {
+		const r = await ask("GET", "/fs", d.path), text = parseText(await r.arrayBuffer());
+		const at = d.ta.selectionStart, top = d.ta.scrollTop;
+		load(d, text);
+		d.tag = r.headers.get("ETag");
+		d.errors.clear();
+		d.ta.setSelectionRange(at, at);
+		d.ta.scrollTop = top;
+		if (d === doc) draw();
+		update();
+	} catch (e) {
+		say(`${base(d.path)}：${e.message}`, true);
+	}
+}
+/* 回到这个页面时, 看看文件是否在终端里被改过 */
+async function recheck() {
+	loadTree();
+	for (const d of [...docs]) {
+		if (d.saving) continue;
+		try {
+			const tag = d.tag, r = await ask("HEAD", "/fs", d.path);
+			if (r.headers.get("ETag") !== tag && d.tag === tag && !d.saving && !dirty(d)) await reload(d);
+		} catch { }   /* 已经删除: 保存时再询问 */
+	}
+}
+
+/* ---- 编辑区的绘制 ---- */
+
+/* 重新计算各行的起始状态; 行的内容没有变而且状态相同时沿用上一次的结果 */
+function scan(d) {
+	const lines = d.ta.value.split("\n"), old = d.rows || [];
+	let state = 0, shift = lines.length - old.length;
+	d.rows = lines.map((text, i) => {
+		let r = old[i];
+		if (!r || r.text !== text || r.state !== state) r = old[i - shift];
+		if (!r || r.text !== text || r.state !== state) {
+			const [tokens, next] = tokenize(d.lang, text, state);
+			r = {text, state, tokens, next};
+		}
+		state = r.next;
+		return r;
+	});
+}
+function draw() {
+	if (!doc) return;
+	const ta = doc.ta, first = Math.floor(ta.scrollTop / LH), count = Math.ceil(ta.clientHeight / LH) + 1;
+	const last = Math.min(doc.rows.length, first + count), code = [], nums = [];
+	for (let i = first; i < last; i++) {
+		const row = el("div", {}), cls = (i === doc.line ? "cur" : "") + (doc.errors.has(i) ? " bad" : "");
+		for (const [c, text] of doc.rows[i].tokens) row.append(c ? el("span", {className: c, textContent: text}) : text);
+		row.className = cls;
+		code.push(row);
+		nums.push(el("div", {className: cls, textContent: i + 1, title: doc.errors.get(i) || ""}));
+	}
+	$("code").replaceChildren(...code);
+	$("view").style.inset = `0 ${ta.offsetWidth - ta.clientWidth}px ${ta.offsetHeight - ta.clientHeight}px 56px`;   /* 不盖住滚动条 */
+	$("gutnum").replaceChildren(...nums);
+	const y = first * LH - ta.scrollTop;
+	$("code").style.transform = `translate(${-ta.scrollLeft}px, ${y}px)`;
+	$("gutnum").style.transform = `translateY(${y}px)`;
+	doc.first = first;
+}
+/* 第line行第col个字符在编辑区里的位置 */
+function locate(line, col) {
+	const row = $("code").children[line - doc.first], box = $("edit").getBoundingClientRect();
+	if (!row) return null;
+	const r = document.createRange(), walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+	let x = row.getBoundingClientRect().left + 4;
+	for (let n; (n = walk.nextNode()); col -= n.length)
+		if (col <= n.length) {
+			r.setStart(n, 0);
+			r.setEnd(n, col);
+			if (col > 0) x = r.getBoundingClientRect().right; else x = n.parentNode === row ? x : n.parentNode.getBoundingClientRect().left;
+			break;
+		}
+	return {x: x - box.left, y: row.getBoundingClientRect().top - box.top};
+}
+
+/* ---- 编辑命令 ---- */
+
+let quiet = false;       /* 正在由命令修改文字, 不触发补全 */
+function edit(from, to, text, a, b = a) {
+	const ta = doc.ta;
+	ta.focus({preventScroll: true});
+	ta.setSelectionRange(from, to);
+	quiet = true;
+	/* execCommand是唯一能进入浏览器撤销记录的办法 */
+	if (from !== to || text)
+		if (!document.execCommand(text ? "insertText" : "delete", false, text || undefined)) {
+			ta.setRangeText(text);
+			changed();
+		}
+	quiet = false;
+	if (a !== undefined) ta.setSelectionRange(a, b);
+	place();
+}
+function changed() {
+	doc.errors.clear();
+	scan(doc);
+	const line = doc.ta.value.slice(0, doc.ta.selectionEnd).split("\n").length - 1;
+	doc.line = line;
+	draw();
+	update();
+}
+/* 光标所在位置的类别: 在注释 "c" 或字符串 "s" 里时不补全、不自动加括号 */
+function classAt(line, col) {
+	const row = doc.rows[line];
+	for (const [c, text] of row ? row.tokens : []) {
+		if (col <= text.length) {
+			const closed = c === "s" && col === text.length && /^\w*(["']).*\1$/.test(text) && text.length > 1;
+			return closed ? "" : c;
+		}
+		col -= text.length;
+	}
+	return "";
+}
+function caret() {
+	const ta = doc.ta, at = ta.selectionStart, text = ta.value, from = text.lastIndexOf("\n", at - 1) + 1;
+	return {ta, at, end: ta.selectionEnd, text, from, line: text.slice(0, at).split("\n").length - 1, col: at - from, before: text.slice(from, at)};
+}
+function newline() {
+	const {at, end, text, before, line, col} = caret();
+	let pad = before.match(/^[ \t]*/)[0], body = before.trimEnd();
+	const cls = classAt(line, col), next = text[end];
+	if (cls === "c" || cls === "s") return edit(at, end, "\n" + pad, at + 1 + pad.length);
+	if (doc.lang === PY) body = doc.rows[line].tokens.reduce((s, [c, t]) => c === "c" ? s : s + t, "").slice(0, col).trimEnd();
+	const opens = /[{([]$/.test(body) || (doc.lang === PY ? body.endsWith(":") : doc.lang === C && /^\s*(case\b.*|default\s*):$/.test(body));
+	if (opens) {
+		const inner = pad + doc.unit, pair = "{}()[]".includes(body.slice(-1) + next) && next && /[})\]]/.test(next);
+		return edit(at, end, "\n" + inner + (pair ? "\n" + pad : ""), at + 1 + inner.length);
+	}
+	if (doc.lang === PY && /^\s*(return|pass|break|continue|raise)\b/.test(body)) pad = less(pad);
+	edit(at, end, "\n" + pad, at + 1 + pad.length);
+}
+const less = pad => pad.endsWith("\t") ? pad.slice(0, -1) : pad.slice(0, Math.max(0, pad.length - (doc.unit === "\t" ? 4 : doc.unit.length)));
+
+/* 修改所选的各行; change把一行变成新的一行 */
+function eachLine(change) {
+	const {ta, at, end, text, from} = caret();
+	let stop = text.indexOf("\n", end > at && text[end - 1] === "\n" ? end - 1 : end);
+	if (stop < 0) stop = text.length;
+	const old = text.slice(from, stop), lines = old.split("\n"), result = change(lines), now = result.join("\n");
+	if (now === old) return;
+	if (at === end) {
+		const pos = Math.max(from, at + result[0].length - lines[0].length);
+		edit(from, stop, now, pos);
+	} else edit(from, stop, now, from, from + now.length);
+}
+function comment() {
+	if (!doc.lang) return;
+	const mark = doc.lang.comment;
+	eachLine(lines => {
+		const used = lines.filter(l => l.trim()), all = used.length && used.every(l => l.trimStart().startsWith(mark));
+		const depth = Math.min(...used.map(l => l.match(/^\s*/)[0].length));
+		return lines.map(l => !l.trim() ? l : all ? l.replace(mark + " ", mark).replace(mark, "") : l.slice(0, depth) + mark + " " + l.slice(depth));
+	});
+}
+
+const PAIRS = {"(": ")", "[": "]", "{": "}", '"': '"', "'": "'"};
+let escaped = false;     /* 按过Esc之后, Tab用来离开编辑区 (只用键盘的用户) */
+function onKey(e) {
+	if (e.isComposing || e.keyCode === 229 || doc.ta.readOnly) return;
+	const ctrl = e.ctrlKey || e.metaKey, key = e.key;
+	if (!$("pop").hidden && !ctrl) {
+		if (key === "ArrowDown" || key === "ArrowUp") { e.preventDefault(); return choose(chosen + (key === "ArrowDown" ? 1 : -1)); }
+		if (key === "Enter" || key === "Tab") { e.preventDefault(); return accept(chosen); }
+		if (key === "Escape") { e.preventDefault(); return hidePop(); }
+	}
+	if (ctrl && e.code === "Space") { e.preventDefault(); return suggest(true); }
+	if (ctrl && key === "/") { e.preventDefault(); return comment(); }
+	if (ctrl || e.altKey) return;
+	const {at, end, text, before, line, col} = caret(), next = text[end] || "", prev = text[at - 1] || "";
+	if (key === "Tab") {
+		if (escaped) return;
+		e.preventDefault();
+		if (e.shiftKey) return eachLine(ls => ls.map(l => less(l.match(/^[ \t]*/)[0]) + l.trimStart()));
+		if (text.slice(at, end).includes("\n")) return eachLine(ls => ls.map(l => l && doc.unit + l));
+		const fill = doc.unit === "\t" ? "\t" : " ".repeat(doc.unit.length - col % doc.unit.length);
+		return edit(at, end, fill, at + fill.length);
+	}
+	escaped = key === "Escape";
+	if (key === "Enter") { e.preventDefault(); return newline(); }
+	if (!doc.lang) return;
+	if (key === "Backspace" && at === end) {
+		if (prev && PAIRS[prev] === next) { e.preventDefault(); return edit(at - 1, at + 1, "", at - 1); }
+		if (before && !before.trim() && doc.unit !== "\t" && /^ +$/.test(before)) {   /* 一次删除一级缩进 */
+			const n = (col - 1) % doc.unit.length + 1;
+			e.preventDefault();
+			return edit(at - n, at, "", at - n);
+		}
+	}
+	const cls = classAt(line, col), plain = cls !== "c" && cls !== "s";
+	if (at === end && next === key && (/[)\]}]/.test(key) || (/["']/.test(key) && cls === "s"))) { e.preventDefault(); return edit(at, at, "", at + 1); }
+	if (PAIRS[key] && (at !== end || (plain && !/["']/.test(key) || plain && !/\w/.test(prev)) && /^$|[\s)\]},;:]/.test(next))) {
+		e.preventDefault();
+		return edit(at, end, key + text.slice(at, end) + PAIRS[key], at + 1, end + 1);
+	}
+	if (key === "}" && doc.lang === C && before && !before.trim() && plain) {
+		const pad = less(before);
+		e.preventDefault();
+		return edit(at - col, end, pad + "}", at - col + pad.length + 1);
+	}
+	if (key === ":" && doc.lang === PY && plain && /^\s+(else|elif\b.*|except\b.*|finally)$/.test(before)) {
+		/* else等要与if对齐: 只在它与上一行缩进相同时减少一级 */
+		const up = text.slice(0, at - col).trimEnd().split("\n").pop(), pad = before.match(/^\s*/)[0];
+		if (up.match(/^\s*/)[0] === pad && !/^\s*(if|elif|for|while|try|with|else|except)\b.*:\s*\S/.test(up)) {
+			const now = less(pad) + before.trimStart() + ":";
+			e.preventDefault();
+			return edit(at - col, end, now, at - col + now.length);
+		}
+	}
+}
+
+/* ---- 自动补全 ---- */
+
+const PYTHON = {
+	names: "ArithmeticError AssertionError AttributeError EOFError Exception FileNotFoundError ImportError IndexError KeyError KeyboardInterrupt NameError NotImplementedError OSError OverflowError RecursionError RuntimeError StopIteration SyntaxError SystemExit TypeError ValueError ZeroDivisionError".split(" "),
+	calls: "abs all any ascii bin bool callable chr classmethod delattr dict dir divmod enumerate eval exec filter float format frozenset getattr globals hasattr hash hex id input int isinstance issubclass iter len list locals map max min next object oct open ord pow print property range repr reversed round set setattr slice sorted staticmethod str sum super tuple type vars zip".split(" "),
+	methods: "add append capitalize casefold center clear close copy count difference discard endswith expandtabs extend find flush format fromkeys get getvalue index insert intersection isalnum isalpha isdigit isdisjoint isidentifier islower isspace issubset issuperset istitle isupper items join keys ljust lower lstrip partition pop popitem read readline remove removeprefix removesuffix replace reverse rfind rindex rjust rpartition rsplit rstrip seek setdefault sort split splitlines startswith strip swapcase title union update upper values write zfill".split(" "),
+	modules: {   /* 用C实现的模块, 磁盘上没有源码可读 */
+		math: "acos acosh asin asinh atan atan2 atanh ceil comb copysign cos cosh degrees dist e exp expm1 fabs factorial floor fmod frexp fsum gcd hypot inf isclose isfinite isinf isnan isqrt lcm ldexp log log10 log1p log2 modf nan perm pi pow prod radians sin sinh sqrt tan tanh tau trunc",
+		time: "monotonic perf_counter perf_counter_ns process_time sleep time time_ns",
+		sys: "argv exc_info exit getrecursionlimit maxsize modules path platform setrecursionlimit stderr stdin stdout version version_info",
+	},
+};
+const SNIPPETS = [
+	[C, "main", "int main(int argc, char **argv)\n{\n\t|\n\treturn 0;\n}"], [C, "for", "for (int i = 0; i < |; i++) {\n}"], [C, "while", "while (|) {\n}"], [C, "if", "if (|) {\n}"],
+	[PY, "for", "for | in "], [PY, "def", "def |():"], [PY, "class", "class |:"], [PY, "main", 'if __name__ == "__main__":\n\t|'],
+];
+/* 读取磁盘上的头文件和Python模块, 得到里面的名字; 每个文件只读一次 */
+const libs = new Map();
+function library(path, parse) {
+	if (!libs.has(path)) libs.set(path, ask("GET", "/fs", path).then(r => r.text()).then(parse).catch(() => { libs.delete(path); return []; }));
+	return libs.get(path);
+}
+function header(text) {
+	const out = [];
+	text = text.replace(/\/\*[^]*?\*\//g, "");
+	for (const m of text.matchAll(/^(?!#|typedef|static)([\w \t*]+?[ *])(\w+)\(([^;{]*)\)\s*;/gm)) out.push({name: m[2], kind: "call", note: `${m[1].trim()} (${m[3].replace(/\s+/g, " ")})`, empty: m[3].trim() === "void"});
+	for (const m of text.matchAll(/^#\s*define\s+([A-Za-z]\w*)(\()?(.*)/gm)) if (!/^_/.test(m[1])) out.push({name: m[1], kind: m[2] ? "call" : "", note: m[2] ? "宏" : m[3].trim().slice(0, 30)});
+	for (const m of text.matchAll(/^typedef\b[^;{]*?(?:\{[^}]*\}\s*)?(\w+);/gm)) out.push({name: m[1], note: "类型"});
+	for (const m of text.matchAll(/^extern\b[^;(]*?(\w+);/gm)) out.push({name: m[1], note: "变量"});
+	return out;
+}
+function module(text) {
+	const out = [];
+	for (const m of text.matchAll(/^(def|class) ([A-Za-z]\w*)(?:\(([^)]*)\))?/gm)) out.push({name: m[2], kind: "call", note: m[1] === "def" ? `(${m[3]})` : "类"});
+	for (const m of text.matchAll(/^([A-Za-z][\w, ]*?) = /gm)) for (const name of m[1].split(", ")) out.push({name, note: ""});
+	return out;
+}
+const headerFile = name => "/include/" + name.replace("/", "_");
+async function members(name) {
+	if (PYTHON.modules[name]) return PYTHON.modules[name].split(" ").map(n => ({name: n, kind: /^(e|pi|tau|inf|nan|argv|maxsize|modules|path|platform|std\w+|version\w*)$/.test(n) ? "" : "call", note: name}));
+	return library(`/lib/python/${name}.py`, module);
+}
+async function listing(dir, strip) {
+	return library(dir, text => JSON.parse(text).filter(f => !f.dir && strip.test(f.name)).map(f => ({name: f.name.replace(strip, ""), note: ""})));
+}
+
+let items = [], chosen = 0, prefix = "", request = 0;
+function hidePop() { $("pop").hidden = true; request++; }
+
+async function suggest(force) {
+	const mine = ++request, d = doc, {before, line, col, text, at, end} = caret();
+	if (!d.lang || at !== end) return hidePop();
+	let list = [], m, word = before.match(/[\w\u0080-\uffff]*$/)[0];
+	const inside = classAt(line, col);
+	if (d.lang === C && (m = before.match(/^\s*#\s*include\s*<([\w/.]*)$/))) {
+		word = m[1];
+		list = (await listing("/include", /\.h$/)).map(h => ({name: h.name.replace("_", "/") + ".h", kind: "include", note: "头文件"}));
+		force = true;
+	} else if (inside === "c" || inside === "s") return hidePop();
+	else if (d.lang === PY && (m = before.match(/^\s*from\s+(\w+)\s+import\s+(?:[\w, ]*,\s*)?(\w*)$/))) {
+		list = (await members(m[1])).map(x => ({...x, kind: ""}));
+		force = true;
+	} else if (d.lang === PY && /^\s*(import|from)\s+(?:[\w, ]*,\s*)?\w*$/.test(before)) {
+		list = [...Object.keys(PYTHON.modules).map(name => ({name, note: ""})), ...await listing("/lib/python", /\.py$/)].map(x => ({...x, note: "模块"}));
+		force = true;
+	} else if ((m = before.match(/([\w)\]"']+)\s*(\.|->)\s*(\w*)$/)) && !/^\d+$/.test(m[1])) {
+		/* 成员: Python的模块读它的内容; 其他的不知道类型, 给出常用方法和本文件里用过的成员 */
+		const name = d.lang === PY && text.match(new RegExp(`^\\s*import\\s+(?:[^\\n]*,\\s*)?${m[1].replace(/\W/g, "\\$&")}\\b|^\\s*import\\s+(\\w+)\\s+as\\s+${m[1].replace(/\W/g, "\\$&")}\\b`, "m"));
+		if (name) list = await members(name[1] || m[1]);
+		else {
+			const seen = new Set([...text.slice(0, at - word.length).matchAll(/(?:\.|->)\s*([A-Za-z_]\w*)/g), ...text.slice(at).matchAll(/(?:\.|->)\s*([A-Za-z_]\w*)/g)].map(x => x[1]));
+			if (d.lang === C) {
+				for (const s of text.matchAll(/(?:struct|union)\b[^;{()]*\{([^}]*)\}/g))
+					for (const f of s[1].replace(/\/\*[^]*?\*\/|\/\/.*/g, "").matchAll(/([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*(?=[;,])/g)) seen.add(f[1]);
+				for (const f of text.matchAll(/#\s*include\s*<[^>]*>/g)) seen.delete(f[1]);
+				seen.delete("h");
+			} else for (const n of PYTHON.methods) list.push({name: n, kind: "call", note: "方法"});
+			list.push(...[...seen].filter(n => !list.some(x => x.name === n)).map(name => ({name, note: "成员"})));
+		}
+		force = true;
+	} else {
+		if (word.length < (force ? 0 : 2) || /^\d/.test(word)) return hidePop();
+		for (const [lang, name, body] of SNIPPETS) if (lang === d.lang && /^\s*\w*$/.test(before)) list.push({name, kind: "snippet", body, note: "模板"});
+		/* 本文件里的名字; 后面跟着括号的当作函数 */
+		const rest = text.slice(0, at - word.length) + "\0" + text.slice(at).replace(/^\w+/, "");
+		const code = rest.replace(d.lang === C ? /\/\*[^]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"|#\s*include.*/g : /#.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, " ");
+		const own = new Map();
+		for (const w of code.matchAll(/(?<![.\w\u0080-\uffff]|->)([A-Za-z_\u0080-\uffff][\w\u0080-\uffff]{1,})(\s*\()?/g))
+			if (!d.lang.kw.has(w[1])) own.set(w[1], own.get(w[1]) || !!w[2]);
+		for (const [name, call] of own) list.push({name, kind: call ? "call" : "", note: "本文件"});
+		for (const name of d.lang.kw) list.push({name, note: ""});
+		if (d.lang === C) {
+			for (const name of d.lang.type) list.push({name, note: "类型"});
+			const used = [...text.matchAll(/^\s*#\s*include\s*<([^>]+)>/gm)].map(x => library(headerFile(x[1]), header));
+			for (const names of await Promise.all(used)) list.push(...names);
+		} else {
+			list.push(...PYTHON.calls.map(name => ({name, kind: "call", note: "内置函数"})), ...PYTHON.names.map(name => ({name, note: "异常"})));
+			for (const x of text.matchAll(/^\s*from\s+(\w+)\s+import\s+(.+)/gm)) {
+				const from = await members(x[1]);
+				list.push(...from.filter(n => x[2].includes("*") || x[2].split(/[\s,()]+/).includes(n.name)));
+			}
+		}
+	}
+	if (mine !== request || d !== doc) return;   /* 等待期间又输入了别的 */
+	/* 排序: 大小写一致的开头 > 不计大小写的开头; 同名的保留说明最详细的 */
+	const low = word.toLowerCase(), best = new Map();
+	for (const x of list) {
+		if (!x.name.toLowerCase().startsWith(low)) continue;
+		const key = x.name + (x.kind === "snippet" ? " " : ""), old = best.get(key);
+		if (!old || (x.kind === "call" && (old.kind !== "call" || old.note === "本文件"))) best.set(key, x);
+	}
+	items = [...best.values()].sort((a, b) => b.name.startsWith(word) - a.name.startsWith(word) || a.name.length - b.name.length || (a.name < b.name ? -1 : 1)).slice(0, 60);
+	if (!items.length || (!force && items.length === 1 && items[0].name === word && items[0].kind !== "call")) return hidePop();
+	prefix = word;
+	const pos = locate(line, col - word.length);
+	if (!pos) return hidePop();
+	const pop = $("pop");
+	pop.replaceChildren(...items.map((x, i) => {
+		const row = el("div", {onmousedown: e => { e.preventDefault(); accept(i); }}, x.name, el("span", {textContent: x.note || ""}));
+		row.setAttribute("role", "option");
+		return row;
+	}));
+	pop.hidden = false;
+	const box = $("edit"), below = box.clientHeight - pos.y - LH;
+	pop.style.left = Math.max(0, Math.min(pos.x - 10, box.clientWidth - pop.offsetWidth)) + "px";
+	pop.style.top = (below < pop.offsetHeight && pos.y > below ? Math.max(0, pos.y - pop.offsetHeight) : pos.y + LH) + "px";
+	choose(0);
+}
+function choose(i) {
+	const rows = $("pop").children;
+	chosen = (i + rows.length) % rows.length;
+	[...rows].forEach((r, k) => r.setAttribute("aria-selected", k === chosen));
+	rows[chosen].scrollIntoView({block: "nearest"});
+}
+function accept(i) {
+	const x = items[i], {at, text, before} = caret(), from = at - prefix.length;
+	hidePop();
+	let to = at;
+	while (/\w/.test(text[to] || "")) to++;      /* 光标在单词中间时替换整个单词 */
+	if (x.kind === "snippet") {
+		const pad = before.match(/^[ \t]*/)[0], body = x.body.replace(/\t/g, doc.unit).replace(/\n/g, "\n" + pad), mark = body.indexOf("|");
+		return edit(from, to, body.replace("|", ""), from + mark);
+	}
+	if (x.kind === "include") {
+		const close = text[to] === ">" ? 1 : 0;
+		while (/[\w/.]/.test(text[to] || "")) to++;
+		return edit(from, to + close, x.name + ">", from + x.name.length + 1);
+	}
+	if (x.kind === "call" && text[to] !== "(") return edit(from, to, x.name + "()", from + x.name.length + (x.empty ? 2 : 1));
+	edit(from, to, x.name, from + x.name.length);
+}
+
+/* ---- 文件列表 ---- */
+
+const tree = new Map(), expanded = new Set([HOME]);   /* 目录 → 内容 */
+let target = HOME;       /* 新建时默认放在哪个目录 */
+async function loadTree() {
+	await Promise.all([...expanded].map(async dir => {
+		try {
+			const list = await (await ask("GET", "/fs", dir)).json();
+			tree.set(dir, list.sort((a, b) => b.dir - a.dir || (a.name < b.name ? -1 : 1)));
+		} catch (e) {
+			if (e.status === 404 && dir !== HOME) { expanded.delete(dir); tree.delete(dir); }
+			else say(e.message, true);
+		}
+	}));
+	drawTree();
+}
+function drawTree() {
+	const rows = [];
+	const walk = (dir, depth) => {
+		for (const f of tree.get(dir) || []) {
+			const path = dir + "/" + f.name, wide = expanded.has(path);
+			const name = el("button", {className: "name", textContent: (f.dir ? wide ? "▾ " : "▸ " : "  ") + f.name, title: f.dir ? path : `${path}，${f.size} 字节`,
+				onclick: () => f.dir ? toggle(path) : (target = dir, open(path))});
+			name.style.paddingLeft = 12 + depth * 14 + "px";
+			if (f.dir) name.setAttribute("aria-expanded", wide);
+			const row = el("div", {className: "row"}, name);
+			if (!f.dir) row.append(el("button", {className: "act", textContent: "改名", onclick: () => rename(path)}));
+			row.append(el("button", {className: "act", textContent: "删除", onclick: () => remove(path, f.dir)}));
+			if (doc && doc.path === path) row.setAttribute("aria-current", true);
+			rows.push(el("li", {}, row));
+			if (f.dir && wide) walk(path, depth + 1);
+		}
+	};
+	walk(HOME, 0);
+	$("tree").replaceChildren(...rows);
+}
+function toggle(path) {
+	target = path;
+	if (expanded.delete(path)) drawTree();
+	else { expanded.add(path); loadTree(); }
+}
+const full = name => name.startsWith("/") ? name : HOME + "/" + name;
+async function change(work, done) {
+	try { await work(); say(done); } catch (e) { say(e.message, true); }
+	await loadTree();
+}
+$("newfile").onclick = async () => {
+	const name = await dialog("新文件的路径，用 .c 或 .py 结尾就能运行", ["新建"], target + "/new.c");
+	if (name) change(async () => { await ask("PUT", "/fs", full(name), "", {"If-None-Match": "*"}); await open(full(name)); }, `已新建 ${full(name)}`);
+};
+$("newdir").onclick = async () => {
+	const name = await dialog("新目录的路径", ["新建"], target + "/new");
+	if (name) change(async () => { await ask("POST", "/mkdir", full(name)); expanded.add(full(name)); target = full(name); }, `已新建 ${full(name)}`);
+};
+async function rename(path) {
+	const name = await dialog(`把 ${path} 改名为`, ["改名"], path);
+	if (!name || full(name) === path) return;
+	change(async () => {
+		await ask("POST", "/rename", path, full(name));
+		const d = docs.find(d => d.path === path);
+		if (d) { d.path = full(name); d.lang = langOf(d.path); d.rows = null; scan(d); show(doc); }
+	}, `已改名为 ${full(name)}`);
+}
+async function remove(path, dir) {
+	if (!await dialog(`删除 ${path}？${dir ? "只能删除空目录。" : "删除后不能恢复。"}`, ["删除"])) return;
+	change(async () => {
+		await ask("DELETE", "/fs", path);
+		const d = docs.find(d => d.path === path);
+		if (d) { d.saved = d.ta.value; shut(d); }
+		if (target === path) target = parent(path);
+		expanded.delete(path);
+	}, `已删除 ${path}`);
+}
+
+/* ---- 运行 ---- */
+
+let running = null;      /* AbortController: 中断请求就会终止程序 */
+const END = /\n\[(?:compile (\d+) ms, )?run (\d+) ms, (?:exit (\d+)|stopped[^\]]*)\]\n$/;
+function panel(input) {
+	$("out").hidden = input;
+	$("input").hidden = !input;
+	$("showout").setAttribute("aria-selected", !input);
+	$("showin").setAttribute("aria-selected", input);
+}
+/* 输出的一行; gcc和Python的错误位置做成可以点击的 */
+function printLine(d, text) {
+	const m = text.match(/^(\/[^:]+):(\d+)(?::(\d+))?: error/) || text.match(/^\s+File "(\/[^"]+)", line (\d+)/);
+	if (!m) return $("out").append(text + "\n");
+	$("out").append(el("button", {textContent: text, onclick: () => open(m[1], +m[2], +m[3] || 1)}), "\n");
+	if (m[1] === d.path) d.errors.set(m[2] - 1, text);
+}
+async function run() {
+	if (running) return running.abort();
+	const d = doc;
+	if (!d || $("run").disabled || (dirty(d) && !await save(d)) || running) return;
+	const control = running = new AbortController();
+	const body = $("args").value.trim() + "\n" + $("input").value;
+	d.errors.clear();
+	draw();
+	panel(false);
+	$("out").replaceChildren();
+	$("result").textContent = "正在运行 " + base(d.path);
+	update();
+	let text = "", shown = 0, note = "";
+	const out = $("out");
+	const print = to => {
+		const follow = out.scrollHeight - out.scrollTop - out.clientHeight < 30;
+		for (let i; (i = text.indexOf("\n", shown)) >= 0 && i < to; shown = i + 1) printLine(d, text.slice(shown, i));
+		if (follow) out.scrollTop = out.scrollHeight;
+	};
+	try {
+		const r = await fetch("/run" + encode(d.path), {method: "POST", body, headers: {"X-Astra": "1"}, signal: control.signal, cache: "no-store"});
+		if (!r.ok) throw new Error(reason(r.status, r.statusText));
+		const reader = r.body.getReader(), decoder = new TextDecoder();
+		for (;;) {
+			const {done, value} = await reader.read();
+			if (done) break;
+			text += decoder.decode(value, {stream: true});
+			/* 以 "[" 开头的最后一行可能是服务端的总结, 等结束时再处理 */
+			const last = text.lastIndexOf("\n[");
+			print(last >= 0 && END.test(text.slice(last)) ? last : text.length - 1);
+		}
+	} catch (e) {
+		note = control.signal.aborted ? "已停止" : e instanceof TypeError ? "没有收到回应，请确认 Astra 和 code 仍在运行" : e.message;
+	}
+	const m = text.match(END);
+	if (m) {
+		text = text.slice(0, m.index);
+		const s = ms => ms < 1000 ? ms + " 毫秒" : (ms / 1000).toFixed(1) + " 秒";
+		note = m[1] && m[2] === "0" && m[3] !== "0" && /: error: /.test(text) ? "编译失败" : (m[1] ? `编译 ${s(m[1])}，` : "") + (m[3] ? `运行 ${s(m[2])}，退出码 ${m[3]}` : "时间太长或输出太多，已被终止");
+	}
+	print(text.length);
+	if (shown < text.length) printLine(d, text.slice(shown));
+	$("result").textContent = note || "运行没有完成";
+	running = null;
+	draw();
+	update();
+	loadTree();              /* 程序可能新建了文件 */
+}
+
+/* ---- 事件 ---- */
+
+$("edit").addEventListener("input", e => {
+	changed();
+	if (quiet || e.isComposing) return hidePop();
+	if (/^insertText|^insertComp|^deleteContentBackward/.test(e.inputType)) {
+		if (e.inputType === "deleteContentBackward" && $("pop").hidden) return;
+		suggest(false);
+	} else hidePop();
+});
+$("edit").addEventListener("keydown", e => { if (doc && e.target === doc.ta) onKey(e); });
+$("edit").addEventListener("scroll", e => { if (doc && e.target === doc.ta) { hidePop(); draw(); } }, true);
+$("edit").addEventListener("mousedown", e => { if (!$("pop").contains(e.target)) hidePop(); });
+$("edit").addEventListener("focusout", hidePop);
+document.addEventListener("selectionchange", () => { if (doc && document.activeElement === doc.ta) place(); });
+document.addEventListener("keydown", e => {
+	if (!(e.ctrlKey || e.metaKey) || $("dialog").open) return;
+	if (e.key === "s") { e.preventDefault(); if (doc && dirty(doc)) save(); }
+	if (e.key === "Enter") { e.preventDefault(); if (!running) run(); }
+});
+$("save").onclick = () => save();
+$("run").onclick = run;
+$("args").onkeydown = e => { if (e.key === "Enter" && !e.ctrlKey && !running) run(); };
+$("showout").onclick = () => panel(false);
+$("showin").onclick = () => { panel(true); $("input").focus(); };
+$("grip").onpointerdown = e => {
+	const p = $("panel"), from = e.clientY, height = p.offsetHeight;
+	$("grip").setPointerCapture(e.pointerId);
+	$("grip").onpointermove = m => { p.style.height = Math.max(80, Math.min(innerHeight - 220, height + from - m.clientY)) + "px"; };
+	$("grip").onlostpointercapture = () => { $("grip").onpointermove = null; };
+};
+new ResizeObserver(() => draw()).observe($("edit"));
+addEventListener("focus", recheck);
+addEventListener("beforeunload", e => { if (docs.some(dirty)) e.preventDefault(); });
+
+(async () => {
+	let last = {};           /* 上次打开的文件 */
+	try { last = JSON.parse(localStorage.getItem("astra-code")) || {}; } catch { }
+	show(null);
+	const paths = last.open || [], now = last.now;
+	for (const p of paths) for (let d = parent(p); d.startsWith(HOME + "/"); d = parent(d)) expanded.add(d);
+	await loadTree();
+	for (const p of paths) await open(p);
+	const d = docs.find(d => d.path === now);
+	if (d) show(d);
+	if (paths.length && docs.length) say("");
+})();
+</script>
+</body>
+</html>
