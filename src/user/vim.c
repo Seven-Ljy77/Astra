@@ -14,7 +14,8 @@
  *   命令行    :w [文件]  :q  :q!  :wq  :x  :数字(跳到该行),  Esc 取消
  *
  * 实现要点:
- *   - 控制台切到原始模式(sys_consmode), 按键逐字节读取, 屏幕用ANSI转义序列绘制 (假设终端是80x24)
+ *   - 终端切到原始模式(sys_consmode), 按键逐字节读取, 屏幕用ANSI转义序列绘制
+ *   - 窗口大小向终端查询 (串口是80x24); 大小改变时收到SIGWINCH, 重画整个屏幕
  *   - 每次按键后整屏重绘: 先在内存里拼好一整屏, 再一次write输出
  *   - Esc和方向键共用前缀: 方向键是 "ESC [ A" 等。读到ESC后用sys_cons_wait等待最多1个时钟滴答,
  *     后续字节紧跟着到来就解析成方向键等键码(getkey), 否则是单独的Esc。因此插入模式里方向键只移动光标
@@ -23,9 +24,10 @@
  */
 #include "help.h"
 
-#define ROWS      24
-#define COLS      80
-#define TEXT_ROWS (ROWS - 1)   // 最后一行是状态栏/命令行
+#define MAXCOLS   500
+#define TEXT_ROWS (rows - 1)   // 最后一行是状态栏/命令行
+static int rows = 24, cols = 80;
+static volatile int resized;
 #define MAXLINES  2000
 #define LINELEN   256          // 每行最多LINELEN-1个字符
 
@@ -41,7 +43,7 @@ static int dirty;              // 有没有未保存的修改
 static char filename[MAXLEN_STR + 1];
 static char cmd[64];
 static int cmdlen;
-static char msg[COLS + 1];
+static char msg[MAXCOLS + 1];
 static char yank[LINELEN];
 static int yanklen = -1;       // -1表示剪贴板为空
 static char pending;           // 等待第二个字符的命令: 'd' 'y' 'g'
@@ -51,12 +53,25 @@ static char pending;           // 等待第二个字符的命令: 'd' 'y' 'g'
 static char ob[8192];
 static int olen;
 
+/* 写屏幕; 窗口大小改变的信号可能让一次write只写了一部分, 要接着写完 */
+static void emit(int n)
+{
+	int done = 0, w;
+	while (done < n && (w = (int)sys_write(STDOUT, n - done, ob + done)) > 0)
+		done += w;
+}
+
+static void flush(void)
+{
+	emit(olen);
+	olen = 0;
+}
+
 static void out(const char *s, int n)
 {
 	for (int i = 0; i < n; i++) {
 		if (olen == (int)sizeof(ob)) {
-			sys_write(STDOUT, olen, ob);
-			olen = 0;
+			flush();
 		}
 		ob[olen++] = s[i];
 	}
@@ -87,19 +102,12 @@ static char *itoa(int n, char *b) // b至少12字节
 	return b + i;
 }
 
-static void flush(void)
-{
-	if (olen > 0)
-		sys_write(STDOUT, olen, ob);
-	olen = 0;
-}
-
 static void set_msg(const char *a, const char *b, const char *c)
 {
 	int n = 0;
 	const char *parts[3] = {a, b, c};
 	for (int k = 0; k < 3; k++)
-		for (const char *p = parts[k]; p && *p && n < COLS; p++)
+		for (const char *p = parts[k]; p && *p && n < MAXCOLS; p++)
 			msg[n++] = *p;
 	msg[n] = '\0';
 }
@@ -125,7 +133,7 @@ static void clamp(void)
 	if (cy < rowoff) rowoff = cy;
 	if (cy >= rowoff + TEXT_ROWS) rowoff = cy - TEXT_ROWS + 1;
 	if (cx < coloff) coloff = cx;
-	if (cx >= coloff + COLS) coloff = cx - COLS + 1;
+	if (cx >= coloff + cols) coloff = cx - cols + 1;
 }
 
 static void draw(void)
@@ -136,7 +144,7 @@ static void draw(void)
 	for (int r = 0; r < TEXT_ROWS; r++) {
 		int l = rowoff + r;
 		if (l < nlines) {
-			for (int c = coloff; c < linelen[l] && c < coloff + COLS; c++) {
+			for (int c = coloff; c < linelen[l] && c < coloff + cols; c++) {
 				char ch = text[l][c];
 				if (ch == '\t')
 					ch = ' ';      // 制表符按一个空格显示
@@ -151,12 +159,12 @@ static void draw(void)
 	}
 
 	// 状态栏: 先拼到st里, 最多COLS-1列 (写满最后一列可能让终端自动换行并滚屏)
-	char st[COLS * 2];
+	char st[MAXCOLS * 2];
 	int n = 0;
-#define ST_ADD(str) for (const char *q_ = (str); *q_ && n < COLS - 1; q_++) st[n++] = *q_
+#define ST_ADD(str) for (const char *q_ = (str); *q_ && n < cols - 1; q_++) st[n++] = *q_
 	if (mode == CMDLINE) {
 		st[n++] = ':';
-		for (int i = 0; i < cmdlen && n < COLS - 1; i++)
+		for (int i = 0; i < cmdlen && n < cols - 1; i++)
 			st[n++] = cmd[i];
 	} else if (msg[0]) {
 		ST_ADD(msg);
@@ -171,7 +179,7 @@ static void draw(void)
 		ST_ADD(itoa(nlines, num));
 		ST_ADD(", col ");
 		ST_ADD(itoa(cx + 1, num));
-		while (n < COLS - 1)
+		while (n < cols - 1)
 			st[n++] = ' ';
 	}
 #undef ST_ADD
@@ -183,7 +191,7 @@ static void draw(void)
 	// 把光标放到正确的位置
 	outs("\033[");
 	if (mode == CMDLINE) {
-		outnum(ROWS);
+		outnum(rows);
 		outs(";");
 		outnum(cmdlen + 2);
 	} else {
@@ -422,6 +430,34 @@ enum {
 
 static int unget = -1;     // 读多了的一个字节, 下次getkey时先返回它
 
+static void on_resize(int sig)
+{
+	resized = 1;
+}
+
+/* 向终端查询窗口大小; 查不到时 (例如标准输入不是终端) 保持80x24 */
+static void query_size(void)
+{
+	int size = sys_ttyctl(STDIN, TTY_GWINSZ, 0);
+	if (size <= 0)
+		return;
+	rows = size >> 16;
+	cols = size & 0xffff;
+	if (rows < 2)
+		rows = 2;
+	if (cols > MAXCOLS)
+		cols = MAXCOLS;
+}
+
+/* 窗口大小变了: 重新查询, 清屏, 重画 */
+static void redraw(void)
+{
+	resized = 0;
+	query_size();
+	outs("\033[2J");
+	draw();
+}
+
 static int getch(void)
 {
 	if (unget >= 0) {
@@ -430,9 +466,14 @@ static int getch(void)
 		return c;
 	}
 	char c;
-	if (sys_read(STDIN, 1, &c) != 1)
-		quit(); // 输入结束
-	return (uint8)c;
+	for (;;) {
+		if (resized)
+			redraw();
+		if (sys_read(STDIN, 1, &c) == 1)
+			return (uint8)c;
+		if (!resized)
+			quit(); // 输入结束
+	}
 }
 
 /*
@@ -595,6 +636,8 @@ void main(int argc, char *argv[])
 	}
 
 	sys_consmode(1);
+	signal(SIGWINCH, on_resize);
+	query_size();
 	outs("\033[?1049h\033[2J"); // 切换到备用屏幕
 	for (;;) {
 		draw();

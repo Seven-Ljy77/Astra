@@ -303,13 +303,13 @@ static int host_allowed(void)
 	return strcmp(h, "localhost") == 0 || ip_parse(h, &ip);
 }
 
-static void show_page(int head)
+static void show_page(char *path, char *type, int head)
 {
 	file_stat_t st;
-	int fd = open_stat(PAGE, &st);
+	int fd = open_stat(path, &st);
 	if (fd < 0)
-		http_error("500 Missing " PAGE);
-	put_header("200 OK", "text/html; charset=utf-8");
+		http_error("500 Missing Page");
+	put_header("200 OK", type);
 	/* 不允许别的网站把编辑器嵌进自己的网页, 诱导用户点击 */
 	put("X-Frame-Options: DENY\r\nCache-Control: no-store\r\nContent-Length: ");
 	put_uint(st.size);
@@ -334,7 +334,9 @@ static void serve(netaddr_t *from)
 		http_error("403 Forbidden Host");
 	if (head || strcmp(m, "GET") == 0) {
 		if (strcmp(http_url, "/") == 0)
-			show_page(head);
+			show_page(PAGE, "text/html; charset=utf-8", head);
+		if (strcmp(http_url, "/term.js") == 0)
+			show_page("/lib/code/term.js", "text/javascript; charset=utf-8", head);
 		if (!head && strcmp(http_url, "/term") == 0)
 			term_serve(server_pid, from);
 		if ((p = under("/fs")) != NULL)

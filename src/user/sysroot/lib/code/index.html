@@ -101,6 +101,30 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #out button { font: inherit; color: var(--mark); text-decoration: underline; padding: 0; text-align: left; white-space: pre; }
 #input { resize: none; border: 0; background: transparent; color: var(--ink); outline: none; }
 
+/* 终端 (term.js) */
+#terms { display: flex; align-items: center; gap: 4px; margin-left: 12px; font-size: 13px; }
+#terms button { padding: 2px 8px; }
+#terms .pick[aria-selected=true] { box-shadow: inset 0 -2px var(--mark); color: var(--ink); }
+#terms .shut { padding: 2px 4px; margin-right: 8px; }
+#zoom { margin-left: 8px; color: var(--soft); font-size: 13px; }
+#panel.full { position: absolute; inset: 0; height: auto !important; background: var(--bg); z-index: 6; }
+main { position: relative; }
+#screens { flex: 1; min-height: 0; position: relative; }
+.term { --pad: 8px; position: absolute; inset: 0; overflow-y: scroll; overflow-x: hidden; padding: 0 var(--pad); font: 14px/18px var(--mono); font-variant-ligatures: none; white-space: pre; cursor: text; }
+.term div > div { height: 18px; overflow: hidden; }
+.term .keys { position: absolute; width: 2ch; height: 18px; border: 0; padding: 0; resize: none; overflow: hidden; opacity: 0; font: inherit; }
+.term .cursor { position: absolute; height: 18px; min-width: 1ch; box-shadow: inset 0 0 0 1px var(--ink); pointer-events: none; color: transparent; }
+.term:focus-within .cursor { background: var(--ink); color: var(--bg); }
+.term .w { display: inline-block; width: 2ch; overflow: hidden; vertical-align: top; }
+.term .b { font-weight: 700; }
+.term .f1 { color: var(--soft); } .term .f2 { color: #d0402b; } .term .f3 { color: #3d8b40; } .term .f4 { color: #a87a00; }
+.term .f5 { color: #3b73c4; } .term .f6 { color: #9b4fa8; } .term .f7 { color: #21878f; } .term .f8 { color: var(--ink); }
+.term .f9 { color: var(--com); } .term .f10 { color: #e8604a; } .term .f11 { color: #5aad5d; } .term .f12 { color: #c99a1e; }
+.term .f13 { color: #5e95e0; } .term .f14 { color: #bd73c9; } .term .f15 { color: #3fa9b1; } .term .f16 { color: var(--ink); }
+.term .inv { background: var(--ink); color: var(--bg); }
+.term .g1 { background: #000; } .term .g2 { background: #a83222; } .term .g3 { background: #2f6b32; } .term .g4 { background: #805d00; }
+.term .g5 { background: #2d579a; } .term .g6 { background: #773b82; } .term .g7 { background: #186369; } .term .g8 { background: #9aa8b8; }
+
 footer { grid-column: 1 / 3; display: flex; gap: 24px; padding: 3px 16px; background: var(--side); border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; min-height: 27px; }
 #message { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #message.bad { color: var(--mark); }
@@ -136,6 +160,7 @@ dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
 				<dt>Ctrl Enter</dt><dd>保存并运行</dd>
 				<dt>Ctrl 空格</dt><dd>显示补全，Tab 或回车选用</dd>
 				<dt>Ctrl /</dt><dd>注释或取消注释</dd>
+				<dt>终端</dt><dd>下面的“终端”页运行 Astra 的 sh，可以开多个</dd>
 				<dt>Tab、Shift Tab</dt><dd>增加、减少所选各行的缩进</dd>
 			</dl>
 		</div>
@@ -148,15 +173,20 @@ dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
 		<div class="heads" role="tablist">
 			<button id="showout" role="tab" aria-selected="true">输出</button>
 			<button id="showin" role="tab" aria-selected="false">输入</button>
+			<button id="showterm" role="tab" aria-selected="false">终端</button>
+			<div id="terms" hidden></div>
 			<span id="result" aria-live="polite"></span>
+			<button id="zoom" title="放大或还原下面这一块">放大</button>
 		</div>
 		<div id="out" tabindex="0" aria-label="程序的输出"></div>
 		<textarea id="input" hidden spellcheck="false" aria-label="标准输入" placeholder="程序从标准输入读到的内容，运行之前写在这里"></textarea>
+		<div id="screens" hidden></div>
 	</section>
 </main>
 <footer><span id="message" aria-live="polite"></span><span id="state"></span><span id="pos"></span></footer>
 <dialog id="dialog"><form method="dialog"><p id="question"></p><input id="answer" autocomplete="off" spellcheck="false"><div class="buttons"></div></form></dialog>
 
+<script src="term.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -863,11 +893,13 @@ async function remove(path, dir) {
 
 let running = null;      /* AbortController: 中断请求就会终止程序 */
 const END = /\n\[(?:compile (\d+) ms, )?run (\d+) ms, (?:exit (\d+)|stopped[^\]]*)\]\n$/;
-function panel(input) {
-	$("out").hidden = input;
-	$("input").hidden = !input;
-	$("showout").setAttribute("aria-selected", !input);
-	$("showin").setAttribute("aria-selected", input);
+function panel(which) {
+	for (const [name, tab, box] of [["out", "showout", "out"], ["in", "showin", "input"], ["term", "showterm", "screens"]]) {
+		$(box).hidden = which !== name;
+		$(tab).setAttribute("aria-selected", which === name);
+	}
+	$("terms").hidden = which !== "term";
+	$("result").hidden = which === "term";
 }
 /* 输出的一行; gcc和Python的错误位置做成可以点击的 */
 function printLine(d, text) {
@@ -884,7 +916,8 @@ async function run() {
 	const body = $("args").value.trim() + "\n" + $("input").value;
 	d.errors.clear();
 	draw();
-	panel(false);
+	panel("out");
+	$("panel").classList.remove("full");
 	$("out").replaceChildren();
 	$("result").textContent = "正在运行 " + base(d.path);
 	update();
@@ -948,8 +981,88 @@ document.addEventListener("keydown", e => {
 $("save").onclick = () => save();
 $("run").onclick = run;
 $("args").onkeydown = e => { if (e.key === "Enter" && !e.ctrlKey && !running) run(); };
-$("showout").onclick = () => panel(false);
-$("showin").onclick = () => { panel(true); $("input").focus(); };
+$("showout").onclick = () => panel("out");
+$("showin").onclick = () => { panel("in"); $("input").focus(); };
+$("showterm").onclick = () => { panel("term"); if (!terms.length) newTerm(); else pickTerm(term); };
+$("zoom").onclick = () => { $("zoom").textContent = $("panel").classList.toggle("full") ? "还原" : "放大"; if (term && !$("screens").hidden) term.screen.focus(); };
+
+/* ---- 终端 ---- */
+
+const terms = [];
+let term = null, termCount = 0;
+
+/* 窗口能放下几行几列; 终端看不见时量不出来, 保持原来的大小 */
+function fit(t) {
+	if (!t.box.offsetParent) return;
+	const probe = el("span", {textContent: "0".repeat(100)});
+	t.box.append(probe);
+	const cell = probe.getBoundingClientRect().width / 100;
+	probe.remove();
+	const cols = Math.max(20, Math.min(500, Math.floor((t.box.clientWidth - 16) / cell))), rows = Math.max(2, Math.floor(t.box.clientHeight / 18));
+	if (t.screen.resize(rows, cols)) t.sendSize();
+}
+
+function connect(t) {
+	const socket = t.socket = new WebSocket(`ws://${location.host}/term`), encoder = new TextEncoder();
+	socket.binaryType = "arraybuffer";
+	t.ended = false;
+	socket.onopen = () => { t.sendSize(); };
+	socket.onmessage = e => t.screen.write(new Uint8Array(e.data));
+	socket.onclose = () => {
+		t.ended = true;
+		t.screen.write(encoder.encode("\r\n\x1b[?1049l\x1b[?25h\x1b[0m[会话已结束，按回车重新打开]\r\n"));
+		recheck(); /* 终端里可能改过打开着的文件 */
+		loadTree();
+	};
+}
+
+function newTerm() {
+	const t = {box: el("div", {className: "term"}), name: ++termCount, ended: false};
+	const encoder = new TextEncoder();
+	t.screen = new Term(t.box, text => {
+		if (t.ended) {
+			if (text === "\r") { t.screen.reset(); connect(t); t.screen.resize(t.screen.rows, t.screen.cols); }
+			return;
+		}
+		if (t.socket.readyState !== WebSocket.OPEN) return;
+		const data = encoder.encode(text);
+		for (let i = 0; i < data.length; i += 4000) t.socket.send(data.subarray(i, i + 4000));
+	});
+	t.sendSize = () => { if (t.socket?.readyState === WebSocket.OPEN) t.socket.send(`${t.screen.rows} ${t.screen.cols}`); };
+	terms.push(t);
+	$("screens").append(t.box);
+	pickTerm(t);
+	connect(t);
+}
+
+function pickTerm(t) {
+	term = t;
+	for (const other of terms) other.box.hidden = other !== t;
+	drawTerms();
+	if (t) { fit(t); t.screen.focus(); }
+}
+
+function closeTerm(t) {
+	if (t.socket) { t.socket.onclose = null; t.socket.close(); }
+	t.box.remove();
+	const i = terms.indexOf(t);
+	terms.splice(i, 1);
+	if (term === t) pickTerm(terms[Math.min(i, terms.length - 1)] || null);
+	else drawTerms();
+	loadTree();
+}
+
+function drawTerms() {
+	$("terms").replaceChildren();
+	for (const t of terms) {
+		const pick = el("button", {className: "pick", textContent: t.name, onclick: () => pickTerm(t)});
+		pick.setAttribute("aria-selected", t === term);
+		$("terms").append(pick, el("button", {className: "shut", textContent: "×", title: "关闭终端 " + t.name, onclick: () => closeTerm(t)}));
+	}
+	$("terms").append(el("button", {textContent: "+", title: "新的终端", onclick: newTerm}));
+}
+
+new ResizeObserver(() => { if (term) fit(term); }).observe($("screens"));
 $("grip").onpointerdown = e => {
 	const p = $("panel"), from = e.clientY, height = p.offsetHeight;
 	$("grip").setPointerCapture(e.pointerId);
@@ -958,7 +1071,8 @@ $("grip").onpointerdown = e => {
 };
 new ResizeObserver(() => draw()).observe($("edit"));
 addEventListener("focus", recheck);
-addEventListener("beforeunload", e => { if (docs.some(dirty)) e.preventDefault(); });
+/* 有打开着的终端时也提醒: 关掉网页就结束了里面的程序 (Ctrl W 浏览器不让网页拦截) */
+addEventListener("beforeunload", e => { if (docs.some(dirty) || terms.some(t => !t.ended)) e.preventDefault(); });
 
 (async () => {
 	let last = {};           /* 上次打开的文件 */

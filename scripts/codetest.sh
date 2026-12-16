@@ -31,6 +31,7 @@ run() { req --data-binary "${2-}" "$url/run$1"; }
 summary() { tail -1 | sed 's/[0-9]* ms/N ms/g'; }
 
 check "the editor page" "$(req "$url/" | cmp - src/user/sysroot/lib/code/index.html && echo same)" same
+check "the terminal script of the page" "$(req "$url/term.js" | cmp - src/user/sysroot/lib/code/term.js && echo same)" same
 check "list a directory" "$(req "$url/fs/home" | python3 -I -c 'import json,sys; print([e["dir"] for e in json.load(sys.stdin) if e["name"] == "demo"])')" "[True]"
 check "read a file" "$(req "$url/fs/home/demo/sort.c" | cmp - src/user/sysroot/home/demo/sort.c && echo same)" same
 
