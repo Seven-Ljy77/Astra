@@ -154,12 +154,13 @@ asmcheck: identical (3540 bytes of .text, 917 source lines)
 ├── bin/     sh ls cat vim ... gcc
 ├── test/    test_1 ~ test_24
 │   ├── gcctest/  编译器测试用例 (c_*.c、err_*.c、multi_*.c、asm_*.s、check.h)
-│   └── pytest/   Python 解释器的测试程序与预期输出 (第 16 章)
+│   ├── pytest/   Python 解释器的测试程序与预期输出 (第 16 章)
+│   └── ref/      示例 C 程序的参照版本 *.ref (宿主机 GCC 编译, test_14 使用)
 ├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
 ├── lib/     crt0.s libc.c libm.c
 │   └── python/   用 Python 写的标准库模块 (第 16 章)
 ├── home/    用户的工作区, shell 从这里启动
-│   └── demo/     示例程序 (*.c、*.py) 以及 C 程序的参照版本 *.ref
+│   └── demo/     示例程序 (*.c、*.py)
 └── dev/     stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
@@ -203,7 +204,7 @@ QEMU 中的实测结果：14 个程序全部输出 `PASS`（共 694 项检查）
 - 链接错误报告的是生成的汇编的行号；
 - 超过 8 个参数并且有局部变量的函数，第 9 个以后参数的偏移算错（局部变量在链表中排在形参前面）。
 
-**test_14：与真正的 GCC 对比**。`/home/demo` 下的每个示例程序都由 `Makefile` 在宿主机上用 `riscv64-linux-gnu-gcc -O1` 编译一份参照版本 `/home/demo/<名字>.ref`，使用同样的 `libc.c`、`crt0.s` 和头文件。
+**test_14：与真正的 GCC 对比**。`/home/demo` 下的每个示例程序都由 `Makefile` 在宿主机上用 `riscv64-linux-gnu-gcc -O1` 编译一份参照版本 `/test/ref/<名字>.ref`，使用同样的 `libc.c`、`crt0.s` 和头文件。
 test_14 在 Astra 里用 `/bin/gcc` 编译同一份源码，用相同的参数和标准输入运行两个版本，要求退出码和全部输出完全相同（`bench` 输出的耗时除外）。QEMU 中的实测结果（大小是增加浮点数之后测得的）：
 
 | 示例 | 内容 | Astra gcc 大小 | GCC -O1 大小 | 输出 |

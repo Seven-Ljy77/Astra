@@ -114,10 +114,9 @@ DISK_PYTEST  = $(wildcard $(SYSROOT)/test/pytest/*)
 # 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
 HOST_GCC = $(TARGET)/host/gcc
 # 对比测试 (test_14): /home/demo下的每个程序再用宿主机上真正的riscv64 gcc编译一份 (同样的libc.c、crt0.s和头文件),
-# 放在磁盘的/home/demo/<名字>.ref; test_14在Astra里用/bin/gcc编译同一份源码, 比较两者的运行结果
+# 放在磁盘的/test/ref/<名字>.ref (不放进用户的工作区/home); test_14在Astra里用/bin/gcc编译同一份源码, 比较两者的运行结果
 DEMO_C   = $(wildcard $(SYSROOT)/home/demo/*.c)
 DEMO_REF = $(patsubst $(SYSROOT)/home/demo/%.c, $(TARGET)/ref/%.ref, $(DEMO_C))
-DISK_DEMO += $(DEMO_REF)
 REF_INC  = $(TARGET)/ref/include
 REF_CFLAGS = -O1 -std=gnu11 -w -mcmodel=medany -march=rv64gc -mabi=lp64d -mno-relax
 REF_CFLAGS += -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-stack-protector
@@ -190,6 +189,7 @@ else
 MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
 MKFS_FILES += -d include $(DISK_INCLUDE) -d lib $(DISK_LIB)
 MKFS_FILES += $(if $(DISK_HOME),-d home $(DISK_HOME)) $(if $(DISK_DEMO),-d home/demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
+MKFS_FILES += -d test/ref $(DEMO_REF)
 MKFS_FILES += -d lib/python $(DISK_PYLIB) -d lib/code $(DISK_CODE) -d test/pytest $(DISK_PYTEST)
 endif
 ifneq ($(filter 2 3,$(TEST)),)
