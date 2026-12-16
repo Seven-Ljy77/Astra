@@ -83,7 +83,7 @@
 | [十三 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；`O_TRUNC`、`O_APPEND`；原子的 `rename`（一个日志事务内完成，名字空间锁避免死锁） | `test_19` ~ `test_21`、断电实验 |
 | [十五 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP），不依赖硬件、可以在宿主机上测试；套接字以打开文件的形式提供；域名查询；`ping` `nslookup` `tftp` `wget` `httpd` `nc` `ifconfig` | `test_22`、`make nettest`、`cargo test` |
 | [十六 Python 解释器](extensions/16-python.md) | 从零编写的 `/bin/python`：语法分析、字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数、用 Python 写的标准库；同一份源码可以在宿主机上与 CPython 对比 | `test_23`、`make python-check` |
-| [十七 浏览器编辑器](extensions/17-code.md) | `/bin/code` 和它的编辑页面：在浏览器里编辑 Astra 的文件并编译运行；保存使用原子改名与校验和；与 `httpd` 共用 `http.c` | `make codetest` |
+| [十七 浏览器编辑器](extensions/17-code.md) | `/bin/code` 和它的编辑页面：在浏览器里编辑 Astra 的文件；保存使用原子改名与校验和；与 `httpd` 共用 `http.c` | `make codetest` |
 | [十八 伪终端与网页终端](extensions/18-pty-terminal.md) | 终端状态改为每个终端一份，增加伪终端与控制终端，挂断时发 `SIGHUP`；`code` 增加 WebSocket 终端，页面里的终端模拟器自己编写；`vim` 按窗口大小显示 | `test_24`、`make codetest` |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest / jobtest` 一条命令完成回归、lab 测试的标准输出比对、断电实验与按键测试；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 

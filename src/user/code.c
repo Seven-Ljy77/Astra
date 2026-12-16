@@ -2,7 +2,7 @@
  * 来源: 本项目原创，拓展十七（浏览器编辑器）。GPL v2。
  */
 /*
- * code: 在浏览器里编辑、运行Astra里的程序
+ * code: 在浏览器里编辑Astra的文件, 使用它的终端
  *   code [-p 端口]      默认端口81; 用 & 放到后台运行
  * 用 make run FWD=8080 启动时, 宿主机的浏览器打开 http://localhost:8081/
  *
@@ -12,19 +12,16 @@
  *   DELETE /fs路径       删除文件或空目录
  *   POST   /mkdir路径    新建目录
  *   POST   /rename路径   改名, 正文是新的路径; 不会覆盖已有的文件
- *   POST   /run路径      编译并运行, 正文第一行是参数, 其余是标准输入; 断开连接就终止程序
  *   GET    /term         升级为WebSocket, 打开一个终端 (见wsterm.c)
  *
  * 安全: 文件请求只能修改/home里的内容 (终端里的sh没有这个限制, 打开终端等于完整的控制权)。浏览器里的其他网站也能向localhost发请求, 用两个办法拒绝它们:
- *   - 修改和运行的请求必须带 X-Astra 头: 别的网站加上自定义的头时, 浏览器会先来询问, 这里不同意
+ *   - 修改文件的请求必须带 X-Astra 头: 别的网站加上自定义的头时, 浏览器会先来询问, 这里不同意
  *   - Host头必须是localhost或者IP地址: 防止别的网站把自己的域名解析成127.0.0.1来冒充同一个网站
  */
 #include "http.h"
 #include "wsterm.h"
 
 #define FILE_MAX (4 * 1024 * 1024)  // 能保存的最大文件
-#define RUN_TICKS 600               // 编译和运行各自最多60秒 (网页上可以随时停止)
-#define RUN_OUTPUT (256 * 1024)
 #define PAGE "/lib/code/index.html"
 
 static char new_path[MAXLEN_STR + 1];
@@ -244,54 +241,6 @@ static void rename_to(char *p)
 	done("204 No Content");
 }
 
-/* 正文: 第一行是参数 (用空格分开), 其余的内容存进临时文件作为标准输入 */
-static void run(char *p)
-{
-	static char line[1024];
-	static char *args[ELF_MAXARGS + 1];
-	char input[32], *name = p;
-	uint32 have = 0;
-	int n, argc = 1;
-	if (http_source_type(p) == 0)
-		http_error("400 Only .c And .py Files Can Be Run");
-	char c = 0;
-	while (http_body_read(&c, 1) > 0 && c != '\n') {
-		if (have == sizeof(line) - 1)
-			http_error("400 Too Many Arguments");
-		line[have++] = c;
-	}
-	for (char *s = p; *s; s++)
-		if (*s == '/')
-			name = s + 1;
-	args[0] = name;
-	for (char *s = line; *s;) {
-		if (*s == ' ') {
-			*s++ = 0;
-			continue;
-		}
-		if (argc == ELF_MAXARGS - 2) // python还要占用一个
-			http_error("400 Too Many Arguments");
-		args[argc++] = s;
-		while (*s && *s != ' ')
-			s++;
-		if (s - args[argc - 1] >= (int)ELF_MAXARG_LEN)
-			http_error("400 Argument Too Long");
-	}
-	http_temp_name(input, ".in");
-	int fd = (int)sys_open(input, OPEN_CREATE | OPEN_WRITE | OPEN_TRUNC);
-	if (fd < 0)
-		http_error("507 Cannot Create File");
-	while ((n = http_body_read(http_buf, sizeof(http_buf))) > 0)
-		if (sys_write(fd, n, http_buf) != (uint32)n)
-			break;
-	sys_close(fd);
-	/* 在源文件所在的目录里运行, 程序可以用相对路径打开旁边的文件 */
-	static char dir[MAXLEN_STR + 1];
-	memmove(dir, p, name - p);
-	sys_chdir(dir);
-	http_run_source(p, args, "-lm", input, RUN_TICKS, RUN_OUTPUT);
-}
-
 static int host_allowed(void)
 {
 	char *h = http_header("Host"), *colon;
@@ -369,10 +318,6 @@ static void serve(netaddr_t *from)
 	if ((p = under("/rename")) != NULL) {
 		check_writable(p);
 		rename_to(p);
-	}
-	if ((p = under("/run")) != NULL) {
-		check_writable(p);
-		run(p);
 	}
 	http_error("404 Not Found");
 }

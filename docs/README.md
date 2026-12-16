@@ -71,7 +71,7 @@ docs/
 | [14 引用说明](extensions/14-references.md) | 各拓展借鉴的资料与代码来源 | — | — | — | — |
 | [15 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP）；套接字；域名查询；`ping` `nslookup` `tftp` `wget` `httpd` `nc` `ifconfig` | `net/virtio_net.c` `net/net.c` `rust/src/net/` `user/ping.c` | 63 `socket` 64 `sendto` 65 `recvfrom` 66 `netinfo` 67 `bind` 68 `connect` 69 `listen` 70 `accept` 71 `shutdown` | `test_22`、`make nettest`、`cargo test` | `NET=0`（没有网卡）、`PCAP=1`（抓包）、`FWD=端口`（宿主机访问 httpd） |
 | [16 Python 解释器](extensions/16-python.md) | 从零编写的 `/bin/python`：字节码虚拟机、垃圾回收、任意精度整数、正确舍入的浮点数；用 Python 写的标准库 | `src/user/python/` `src/user/sysroot/lib/python/` | — | `test_23`、`make python-check`（与 CPython 逐字节对比） | — |
-| [17 浏览器编辑器](extensions/17-code.md) | `/bin/code`：用宿主机的浏览器编辑、编译、运行 Astra 里的程序；语法高亮、自动补全、自动缩进 | `src/user/code.c` `src/user/http.c` `src/user/sysroot/lib/code/` | — | `make codetest` | — |
+| [17 浏览器编辑器](extensions/17-code.md) | `/bin/code`：用宿主机的浏览器编辑 Astra 里的程序；语法高亮、自动补全、自动缩进 | `src/user/code.c` `src/user/http.c` `src/user/sysroot/lib/code/` | — | `make codetest` | — |
 | [18 伪终端与网页终端](extensions/18-pty-terminal.md) | 每个终端一份状态、伪终端主从两端、控制终端与挂断；WebSocket 服务端；自己编写的网页终端模拟器 | `lib/console.c` `lib/pty.c` `src/user/wsterm.c` `src/user/sysroot/lib/code/term.js` | 72 `openpty` 73 `ttyctl` | `test_24`、`make codetest` | — |
 
 章号按开发的先后排列。按主题查阅：

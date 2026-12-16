@@ -1,6 +1,6 @@
 #!/bin/bash
 # 来源: 本项目原创。GPL v2。
-# 浏览器编辑器 code 的服务端测试: 用 curl 代替网页, 检查读写文件、改名、运行程序和各种应当拒绝的请求;
+# 浏览器编辑器 code 的服务端测试: 用 curl 代替网页, 检查读写文件、改名和各种应当拒绝的请求;
 # 网页终端用 wsterm.py (WebSocket客户端), 最后检查结束后没有留下进程
 # 只使用本机的 127.0.0.1。用法: scripts/codetest.sh [make 参数...]; 需要 python3 和 curl
 cd "$(dirname "$0")/.." || exit 1
@@ -27,8 +27,6 @@ req() { curl -s -m 90 -H 'X-Astra: 1' "$@"; }                        # 返回正
 code() { req -o /dev/null -w '%{http_code}' --path-as-is "$@"; }     # 返回状态码
 etag() { req -I "$url/fs$1" | tr -d '\r' | sed -n 's/^ETag: //p'; }
 save() { printf '%s' "$1" > "$tmp/body"; code -X PUT --data-binary "@$tmp/body" "$url/fs$2" "${@:3}"; }
-run() { req --data-binary "${2-}" "$url/run$1"; }
-summary() { tail -1 | sed 's/[0-9]* ms/N ms/g'; }
 
 check "the editor page" "$(req "$url/" | cmp - src/user/sysroot/lib/code/index.html && echo same)" same
 check "the terminal script of the page" "$(req "$url/term.js" | cmp - src/user/sysroot/lib/code/term.js && echo same)" same
@@ -68,32 +66,12 @@ check "files outside /home cannot be changed" "$(save x /lib/libc.c) $(code -X D
 check ".. is refused" "$(save x /home/../x) $(save x /home/%2e%2e/x) $(code "$url/fs/home/../bin")" "400 400 400"
 check "a name that is too long is refused" "$(save x "/home/$(printf 'x%.0s' $(seq 60))")" 400
 check "changes without the X-Astra header are refused" \
-    "$(curl -s -m 20 -o /dev/null -w '%{http_code}' -X DELETE "$url/fs/home/big") $(curl -s -m 20 -o /dev/null -w '%{http_code}' -d '' "$url/run/home/demo/hello.c")" "403 403"
+    "$(curl -s -m 20 -o /dev/null -w '%{http_code}' -X DELETE "$url/fs/home/big") $(curl -s -m 20 -o /dev/null -w '%{http_code}' -X POST "$url/mkdir/home/no")" "403 403"
 check "another site asking for permission is refused" "$(curl -s -m 20 -o /dev/null -w '%{http_code}' -X OPTIONS -H 'Origin: http://evil.example' "$url/fs/home/big")" 501
 check "another host name is refused" "$(code -H 'Host: evil.example' "$url/fs/home") $(code -H 'Host: 1.2.3.4.evil.example:80' "$url/")" "403 403"
 
-# 运行
-check "run a C program" "$(run /home/demo/hello.c 'x y' | tr '\n' '|' | sed 's/[0-9]* ms/N ms/g')" \
-    "hello, world!|argv[0] = hello.c|argv[1] = x|argv[2] = y||[compile N ms, run N ms, exit 0]|"
-save $'import sys\nprint(sys.argv[1:], sys.stdin.read().split())\nprint(open("note.txt").read())\n' /home/t.py > /dev/null
-save 'next to it' /home/note.txt > /dev/null
-check "run a Python program: arguments, input, files next to it" "$(run /home/t.py $'p q\n1 2\n3' | head -3 | tr '\n' '|')" \
-    "['p', 'q'] ['1', '2', '3']|next to it||"
-save $'#include <math.h>\n#include <stdio.h>\nint main(void)\n{\n\tprintf("%.3f\\n", sqrt(2))\n\treturn 3;\n}\n' /home/t.c > /dev/null
-check "compile errors give the line" "$(run /home/t.c | head -1)" "/home/t.c:6:2: error: expected ';' before 'return'"
-save $'#include <math.h>\n#include <stdio.h>\nint main(void)\n{\n\tprintf("%.3f\\n", sqrt(2));\n\treturn 3;\n}\n' /home/t.c > /dev/null
-check "the math library and the exit code" "$(run /home/t.c | sed 's/[0-9]* ms/N ms/g' | tr '\n' '|')" "1.414||[compile N ms, run N ms, exit 3]|"
-save $'#include <stdio.h>\nint main(void)\n{\n\tfor (;;)\n\t\tputs("again and again");\n}\n' /home/loop.c > /dev/null
-check "endless output is stopped" "$(run /home/loop.c | summary)" "[compile N ms, run N ms, stopped: too slow or too much output]"
-save $'#include <unistd.h>\nint main(void)\n{\n\tfork();\n\tfor (;;)\n\t\t;\n}\n' /home/loop.c > /dev/null
-curl -s -m 2 -H 'X-Astra: 1' -d '' "$url/run/home/loop.c" > /dev/null   # 2秒后断开, 相当于点"停止"
-sleep 1
-qemu_send $'ps; echo\r'
-qemu_wait 'PID +PPID' 20
-sleep 1
-check "leaving stops the program and its children" "$(tr -d '\r' < $log | sed -n '/PID  *PPID/,$p' | grep -c 'loop\|\.http-')" 0
-check "no temporary files are left" "$(req "$url/fs/" | grep -c '"home"'; req "$url/fs/" | grep -c '\.http-')" $'1\n0'
-check "the editor still works" "$(run /home/demo/hello.c | head -1)" "hello, world!"
+check "there is no request that runs programs" "$(code -d '' "$url/run/home/demo/hello.c")" 404
+check "no temporary files are left" "$(req "$url/fs/" | grep -c '"home"'; req "$url/fs/" | grep -c '\.save')" $'1\n0'
 
 # 网页终端
 python3 -I scripts/wsterm.py $((fwd + 1)) test | tee test-logs/codetest.term.log

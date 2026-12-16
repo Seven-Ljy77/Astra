@@ -37,10 +37,6 @@ button:disabled { opacity: .5; cursor: default; }
 
 header { grid-column: 1 / 3; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--side); border-bottom: 1px solid var(--line); }
 h1 { font-size: 18px; font-weight: 400; letter-spacing: -.01em; margin-right: auto; }
-header label { color: var(--soft); display: flex; align-items: center; gap: 8px; }
-header input { width: 200px; background: var(--bg); border: 1px solid var(--line); padding: 4px 8px; font-family: var(--mono); font-size: 13px; }
-.main { background: var(--mark); color: var(--bg); padding: 5px 18px; }
-.main:focus-visible { outline-color: var(--ink); outline-offset: 2px; }
 .quiet { padding: 5px 10px; border: 1px solid var(--line); }
 
 /* 文件列表 */
@@ -56,7 +52,7 @@ nav ul { list-style: none; padding: 0; }
 .row:hover .act, .row:focus-within .act { opacity: 1; width: auto; padding: 3px 5px; }
 .row[aria-current=true] .name { color: var(--mark); }
 
-/* 中间: 标签页、编辑区、输出 */
+/* 中间: 标签页、编辑区、终端 */
 main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #tabs { display: flex; overflow-x: auto; background: var(--side); border-bottom: 1px solid var(--line); flex: none; }
 .tab { display: flex; align-items: center; border-right: 1px solid var(--line); font-family: var(--mono); font-size: 13px; }
@@ -67,13 +63,11 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #edit, #edit textarea { font: 14px/20px var(--mono); font-variant-ligatures: none; tab-size: 4; letter-spacing: 0; }
 #gutter { position: absolute; inset: 0 auto 0 0; width: 56px; color: var(--com); text-align: right; overflow: hidden; user-select: none; }
 #gutter div { height: 20px; padding-right: 14px; }
-#gutter .bad { color: var(--bg); background: var(--mark); }
 #gutter .cur { color: var(--ink); }
 #view { position: absolute; inset: 0 0 0 56px; overflow: hidden; pointer-events: none; }
 #code, #gutnum { position: absolute; top: 0; left: 0; min-width: 100%; will-change: transform; }
 #code div { height: 20px; white-space: pre; padding-left: 4px; }
 #code .cur { background: var(--now); }   /* 半透明: 下面是选中文字的底色 */
-#code .bad { text-decoration: underline wavy var(--mark); text-decoration-skip-ink: none; }
 #edit textarea { position: absolute; inset: 0 0 0 56px; width: calc(100% - 56px); height: 100%; padding: 0 0 0 4px; border: 0; resize: none; background: transparent; color: transparent; caret-color: var(--ink); white-space: pre; overflow: auto; outline: none; }
 #edit textarea::selection { background: var(--sel); color: transparent; }
 #view { z-index: 1; } #edit textarea { z-index: 0; }
@@ -94,19 +88,14 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #grip { position: absolute; inset: -4px 0 auto; height: 8px; cursor: ns-resize; z-index: 3; touch-action: none; }
 .heads { display: flex; align-items: center; padding: 0 8px; flex: none; }
 .heads button { padding: 6px 12px; color: var(--soft); }
-.heads button[aria-selected=true] { color: var(--ink); box-shadow: inset 0 -2px var(--mark); }
-#result { margin-left: auto; padding-right: 8px; color: var(--soft); font-size: 13px; }
-#out, #input { flex: 1; min-height: 0; overflow: auto; padding: 8px 20px; font: 13px/1.45 var(--mono); font-variant-ligatures: none; tab-size: 8; }
-#out { white-space: pre; }
-#out button { font: inherit; color: var(--mark); text-decoration: underline; padding: 0; text-align: left; white-space: pre; }
-#input { resize: none; border: 0; background: transparent; color: var(--ink); outline: none; }
+.heads .name { padding: 6px 12px; box-shadow: inset 0 -2px var(--mark); }
 
 /* 终端 (term.js) */
 #terms { display: flex; align-items: center; gap: 4px; margin-left: 12px; font-size: 13px; }
 #terms button { padding: 2px 8px; }
 #terms .pick[aria-selected=true] { box-shadow: inset 0 -2px var(--mark); color: var(--ink); }
 #terms .shut { padding: 2px 4px; margin-right: 8px; }
-#zoom { margin-left: 8px; color: var(--soft); font-size: 13px; }
+#zoom { margin-left: auto; color: var(--soft); font-size: 13px; }
 #panel.full { position: absolute; inset: 0; height: auto !important; background: var(--bg); z-index: 6; }
 main { position: relative; }
 #screens { flex: 1; min-height: 0; position: relative; }
@@ -135,15 +124,13 @@ dialog::backdrop { background: #0006; }
 dialog p { margin-bottom: 14px; overflow-wrap: anywhere; }
 dialog input { width: 100%; padding: 6px 10px; margin-bottom: 16px; background: var(--side); border: 1px solid var(--line); font-family: var(--mono); }
 dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
-@media (max-width: 760px) { body { grid-template-columns: 150px minmax(0, 1fr); } header input { width: 110px; } }
+@media (max-width: 760px) { body { grid-template-columns: 150px minmax(0, 1fr); } }
 </style>
 </head>
 <body>
 <header>
 	<h1>Astra Code</h1>
-	<label>参数 <input id="args" autocomplete="off" spellcheck="false"></label>
 	<button class="quiet" id="save" disabled>保存</button>
-	<button class="main" id="run" disabled>运行</button>
 </header>
 <nav aria-label="文件">
 	<div class="new"><button id="newfile">新建文件</button><button id="newdir">新建目录</button></div>
@@ -157,10 +144,9 @@ dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
 			<p>从左边打开一个文件，或者新建一个。保存后文件就在 Astra 的 /home 里，终端里马上能用。</p>
 			<dl>
 				<dt>Ctrl S</dt><dd>保存</dd>
-				<dt>Ctrl Enter</dt><dd>保存并运行</dd>
 				<dt>Ctrl 空格</dt><dd>显示补全，Tab 或回车选用</dd>
 				<dt>Ctrl /</dt><dd>注释或取消注释</dd>
-				<dt>终端</dt><dd>下面的“终端”页运行 Astra 的 sh，可以开多个</dd>
+				<dt>终端</dt><dd>在下面的终端里编译、运行程序，可以开多个</dd>
 				<dt>Tab、Shift Tab</dt><dd>增加、减少所选各行的缩进</dd>
 			</dl>
 		</div>
@@ -170,17 +156,12 @@ dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
 	</div>
 	<section id="panel">
 		<div id="grip"></div>
-		<div class="heads" role="tablist">
-			<button id="showout" role="tab" aria-selected="true">输出</button>
-			<button id="showin" role="tab" aria-selected="false">输入</button>
-			<button id="showterm" role="tab" aria-selected="false">终端</button>
-			<div id="terms" hidden></div>
-			<span id="result" aria-live="polite"></span>
-			<button id="zoom" title="放大或还原下面这一块">放大</button>
+		<div class="heads">
+			<span class="name">终端</span>
+			<div id="terms" role="tablist"></div>
+			<button id="zoom" title="放大或还原终端">放大</button>
 		</div>
-		<div id="out" tabindex="0" aria-label="程序的输出"></div>
-		<textarea id="input" hidden spellcheck="false" aria-label="标准输入" placeholder="程序从标准输入读到的内容，运行之前写在这里"></textarea>
-		<div id="screens" hidden></div>
+		<div id="screens"></div>
 	</section>
 </main>
 <footer><span id="message" aria-live="polite"></span><span id="state"></span><span id="pos"></span></footer>
@@ -327,7 +308,7 @@ function load(d, text) {
 	d.unit = m ? (m[1] === "\t" ? "\t" : " ".repeat(m[1].length === 2 ? 2 : 4)) : d.lang === PY ? "    " : "\t";
 	scan(d);
 }
-async function open(path, line, col) {
+async function open(path) {
 	let d = docs.find(d => d.path === path);
 	if (!d) {
 		try {
@@ -335,7 +316,7 @@ async function open(path, line, col) {
 			const text = parseText(await r.arrayBuffer());
 			d = docs.find(d => d.path === path);   /* 等待期间可能已经打开 */
 			if (!d) {
-				d = {path, lang: langOf(path), tag: r.headers.get("ETag"), errors: new Map(), args: "", ta: el("textarea", {spellcheck: false, wrap: "off", readOnly: !path.startsWith(HOME + "/")})};
+				d = {path, lang: langOf(path), tag: r.headers.get("ETag"), ta: el("textarea", {spellcheck: false, wrap: "off", readOnly: !path.startsWith(HOME + "/")})};
 				d.ta.setAttribute("aria-label", path);
 				d.ta.setAttribute("autocapitalize", "off");
 				load(d, text);
@@ -348,10 +329,9 @@ async function open(path, line, col) {
 		}
 	}
 	show(d);
-	if (line) goTo(line, col);
 }
 function show(d) {
-	if (doc) { doc.args = $("args").value; doc.top = doc.ta.scrollTop; doc.left = doc.ta.scrollLeft; doc.ta.remove(); }
+	if (doc) { doc.top = doc.ta.scrollTop; doc.left = doc.ta.scrollLeft; doc.ta.remove(); }
 	hidePop();
 	doc = d;
 	$("empty").hidden = !!d;
@@ -360,7 +340,6 @@ function show(d) {
 		$("view").before(d.ta);
 		d.ta.scrollTop = d.top || 0;
 		d.ta.scrollLeft = d.left || 0;
-		$("args").value = d.args;
 		d.ta.focus({preventScroll: true});
 		draw();
 	}
@@ -378,25 +357,6 @@ async function shut(d) {
 	if (doc === d) show(docs[i] || docs[i - 1] || null);
 	else { update(); remember(); }
 }
-function goTo(line, col) {
-	const text = doc.ta.value;
-	let at = 0;
-	for (let i = 1; i < line && at >= 0; i++) at = text.indexOf("\n", at) + 1 || -1;
-	if (at < 0) at = text.length;
-	/* 编译器的列按字节计算, 一个汉字占3列 */
-	let rest = (col || 1) - 1;
-	while (rest > 0 && at < text.length && text[at] !== "\n") {
-		const c = String.fromCodePoint(text.codePointAt(at));
-		rest -= new Blob([c]).size;
-		at += c.length;
-	}
-	doc.ta.focus({preventScroll: true});
-	doc.ta.setSelectionRange(at, at);
-	doc.ta.scrollTop = Math.max(0, (line - 1) * LH - doc.ta.clientHeight / 3);
-	draw();
-	place();
-}
-
 /* 标签、按钮与状态栏 */
 function update() {
 	$("tabs").replaceChildren(...docs.map(d => {
@@ -408,8 +368,6 @@ function update() {
 		return t;
 	}));
 	$("save").disabled = !doc || doc.ta.readOnly || !dirty(doc);
-	$("run").disabled = !running && (!doc || doc.ta.readOnly || !/\.(c|py)$/.test(doc.path));
-	$("run").textContent = running ? "停止" : "运行";
 	$("state").textContent = !doc ? "" : doc.ta.readOnly ? "只读" : dirty(doc) ? "未保存" : "已保存";
 	document.title = (doc ? (dirty(doc) ? "● " : "") + base(doc.path) + " – " : "") + "Astra Code";
 	place();
@@ -455,7 +413,6 @@ async function reload(d) {
 		const at = d.ta.selectionStart, top = d.ta.scrollTop;
 		load(d, text);
 		d.tag = r.headers.get("ETag");
-		d.errors.clear();
 		d.ta.setSelectionRange(at, at);
 		d.ta.scrollTop = top;
 		if (d === doc) draw();
@@ -498,11 +455,11 @@ function draw() {
 	const ta = doc.ta, first = Math.floor(ta.scrollTop / LH), count = Math.ceil(ta.clientHeight / LH) + 1;
 	const last = Math.min(doc.rows.length, first + count), code = [], nums = [];
 	for (let i = first; i < last; i++) {
-		const row = el("div", {}), cls = (i === doc.line ? "cur" : "") + (doc.errors.has(i) ? " bad" : "");
+		const row = el("div", {}), cls = i === doc.line ? "cur" : "";
 		for (const [c, text] of doc.rows[i].tokens) row.append(c ? el("span", {className: c, textContent: text}) : text);
 		row.className = cls;
 		code.push(row);
-		nums.push(el("div", {className: cls, textContent: i + 1, title: doc.errors.get(i) || ""}));
+		nums.push(el("div", {className: cls, textContent: i + 1}));
 	}
 	$("code").replaceChildren(...code);
 	$("view").style.inset = `0 ${ta.offsetWidth - ta.clientWidth}px ${ta.offsetHeight - ta.clientHeight}px 56px`;   /* 不盖住滚动条 */
@@ -547,7 +504,6 @@ function edit(from, to, text, a, b = a) {
 	place();
 }
 function changed() {
-	doc.errors.clear();
 	scan(doc);
 	const line = doc.ta.value.slice(0, doc.ta.selectionEnd).split("\n").length - 1;
 	doc.line = line;
@@ -889,75 +845,6 @@ async function remove(path, dir) {
 	}, `已删除 ${path}`);
 }
 
-/* ---- 运行 ---- */
-
-let running = null;      /* AbortController: 中断请求就会终止程序 */
-const END = /\n\[(?:compile (\d+) ms, )?run (\d+) ms, (?:exit (\d+)|stopped[^\]]*)\]\n$/;
-function panel(which) {
-	for (const [name, tab, box] of [["out", "showout", "out"], ["in", "showin", "input"], ["term", "showterm", "screens"]]) {
-		$(box).hidden = which !== name;
-		$(tab).setAttribute("aria-selected", which === name);
-	}
-	$("terms").hidden = which !== "term";
-	$("result").hidden = which === "term";
-}
-/* 输出的一行; gcc和Python的错误位置做成可以点击的 */
-function printLine(d, text) {
-	const m = text.match(/^(\/[^:]+):(\d+)(?::(\d+))?: error/) || text.match(/^\s+File "(\/[^"]+)", line (\d+)/);
-	if (!m) return $("out").append(text + "\n");
-	$("out").append(el("button", {textContent: text, onclick: () => open(m[1], +m[2], +m[3] || 1)}), "\n");
-	if (m[1] === d.path) d.errors.set(m[2] - 1, text);
-}
-async function run() {
-	if (running) return running.abort();
-	const d = doc;
-	if (!d || $("run").disabled || (dirty(d) && !await save(d)) || running) return;
-	const control = running = new AbortController();
-	const body = $("args").value.trim() + "\n" + $("input").value;
-	d.errors.clear();
-	draw();
-	panel("out");
-	$("panel").classList.remove("full");
-	$("out").replaceChildren();
-	$("result").textContent = "正在运行 " + base(d.path);
-	update();
-	let text = "", shown = 0, note = "";
-	const out = $("out");
-	const print = to => {
-		const follow = out.scrollHeight - out.scrollTop - out.clientHeight < 30;
-		for (let i; (i = text.indexOf("\n", shown)) >= 0 && i < to; shown = i + 1) printLine(d, text.slice(shown, i));
-		if (follow) out.scrollTop = out.scrollHeight;
-	};
-	try {
-		const r = await fetch("/run" + encode(d.path), {method: "POST", body, headers: {"X-Astra": "1"}, signal: control.signal, cache: "no-store"});
-		if (!r.ok) throw new Error(reason(r.status, r.statusText));
-		const reader = r.body.getReader(), decoder = new TextDecoder();
-		for (;;) {
-			const {done, value} = await reader.read();
-			if (done) break;
-			text += decoder.decode(value, {stream: true});
-			/* 以 "[" 开头的最后一行可能是服务端的总结, 等结束时再处理 */
-			const last = text.lastIndexOf("\n[");
-			print(last >= 0 && END.test(text.slice(last)) ? last : text.length - 1);
-		}
-	} catch (e) {
-		note = control.signal.aborted ? "已停止" : e instanceof TypeError ? "没有收到回应，请确认 Astra 和 code 仍在运行" : e.message;
-	}
-	const m = text.match(END);
-	if (m) {
-		text = text.slice(0, m.index);
-		const s = ms => ms < 1000 ? ms + " 毫秒" : (ms / 1000).toFixed(1) + " 秒";
-		note = m[1] && m[2] === "0" && m[3] !== "0" && /: error: /.test(text) ? "编译失败" : (m[1] ? `编译 ${s(m[1])}，` : "") + (m[3] ? `运行 ${s(m[2])}，退出码 ${m[3]}` : "时间太长或输出太多，已被终止");
-	}
-	print(text.length);
-	if (shown < text.length) printLine(d, text.slice(shown));
-	$("result").textContent = note || "运行没有完成";
-	running = null;
-	draw();
-	update();
-	loadTree();              /* 程序可能新建了文件 */
-}
-
 /* ---- 事件 ---- */
 
 $("edit").addEventListener("input", e => {
@@ -976,15 +863,9 @@ document.addEventListener("selectionchange", () => { if (doc && document.activeE
 document.addEventListener("keydown", e => {
 	if (!(e.ctrlKey || e.metaKey) || $("dialog").open) return;
 	if (e.key === "s") { e.preventDefault(); if (doc && dirty(doc)) save(); }
-	if (e.key === "Enter") { e.preventDefault(); if (!running) run(); }
 });
 $("save").onclick = () => save();
-$("run").onclick = run;
-$("args").onkeydown = e => { if (e.key === "Enter" && !e.ctrlKey && !running) run(); };
-$("showout").onclick = () => panel("out");
-$("showin").onclick = () => { panel("in"); $("input").focus(); };
-$("showterm").onclick = () => { panel("term"); if (!terms.length) newTerm(); else pickTerm(term); };
-$("zoom").onclick = () => { $("zoom").textContent = $("panel").classList.toggle("full") ? "还原" : "放大"; if (term && !$("screens").hidden) term.screen.focus(); };
+$("zoom").onclick = () => { $("zoom").textContent = $("panel").classList.toggle("full") ? "还原" : "放大"; term?.screen.focus(); };
 
 /* ---- 终端 ---- */
 
@@ -1085,6 +966,8 @@ addEventListener("beforeunload", e => { if (docs.some(dirty) || terms.some(t => 
 	const d = docs.find(d => d.path === now);
 	if (d) show(d);
 	if (paths.length && docs.length) say("");
+	newTerm();
+	doc?.ta.focus({preventScroll: true});   /* 正在编辑时不把焦点抢走 */
 })();
 </script>
 </body>
