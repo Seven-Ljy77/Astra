@@ -180,13 +180,14 @@ const stars = {
 	shell:   ["Shell", 150, 100, 956, "支持管道、重定向、行编辑、Tab 补全和作业控制，Ctrl-Z 停下的任务可以用 fg 和 bg 恢复。", "cat /home/demo/hello.c | grep main"],
 	gcc:     ["C 编译器", 335, 52, 9549, "在 Astra 里直接编译 C 程序，从预处理、代码生成到汇编都由自己完成，支持浮点数和数学库。", "gcc /home/demo/orbit.c -o orbit -lm"],
 	python:  ["Python", 505, 92, 12832, "从零编写的 Python 解释器，有字节码虚拟机、垃圾回收和任意精度整数。", "python /home/demo/mandel.py"],
-	syscall: ["系统调用", 325, 236, 2593, "用户程序进入内核的唯一入口。传来的参数都要检查，错误的指针不会让内核崩溃。", "uname"],
-	proc:    ["进程", 160, 318, 2930, "多级反馈队列调度，支持线程、信号和进程组，交互程序能及时得到处理器。", "ps"],
+	code:    ["网页编辑器", 552, 172, 2251, "在宿主机的浏览器里编辑 Astra 的文件。页面下方是真正的终端，经内核的伪终端运行 sh、vim 和 Python。启动后打开 http://localhost:8001/ 。", "code . &"],
+	syscall: ["系统调用", 325, 236, 2674, "用户程序进入内核的唯一入口。传来的参数都要检查，错误的指针不会让内核崩溃。", "uname"],
+	proc:    ["进程", 160, 318, 2982, "多级反馈队列调度，支持线程、信号和进程组，交互程序能及时得到处理器。", "ps"],
 	mem:     ["内存", 270, 428, 1849, "写时复制与懒分配：fork 时不复制数据，页面到真正用到时才分配。", "free"],
-	fs:      ["文件系统", 435, 366, 4684, "带日志的文件系统。写到一半突然断电，重启后仍处于完整的状态。", "df"],
+	fs:      ["文件系统", 435, 366, 4706, "带日志的文件系统。写到一半突然断电，重启后仍处于完整的状态。", "df"],
 	net:     ["网络", 560, 286, 3678, "virtio 网卡驱动，加上用 Rust 编写的 ARP、IP、ICMP、UDP 和 TCP。你正在使用它。", "ping 10.0.2.2"],
 };
-const links = ["shell-syscall", "gcc-syscall", "python-syscall", "syscall-proc", "syscall-fs", "syscall-net", "proc-mem", "fs-mem"];
+const links = ["shell-syscall", "gcc-syscall", "python-syscall", "code-syscall", "syscall-proc", "syscall-fs", "syscall-net", "proc-mem", "fs-mem"];
 
 const NS = "http://www.w3.org/2000/svg";
 function draw(parent, tag, attrs, text) {
@@ -223,7 +224,8 @@ for (const key in stars) {
 	draw(g, "path", {d: `M0 ${-r}L${q} ${-q}L${r} 0L${q} ${q}L0 ${r}L${-q} ${q}L${-r} 0L${-q} ${-q}Z`});
 	/* 标签避开连线: 默认在右上方 */
 	const at = key === "syscall" || key === "proc" ? {x: -r - 14, y: 7, "text-anchor": "end"}
-		: key === "mem" ? {x: 0, y: r + 26, "text-anchor": "middle"} : {x: r + 12, y: -9};
+		: key === "mem" ? {x: 0, y: r + 26, "text-anchor": "middle"}
+		: key === "code" ? {x: 0, y: -r - 12, "text-anchor": "middle"} : {x: r + 12, y: -9};
 	draw(g, "text", at, name);
 	g.onclick = () => pick(key);
 	g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(key); } };
