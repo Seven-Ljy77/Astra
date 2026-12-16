@@ -10,7 +10,7 @@
 :root {
 	--sky: #e6edf3; --panel: #f5f8fa; --ink: #15294a; --soft: #4a5f7d; --line: #a9bacb; --mark: #c33d26;
 	--sans: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-	--mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+	--mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", monospace;
 	color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -56,6 +56,21 @@ svg { display: block; width: 100%; height: auto; }
 .cmd { font-size: 14px; overflow-x: auto; white-space: pre; }
 .cmd::before { content: "$ "; color: var(--mark); }
 
+/* 实时状态 */
+.now { border-top: 1px solid var(--line); padding: 48px 0; }
+.now > p { margin: 8px 0 24px; color: var(--soft); }
+.now code { color: var(--ink); font-size: .9em; }
+.facts { display: flex; flex-wrap: wrap; gap: 16px 48px; margin-bottom: 24px; }
+.facts dt { color: var(--soft); font-size: 14px; }
+.facts dd { margin: 0; font-size: 22px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.procs { background: var(--panel); padding: 8px 24px 16px; overflow-x: auto; min-height: 354px; }   /* 预留8行: 运行示例时会多出3个进程 */
+table { border-collapse: collapse; width: 100%; font-size: 14px; white-space: nowrap; }
+th { font-weight: 400; color: var(--soft); border-bottom: 1px solid var(--line); }
+th, td { text-align: right; padding: 6px 0 6px 24px; font-variant-numeric: tabular-nums; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; font-family: var(--mono); }
+th:first-child { font-family: inherit; }
+tr.new td { color: var(--mark); }
+
 /* 磁盘上的文件 */
 .disk { border-top: 1px solid var(--line); padding: 48px 0; }
 .disk > p { margin: 8px 0 24px; color: var(--soft); }
@@ -64,8 +79,15 @@ svg { display: block; width: 100%; height: auto; }
 .files button { background: none; border: 0; text-align: left; padding: 8px 20px; font: 14px/1.6 var(--mono); cursor: pointer; white-space: nowrap; }
 .files button:hover { color: var(--mark); }
 .files button[aria-pressed=true] { color: var(--mark); box-shadow: inset 3px 0 var(--mark); }
-.info { padding: 12px 24px; color: var(--soft); font-size: 14px; border-bottom: 1px solid var(--line); min-height: 49px; }
-#text { height: 400px; overflow: auto; padding: 18px 24px; font-size: 13px; line-height: 1.6; tab-size: 4; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 24px; border-bottom: 1px solid var(--line); min-height: 56px; }
+.info { color: var(--soft); font-size: 14px; }
+#run { flex: none; background: var(--mark); color: var(--panel); border: 0; padding: 5px 16px; font-size: 14px; cursor: pointer; }
+#run:disabled { opacity: .55; cursor: default; }
+.reader > div { min-width: 0; }
+.result { border-top: 1px solid var(--line); }
+.result .info { padding: 12px 24px 0; }
+#out { max-height: 560px; min-height: 60px; overflow: auto; padding: 8px 24px 18px; font-size: 13px; line-height: 1.4; }
+#text { height: 340px; overflow: auto; padding: 18px 24px; font-size: 13px; line-height: 1.6; tab-size: 4; }
 footer { border-top: 1px solid var(--line); padding-top: 24px; color: var(--soft); font-size: 14px; }
 footer p { max-width: none; }
 
@@ -110,14 +132,36 @@ footer p { max-width: none; }
 		</div>
 	</section>
 
+	<section class="now">
+		<h2>此刻的 Astra</h2>
+		<p>每秒向内核询问一次。在 Astra 的终端里输入 <code>sleep 30 &amp;</code>，它会出现在下面。</p>
+		<dl class="facts">
+			<div><dt>已运行</dt><dd id="uptime">–</dd></div>
+			<div><dt>内存已用</dt><dd id="memory">–</dd></div>
+			<div><dt>进程</dt><dd id="count">–</dd></div>
+			<div><dt>写时复制</dt><dd id="cow">–</dd></div>
+			<div><dt>懒分配</dt><dd id="lazy">–</dd></div>
+		</dl>
+		<div class="procs">
+			<table>
+				<thead><tr><th>程序</th><th>进程号</th><th>父进程</th><th>状态</th><th>调度级别</th><th>CPU 时间</th><th>地址空间</th></tr></thead>
+				<tbody id="procs"></tbody>
+			</table>
+		</div>
+	</section>
+
 	<section class="disk">
-		<h2>从 Astra 的磁盘读一个文件</h2>
-		<p>选择一个示例程序，浏览器会向 httpd 请求它的源码。这些程序都可以在 Astra 里编译或运行。</p>
+		<h2>在 Astra 里运行一个程序</h2>
+		<p>源码从 Astra 的磁盘读出。点击运行后，Astra 用自己的 C 编译器编译它，再把程序的输出发回来。</p>
 		<div class="reader">
 			<div class="files" id="files"></div>
 			<div>
-				<div class="info" id="info" aria-live="polite"></div>
+				<div class="bar"><div class="info" id="info" aria-live="polite"></div><button id="run" disabled>运行</button></div>
 				<pre id="text" tabindex="0" aria-label="文件内容"></pre>
+				<div class="result" id="result" hidden>
+					<div class="info" id="summary" aria-live="polite"></div>
+					<pre id="out" tabindex="0" aria-label="程序的输出"></pre>
+				</div>
 			</div>
 		</div>
 	</section>
@@ -208,11 +252,49 @@ async function ping() {
 }
 $("again").onclick = ping;
 
+/* 每秒读取一次系统状态; 页面在后台时暂停 */
+const states = {r: "就绪", R: "运行", S: "睡眠", Z: "已结束", T: "停止"};
+let known = null;   /* 上一次见过的进程号, 新出现的用红色标出 */
+async function watch() {
+	if (!document.hidden) {
+		try {
+			const r = await fetch("/api/status", {cache: "no-store"});
+			if (!r.ok) throw 0;
+			const s = await r.json(), sec = Math.floor(s.uptime / 10), n = x => x.toLocaleString("en");
+			$("uptime").textContent = sec < 60 ? sec + " 秒" : `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
+			$("memory").textContent = `${((s.mem_total - s.mem_free) / 1024).toFixed(1)} / ${(s.mem_total / 1024).toFixed(0)} MB`;
+			$("count").textContent = s.procs.length;
+			$("cow").textContent = n(s.cow_faults) + " 次";
+			$("lazy").textContent = n(s.lazy_faults) + " 次";
+			$("procs").replaceChildren(...s.procs.map(p => {
+				const tr = document.createElement("tr");
+				for (const v of [p.name, p.pid, p.ppid, states[p.state] || p.state, p.prio, (p.cpu / 10).toFixed(1) + " 秒", n(p.vsz) + " KB"])
+					tr.insertCell().textContent = v;
+				if (known && !known.has(p.pid)) tr.className = "new";
+				return tr;
+			}));
+			known = new Set(s.procs.map(p => p.pid));
+		} catch {
+			const td = document.createElement("td"), tr = document.createElement("tr");
+			td.colSpan = 7;
+			td.textContent = "没有收到回应。请确认 Astra 和 httpd 仍在运行。";
+			tr.append(td);
+			$("procs").replaceChildren(tr);
+			known = null;
+		}
+	}
+	setTimeout(watch, 1000);
+}
+
 /* 读取 /home/demo 下的示例: 请求的地址相对于本页 (demo/...), 所以httpd从 / 或 /home 启动都可以 */
 const demos = {"hello.c": "", "mandel.c": "", "orbit.c": " -lm", "sort.c": "", "life.c": "", "signal.c": "", "mandel.py": ""};
-let latest = "";
+let latest = "", turn = 0;   /* turn: 每次选择文件加1, 用来丢弃之前的请求的结果 */
 async function show(name) {
 	latest = name;
+	const mine = ++turn;
+	$("result").hidden = true;
+	$("run").disabled = true;
+	$("run").textContent = name.endsWith(".py") ? "运行" : "编译并运行";
 	for (const b of $("files").children) b.setAttribute("aria-pressed", b.textContent === name);
 	const path = "/home/demo/" + name;
 	if (!served) {
@@ -235,21 +317,56 @@ async function show(name) {
 		info = "读取失败";
 		text = "没有收到回应。请确认 Astra 和 httpd 仍在运行。";
 	}
-	if (latest !== name) return;   /* 期间又选了别的文件 */
+	if (turn !== mine) return;   /* 期间又选了别的文件 */
 	$("info").textContent = info;
 	if (info.startsWith(path)) {
 		const run = name.endsWith(".py") ? "python " + path : `gcc ${path} -o ${name.slice(0, -2)}${demos[name]}`;
-		$("info").append("。试试：", Object.assign(document.createElement("code"), {textContent: run}));
+		$("run").disabled = false;
+		$("info").append("。在终端里：", Object.assign(document.createElement("code"), {textContent: run}));
 	}
 	$("text").textContent = text;
 	$("text").scrollTop = 0;
 }
+/* 请Astra编译并运行当前的示例, 输出到达多少就显示多少; 最后一行是httpd写的总结 */
+async function run() {
+	const name = latest, mine = turn;
+	$("run").disabled = true;
+	$("result").hidden = false;
+	$("summary").textContent = name.endsWith(".py") ? "正在运行……" : "正在编译……";
+	$("out").textContent = "";
+	let text = "", failed = "";
+	try {
+		const r = await fetch("/api/run/" + name, {method: "POST", cache: "no-store"});
+		if (!r.ok) throw 0;
+		const reader = r.body.getReader(), decoder = new TextDecoder();
+		for (;;) {
+			const {done, value} = await reader.read();
+			if (turn !== mine) return void reader.cancel();   /* 已经选了别的文件 */
+			if (done) break;
+			text += decoder.decode(value, {stream: true});
+			$("out").textContent = text;
+		}
+	} catch {
+		failed = "运行没有完成。请确认 Astra 和 httpd 仍在运行。";
+	}
+	if (turn !== mine) return;
+	const m = text.match(/\n\[(?:compile (\d+) ms, )?run (\d+) ms, (?:exit (\d+)|stopped[^\]]*)\]\n$/);
+	if (m) {
+		$("out").textContent = text.slice(0, m.index);
+		$("summary").textContent = (m[1] ? `编译用时 ${m[1]} 毫秒，` : "") + `运行用时 ${m[2]} 毫秒，` + (m[3] ? `退出码 ${m[3]}` : "时间太长或输出太多，已被终止");
+	} else
+		$("summary").textContent = failed || "运行没有完成。";
+	$("run").disabled = false;
+}
+$("run").onclick = run;
 for (const name in demos) {
 	const b = document.createElement("button");
 	b.textContent = name;
 	b.onclick = () => show(name);
 	$("files").append(b);
 }
+if (served) watch();
+else document.querySelector(".now").hidden = true;
 ping().then(() => show("hello.c"));
 </script>
 </body>

@@ -7,6 +7,9 @@
  *   httpd [-p 端口] [目录]      默认端口80, 当前目录; 用 & 放到后台运行
  * 目录里有index.html时返回它, 否则列出目录的内容。
  * 每个连接fork一个子进程处理, 一个慢的客户不会挡住其他人。每个连接只回答一个请求 (HTTP/1.0)。
+ * 另外有两个地址不对应文件, 供欢迎页 /home/Astra.html 使用:
+ *   GET  /api/status        系统状态 (JSON): 运行时间、内存、磁盘、进程列表
+ *   POST /api/run/示例名    编译并运行/home/demo里的一个示例, 边运行边返回输出; 只接受固定的几个
  * 用 make run FWD=8080 启动时, 宿主机的浏览器可以打开 http://localhost:8080/
  */
 #include "help.h"
@@ -17,6 +20,10 @@ static char buf[4096], path[512];
 static char page[4096];
 static uint32 page_len;
 static int conn;
+
+/* 同时最多运行RUN_MAX个示例: 管道里放着这么多个字节, 运行前取走一个, 结束后放回 */
+#define RUN_MAX 2
+static uint32 gate[2];
 
 static void flush(void)
 {
@@ -184,6 +191,193 @@ static int confine(char *s)
 	return s[0] == '/';
 }
 
+static void put_json(char *s)
+{
+	put("\"");
+	for (; *s; s++) {
+		char c[2] = {*s, 0};
+		put(*s == '"' ? "\\\"" : *s == '\\' ? "\\\\" : *s < ' ' ? "?" : c);
+	}
+	put("\"");
+}
+
+static void field(char *name, uint32 n)
+{
+	put(",\"");
+	put(name);
+	put("\":");
+	put_uint(n);
+}
+
+/* 系统状态; 内存与磁盘的单位是KB, 时间的单位是滴答 (0.1秒) */
+static void status(int head)
+{
+	static char *states[] = {"", "r", "R", "S", "Z", "T"}; // 与ps相同
+	utsname_t u;
+	memstat_t m;
+	statfs_t d;
+	procinfo_t p;
+	put_header("200 OK", "application/json");
+	put("Cache-Control: no-store\r\n\r\n");
+	if (head)
+		finish();
+	if (sys_uname(&u) != 0 || sys_memstat(&m) != 0 || sys_statfs(&d) != 0)
+		finish();
+	put("{\"release\":");
+	put_json(u.release);
+	field("ncpu", u.ncpu);
+	field("uptime", (uint32)sys_uptime());
+	field("mem_total", (m.total_kernel_pages + m.total_user_pages) * 4);
+	field("mem_free", (m.free_kernel_pages + m.free_user_pages) * 4);
+	field("cow_faults", (uint32)m.cow_faults);
+	field("lazy_faults", (uint32)m.lazy_faults);
+	field("disk_total", d.total_blocks * (d.block_size / 1024));
+	field("disk_free", d.free_blocks * (d.block_size / 1024));
+	put(",\"procs\":[");
+	int self = (int)sys_getpid(), first = 1;
+	for (uint32 slot = 0; sys_procinfo(slot, &p) == 0; slot++) {
+		if (p.pid == 0 || p.pid == self) // 不列出正在回答这个请求的进程
+			continue;
+		put(first ? "{\"name\":" : ",{\"name\":");
+		first = 0;
+		put_json(p.name[0] ? p.name : "(init)");
+		put(",\"state\":");
+		put_json(p.state >= 0 && p.state <= 5 ? states[p.state] : "?");
+		field("pid", (uint32)p.pid);
+		field("ppid", (uint32)p.ppid);
+		field("prio", (uint32)p.prio);
+		field("cpu", (uint32)p.cpu_ticks);
+		field("vsz", (uint32)(p.vsz_pages * 4));
+		put("}");
+	}
+	put("]}\n");
+	finish();
+}
+
+#define RUN_TICKS 100        // 编译和运行各自最多10秒
+#define RUN_OUTPUT 65536     // 最多返回的输出
+
+static uint32 now_ms(void) { return (uint32)(rdtime() / 10000); }
+
+/*
+ * 运行一个程序, 把它的输出边读边发给浏览器; 返回退出码, 超时或输出太多返回-1
+ * 程序在自己的进程组里, 这样能连同它创建的子进程一起终止;
+ * 读管道不能设置超时, 所以另有一个进程负责计时 (也在自己的组里: httpd被终止时它仍然会结束这个程序)
+ */
+static int run(char **args)
+{
+	uint32 fds[2], code = 0, sent = 0;
+	if (sys_pipe(fds) != 0)
+		return 127;
+	int pid = (int)sys_fork();
+	if (pid == 0) {
+		uint32 in[2];
+		sys_setpgid(0, 0);
+		sys_dup2(fds[1], STDOUT);
+		sys_dup2(fds[1], STDERR);
+		sys_close(fds[0]);
+		sys_close(fds[1]);
+		sys_close(gate[0]);
+		sys_close(gate[1]);
+		sys_close(conn);
+		if (sys_pipe(in) == 0) { // 标准输入立即结束, 不与shell争抢键盘
+			sys_dup2(in[0], STDIN);
+			sys_close(in[0]);
+			sys_close(in[1]);
+		}
+		sys_exec(args[0], args);
+		sys_exit(127);
+	}
+	sys_close(fds[1]);
+	if (pid < 0) {
+		sys_close(fds[0]);
+		return 127;
+	}
+	sys_setpgid(pid, pid); // 父子都设置: 不论谁先运行, 下面终止进程组时它已经建立
+	int timer = (int)sys_fork();
+	if (timer == 0) {
+		sys_setpgid(0, 0);
+		sys_close(fds[0]);
+		sys_close(gate[0]);
+		sys_close(gate[1]);
+		sys_close(conn);
+		sys_sleep(RUN_TICKS);
+		sys_kill(-pid, SIGKILL);
+		sys_exit(0);
+	}
+	uint64 start = sys_uptime();
+	int n, ok = timer > 0; // 没有计时的进程就不运行
+	while (ok && (n = (int)sys_read(fds[0], sizeof(buf), buf)) > 0) {
+		sent += n;
+		ok = sent <= RUN_OUTPUT && sys_write(conn, n, buf) == (uint32)n; // 写失败: 浏览器已经离开
+	}
+	if (!ok)
+		sys_kill(-pid, SIGKILL);
+	sys_close(fds[0]);
+	sys_waitpid(pid, &code, 0);
+	if (timer > 0) {
+		sys_kill(timer, SIGKILL);
+		sys_waitpid(timer, NULL, 0);
+	}
+	return !ok || (code == 128 + SIGKILL && sys_uptime() - start >= RUN_TICKS) ? -1 : (int)code;
+}
+
+static void run_demo(char *name)
+{
+	static char *demos[] = {"hello.c", "mandel.c", "orbit.c", "sort.c", "life.c", "signal.c", "mandel.py"};
+	uint32 i = 0, n = sizeof(demos) / sizeof(demos[0]);
+	while (i < n && strcmp(name, demos[i]) != 0)
+		i++;
+	if (i == n)
+		error("404 Not Found");
+	static char src[80] = "/home/demo/", out[24] = "/.httpd-";
+	strcpy(src + strlen(src), demos[i]);
+	int pid = (int)sys_getpid(), len = strlen(out), code = 0;
+	for (int k = 1000000; k > 0; k /= 10) // 每次运行用不同的文件名
+		out[len++] = (char)('0' + pid / k % 10);
+
+	char token;
+	if (sys_read(gate[0], 1, &token) != 1)
+		error("503 Service Unavailable");
+	put_header("200 OK", "text/plain; charset=utf-8");
+	put("Cache-Control: no-store\r\n\r\n");
+	flush();
+	uint32 t0 = now_ms(), t1 = t0;
+	int python = strcmp(src + strlen(src) - 3, ".py") == 0;
+	if (python) {
+		char *args[] = {"/bin/python", src, NULL};
+		code = run(args);
+	} else {
+		char *cc[] = {"/bin/gcc", src, "-o", out, strcmp(name, "orbit.c") == 0 ? "-lm" : NULL, NULL}, *args[] = {out, NULL};
+		code = run(cc);
+		t1 = now_ms();
+		if (code == 0)
+			code = run(args);
+		sys_unlink(out);
+	}
+	uint32 t2 = now_ms();
+	sys_write(gate[1], 1, &token); // 先归还, 下面发送失败时进程会直接退出
+
+	/* 最后一行是总结 */
+	put("\n[");
+	if (!python) {
+		put("compile ");
+		put_uint(t1 - t0);
+		put(" ms, ");
+	}
+	put("run ");
+	put_uint(t2 - t1);
+	put(" ms, ");
+	if (code < 0)
+		put("stopped: too slow or too much output");
+	else {
+		put("exit ");
+		put_uint((uint32)code);
+	}
+	put("]\n");
+	finish();
+}
+
 static void serve(netaddr_t *from)
 {
 	/* 读请求直到空行; 一个只连接不说话的客户最多占用10秒 */
@@ -207,14 +401,19 @@ static void serve(netaddr_t *from)
 		error("400 Bad Request");
 	*url++ = 0;
 	*stop = 0;
-	fprintf(STDOUT, "%s %s %s\n", ip_str(from->ip, ip), buf, url);
+	if (strcmp(url, "/api/status") != 0) // 欢迎页每秒请求一次, 不打印
+		fprintf(STDOUT, "%s %s %s\n", ip_str(from->ip, ip), buf, url);
 	int head = strcmp(buf, "HEAD") == 0;
+	if (strcmp(buf, "POST") == 0 && strncmp(url, "/api/run/", 9) == 0)
+		run_demo(url + 9);
 	if (!head && strcmp(buf, "GET") != 0)
 		error("501 Not Implemented");
 	if (!decode(url) || strlen(url) > 400)
 		error("400 Bad Request");
 	if (!confine(url))
 		error("403 Forbidden");
+	if (strcmp(url, "/api/status") == 0)
+		status(head);
 
 	file_stat_t st;
 	path[0] = '.';
@@ -264,6 +463,10 @@ void main(int argc, char *argv[])
 	}
 	if (argc == i + 1 && sys_chdir(argv[i]) == (uint32)-1) {
 		fprintf(STDERR, "httpd: cannot enter %s\n", argv[i]);
+		sys_exit(1);
+	}
+	if (sys_pipe(gate) != 0 || sys_write(gate[1], RUN_MAX, "..") != RUN_MAX) {
+		fprintf(STDERR, "httpd: cannot create a pipe\n");
 		sys_exit(1);
 	}
 	int l = sys_socket(SOCK_TCP);

@@ -48,6 +48,11 @@ want=404 check "missing file: 404" status "$url/nothing"
 want=403 check "leaving the directory: 403" status "$url/home/../../x"
 want=501 check "POST: 501, the answer is not lost" status -d "some data" "$url/"
 want=200 check "HEAD" status -I "$url/big"
+# 欢迎页用到的两个接口: 系统状态, 编译并运行示例
+check "system status is valid JSON and lists httpd" sh -c "curl -s -m 20 $url/api/status | python3 -I -c 'import json, sys; s = json.load(sys.stdin); assert 0 < s[\"mem_free\"] < s[\"mem_total\"] and any(p[\"name\"] == \"httpd\" for p in s[\"procs\"])'"
+check "compile and run a C example" sh -c "curl -s -m 60 -X POST $url/api/run/hello.c | tr '\n' ' ' | grep -q '^hello, world!.*exit 0\] \$'"
+check "the C and Python examples draw the same picture" sh -c "for f in mandel.c mandel.py; do curl -s -m 60 -X POST $url/api/run/\$f | head -23 > $tmp/\$f; done; [ \$(wc -l < $tmp/mandel.c) = 23 ] && cmp $tmp/mandel.c $tmp/mandel.py"
+want=404 check "other programs cannot be run: 404" status -X POST "$url/api/run/bench.c"
 
 # 一个只连接不说话的客户, 同时 12 个下载
 exec 8<> "/dev/tcp/127.0.0.1/$fwd"

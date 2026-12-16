@@ -80,7 +80,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 - `make crashtest`：断电实验，日志版本 20 个抽样断电点全部一致。
 - `make jobtest`：作业控制与 Tab 补全的按键测试，14 项。
 - `make panictest`：四种内核 panic，16 项。
-- `make nettest`：宿主机与 Astra 用 HTTP 互传文件，14 项。
+- `make nettest`：宿主机与 Astra 用 HTTP 互传文件，18 项。
 - `make gcc-asmcheck`：汇编器与 GNU as 逐字节对比。
 - `make libm-check`：C 库的浮点输入输出与 glibc 逐字节对比，数学函数误差小于 1 ulp。
 - `cargo test`：Rust ELF 解析与网络协议栈的单元测试，33 项。
