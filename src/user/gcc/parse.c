@@ -8,7 +8,7 @@
  * 文法概要 (C语言的一个较大的子集):
  *   program     = (typedef | 函数定义 | 全局变量 | _Static_assert)*
  *   declspec    = (void | _Bool | char | short | int | long | signed | unsigned
- *                 | struct-decl | union-decl | enum | typedef名
+ *                 | float | double | struct-decl | union-decl | enum | typedef名
  *                 | typedef | static | extern | inline | const | volatile ...)+
  *   declarator  = "*"* ("(" declarator ")" | 标识符) type-suffix
  *   type-suffix = "(" 参数表 | "[" 常量表达式? "]" type-suffix | ε
@@ -19,7 +19,7 @@
  *   conditional = logor ("?" expr ":" conditional)?
  *   ...         逐级: || && | ^ & 相等 关系 移位 加减 乘除 类型转换 一元 后缀 基本表达式
  *
- * 不支持: 浮点数、位域、变长数组、复合字面量、结构体按值传参/返回、K&R风格函数定义
+ * 不支持: long double、_Complex、位域、变长数组、K&R风格函数定义
  */
 #include "gcc.h"
 
@@ -98,7 +98,7 @@ static Node *expr(Token **rest, Token *tok);
 static int64_t eval(Node *node);
 static int64_t eval2(Node *node, char ***label);
 static int64_t eval_rval(Node *node, char ***label);
-static bool is_const_expr(Node *node);
+static double eval_double(Node *node);
 static Node *assign(Token **rest, Token *tok);
 static Node *logor(Token **rest, Token *tok);
 static Node *conditional(Token **rest, Token *tok);
@@ -222,6 +222,9 @@ static Node *new_var_node(Obj *var, Token *tok)
 Node *new_cast(Node *expr, Type *ty)
 {
 	add_type(expr);
+	/* 浮点数只能与数值类型互相转换 */
+	if (ty->kind != TY_VOID && ((is_flonum(expr->ty) && !is_numeric(ty)) || (is_flonum(ty) && !is_numeric(expr->ty))))
+		error_tok(expr->tok, "cannot convert '%s' to '%s'", type_name(expr->ty), type_name(ty));
 	Node *node = xalloc(sizeof(Node));
 	node->kind = ND_CAST;
 	node->tok = expr->tok;
@@ -378,6 +381,8 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr)
 		OTHER = 1 << 12,
 		SIGNED = 1 << 13,
 		UNSIGNED = 1 << 14,
+		FLOAT = 1 << 16,
+		DOUBLE = 1 << 18,
 	};
 	Type *ty = ty_int;
 	int counter = 0;
@@ -422,8 +427,8 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr)
 			tok = skip(tok, ")");
 			continue;
 		}
-		if (equal(tok, "float") || equal(tok, "double"))
-			error_tok(tok, "floating-point types are not supported");
+		if (equal(tok, "_Complex"))
+			error_tok(tok, "'_Complex' is not supported");
 
 		/* 用户定义的类型 */
 		Type *ty2 = find_typedef(tok);
@@ -457,6 +462,10 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr)
 			counter += INT;
 		else if (equal(tok, "long"))
 			counter += LONG;
+		else if (equal(tok, "float"))
+			counter += FLOAT;
+		else if (equal(tok, "double"))
+			counter += DOUBLE;
 		else if (equal(tok, "signed"))
 			counter |= SIGNED;
 		else if (equal(tok, "unsigned"))
@@ -505,6 +514,10 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr)
 		case UNSIGNED + LONG + LONG + INT:
 			ty = ty_ulong;
 			break;
+		case FLOAT: ty = ty_float; break;
+		case DOUBLE: ty = ty_double; break;
+		case LONG + DOUBLE:
+			error_tok(tok, "'long double' is not supported");
 		default:
 			error_tok(tok, "invalid combination of type specifiers");
 		}
@@ -575,6 +588,8 @@ static Type *array_dimensions(Token **rest, Token *tok, Type *ty)
 	tok = skip(tok, "]");
 	ty = type_suffix(rest, tok, ty);
 	add_type(expr);
+	if (!is_integer(expr->ty))
+		error_tok(start, "size of array has non-integer type '%s'", type_name(expr->ty));
 	if (!is_const_expr(expr))
 		error_tok(start, "variable-length arrays are not supported (array size must be a constant)");
 	int64_t len = eval(expr);
@@ -1157,7 +1172,15 @@ static Relocation *write_gvar_data(Relocation *cur, Initializer *init, Type *ty,
 	if (!is_const_expr(init->expr) && init->expr->kind != ND_ADDR && init->expr->kind != ND_VAR &&
 	    init->expr->kind != ND_CAST && init->expr->kind != ND_ADD && init->expr->kind != ND_SUB)
 		error_tok(init->expr->tok, "initializer element is not a compile-time constant");
-	uint64_t val = (uint64_t)eval2(init->expr, &label);
+	/* 转换成变量的类型: 例如 int n = 2.5; double d = 1; _Bool b = 3; */
+	Node *conv = new_cast(init->expr, ty);
+	if (is_flonum(ty)) {
+		union { double d; uint64_t b; } u64 = {.d = eval_double(conv)};
+		union { float f; uint32_t b; } u32 = {.f = (float)u64.d};
+		write_buf(buf + offset, ty->kind == TY_FLOAT ? u32.b : u64.b, ty->size);
+		return cur;
+	}
+	uint64_t val = (uint64_t)eval2(conv, &label);
 	if (!label) {
 		write_buf(buf + offset, val, ty->size);
 		return cur;
@@ -1192,7 +1215,7 @@ static bool is_typename(Token *tok)
 			"void", "_Bool", "char", "short", "int", "long", "struct", "union", "typedef", "enum",
 			"static", "extern", "_Alignas", "signed", "unsigned", "const", "volatile", "auto",
 			"register", "restrict", "__restrict", "__restrict__", "_Noreturn", "inline", "__inline",
-			"__inline__", "__attribute__", "float", "double",
+			"__inline__", "__attribute__", "float", "double", "_Complex",
 		};
 		for (int i = 0; i < (int)(sizeof(kw) / sizeof(*kw)); i++)
 			hashmap_put(&map, kw[i], (void *)1);
@@ -1465,6 +1488,67 @@ static int64_t eval(Node *node)
 	return eval2(node, NULL);
 }
 
+/* 作为条件时的真假 */
+bool eval_truth(Node *node)
+{
+	add_type(node);
+	return is_flonum(node->ty) ? eval_double(node) != 0 : eval(node) != 0;
+}
+
+/*
+	浮点常量求值。float运算先用double算再舍入成float, 结果与直接用float算相同
+	(double的有效位比float的两倍还多2位)。NaN统一成RISC-V硬件产生的那一种, 这样在宿主机和Astra上结果相同
+*/
+static double eval_double(Node *node)
+{
+	union { uint64_t b; double d; } v = {0};
+	add_type(node);
+	if (is_integer(node->ty)) {
+		int64_t n = eval(node);
+		return node->ty->is_unsigned ? (double)(uint64_t)n : (double)n;
+	}
+	switch (node->kind) {
+	case ND_NUM: return node->fval;
+	case ND_NEG: return -eval_double(node->lhs);
+	case ND_COMMA: return eval_double(node->rhs);
+	case ND_COND: return eval_double(eval_truth(node->cond) ? node->then : node->els);
+	case ND_ADD: v.d = eval_double(node->lhs) + eval_double(node->rhs); break;
+	case ND_SUB: v.d = eval_double(node->lhs) - eval_double(node->rhs); break;
+	case ND_MUL: v.d = eval_double(node->lhs) * eval_double(node->rhs); break;
+	case ND_DIV: v.d = eval_double(node->lhs) / eval_double(node->rhs); break;
+	case ND_CAST: v.d = eval_double(node->lhs); break;
+	default: error_tok(node->tok, "not a compile-time constant");
+	}
+	if (v.d != v.d) {
+		if (node->kind != ND_CAST)
+			v.b = (uint64_t)0x7ff8 << 48;
+		return v.d;
+	}
+	if (node->ty->kind != TY_FLOAT)
+		return v.d;
+	if (node->kind != ND_CAST || !is_integer(node->lhs->ty))
+		return (float)v.d;
+	/* 64位整数转成float不能经过double (会舍入两次) */
+	int64_t n = eval(node->lhs);
+	return node->lhs->ty->is_unsigned ? (float)(uint64_t)n : (float)n;
+}
+
+/* 浮点数转换成整数: 去掉小数部分; 超出范围时与RISC-V的指令一样取最接近的值 (C没有规定) */
+static int64_t double_to_int(double d, Type *ty)
+{
+	double two63 = 9223372036854775808.0;
+	if (ty->is_unsigned && ty->size == 8) {
+		if (d != d || d >= 2 * two63)
+			return -1;
+		return d <= 0 ? 0 : d >= two63 ? (int64_t)((uint64_t)(int64_t)(d - two63) | (uint64_t)1 << 63) : (int64_t)d;
+	}
+	double hi = ty->size == 8 ? two63 : ty->is_unsigned ? 4294967296.0 : 2147483648.0;
+	double lo = ty->is_unsigned ? 0 : -hi;
+	if (d != d || d >= hi)
+		return ty->size == 8 ? (int64_t)(((uint64_t)1 << 63) - 1) : (int64_t)hi - 1;
+	return d <= lo ? (int64_t)lo : (int64_t)d;
+}
+
 /*
 	label非NULL时允许结果是"某个全局对象的地址 + 常量":
 	*label被设成那个对象的标签, 返回值是偏移
@@ -1521,31 +1605,41 @@ static int64_t eval2(Node *node, char ***label)
 			return (int64_t)((uint32_t)eval(node->lhs) >> (eval(node->rhs) & 31));
 		return eval(node->lhs) >> (eval(node->rhs) & 63);
 	case ND_EQ:
+		if (is_flonum(node->lhs->ty))
+			return eval_double(node->lhs) == eval_double(node->rhs);
 		return eval(node->lhs) == eval(node->rhs);
 	case ND_NE:
+		if (is_flonum(node->lhs->ty))
+			return eval_double(node->lhs) != eval_double(node->rhs);
 		return eval(node->lhs) != eval(node->rhs);
 	case ND_LT:
+		if (is_flonum(node->lhs->ty))
+			return eval_double(node->lhs) < eval_double(node->rhs);
 		if (node->lhs->ty->is_unsigned)
 			return (uint64_t)eval(node->lhs) < (uint64_t)eval(node->rhs);
 		return eval(node->lhs) < eval(node->rhs);
 	case ND_LE:
+		if (is_flonum(node->lhs->ty))
+			return eval_double(node->lhs) <= eval_double(node->rhs);
 		if (node->lhs->ty->is_unsigned)
 			return (uint64_t)eval(node->lhs) <= (uint64_t)eval(node->rhs);
 		return eval(node->lhs) <= eval(node->rhs);
 	case ND_COND:
-		return eval(node->cond) ? eval2(node->then, label) : eval2(node->els, label);
+		return eval_truth(node->cond) ? eval2(node->then, label) : eval2(node->els, label);
 	case ND_COMMA:
 		return eval2(node->rhs, label);
 	case ND_NOT:
-		return !eval(node->lhs);
+		return !eval_truth(node->lhs);
 	case ND_BITNOT:
 		return ~eval(node->lhs);
 	case ND_LOGAND:
-		return eval(node->lhs) && eval(node->rhs);
+		return eval_truth(node->lhs) && eval_truth(node->rhs);
 	case ND_LOGOR:
-		return eval(node->lhs) || eval(node->rhs);
+		return eval_truth(node->lhs) || eval_truth(node->rhs);
 	case ND_CAST: {
-		int64_t val = eval2(node->lhs, label);
+		if (is_flonum(node->lhs->ty) && node->ty->kind == TY_BOOL)
+			return eval_truth(node->lhs);
+		int64_t val = is_flonum(node->lhs->ty) ? double_to_int(eval_double(node->lhs), node->ty) : eval2(node->lhs, label);
 		if (is_integer(node->ty)) {
 			switch (node->ty->size) {
 			case 1:
@@ -1599,7 +1693,7 @@ static int64_t eval_rval(Node *node, char ***label)
 	error_tok(node->tok, "invalid initializer");
 }
 
-static bool is_const_expr(Node *node)
+bool is_const_expr(Node *node)
 {
 	add_type(node);
 	switch (node->kind) {
@@ -1623,7 +1717,7 @@ static bool is_const_expr(Node *node)
 	case ND_COND:
 		if (!is_const_expr(node->cond))
 			return false;
-		return is_const_expr(eval(node->cond) ? node->then : node->els);
+		return is_const_expr(eval_truth(node->cond) ? node->then : node->els);
 	case ND_COMMA:
 		return is_const_expr(node->rhs);
 	case ND_NEG:
@@ -1644,6 +1738,8 @@ int64_t const_expr(Token **rest, Token *tok)
 	add_type(node);
 	if (!is_const_expr(node))
 		error_tok(tok, "expression is not a compile-time constant");
+	if (!is_integer(node->ty) && node->ty->kind != TY_PTR)
+		error_tok(tok, "expression is not an integer constant");
 	return eval(node);
 }
 
@@ -1954,6 +2050,16 @@ static Node *cast(Token **rest, Token *tok)
 static Node *new_inc_dec(Node *node, Token *tok, int addend)
 {
 	add_type(node);
+	if (is_flonum(node->ty)) {
+		/* 浮点数加1再减1不一定是原来的值, 要先把旧值存下来: (p = &i, old = *p, *p = old + 1, old) */
+		Obj *p = new_lvar("", pointer_to(node->ty)), *old = new_lvar("", node->ty);
+		Node *save_p = new_binary(ND_ASSIGN, new_var_node(p, tok), new_unary(ND_ADDR, node, tok), tok);
+		Node *save = new_binary(ND_ASSIGN, new_var_node(old, tok), new_unary(ND_DEREF, new_var_node(p, tok), tok), tok);
+		Node *update = new_binary(ND_ASSIGN, new_unary(ND_DEREF, new_var_node(p, tok), tok),
+					  new_add(new_var_node(old, tok), new_num(addend, tok), tok), tok);
+		return new_binary(ND_COMMA, save_p, new_binary(ND_COMMA, save,
+			new_binary(ND_COMMA, update, new_var_node(old, tok), tok), tok), tok);
+	}
 	return new_cast(new_add(to_assign(new_add(node, new_num(addend, tok), tok)), new_num(-addend, tok), tok), node->ty);
 }
 
@@ -2242,20 +2348,21 @@ static Node *funcall(Token **rest, Token *tok, Node *fn)
 		add_type(arg);
 		if (!param_ty && !ty->is_variadic && ty->has_params)
 			error_tok(arg->tok, "too many arguments to function");
-		if (arg->ty->kind == TY_STRUCT || arg->ty->kind == TY_UNION) {
-			/*
-				结构体按值传递: 先复制到调用者的临时变量里, 实际传递的是这个副本的地址
-				(被调用的函数在开头再把它复制到自己的局部变量, 见function())
-			*/
-			if (!param_ty)
-				error_tok(arg->tok, "passing a struct or union to a variadic function is not supported");
-			if (!is_compatible(arg->ty, param_ty))
+		if (is_struct(arg->ty)) {
+			if (param_ty && !is_compatible(arg->ty, param_ty))
 				error_tok(arg->tok, "incompatible type for argument (expected '%s')", type_name(param_ty));
-			Obj *tmp = new_lvar("", arg->ty);
-			arg = new_binary(ND_COMMA, new_binary(ND_ASSIGN, new_var_node(tmp, arg->tok), arg, arg->tok),
-					 new_unary(ND_ADDR, new_var_node(tmp, arg->tok), arg->tok), arg->tok);
-			add_type(arg);
-			param_ty = param_ty->next;
+			/*
+				不超过16字节的结构体放在寄存器里传递 (由codegen处理); 更大的先复制到调用者的临时变量里,
+				实际传递的是这个副本的地址 (被调用的函数在开头再把它复制到自己的局部变量, 见function())
+			*/
+			if (passed_by_ref(arg->ty)) {
+				Obj *tmp = new_lvar("", arg->ty);
+				arg = new_binary(ND_COMMA, new_binary(ND_ASSIGN, new_var_node(tmp, arg->tok), arg, arg->tok),
+						 new_unary(ND_ADDR, new_var_node(tmp, arg->tok), arg->tok), arg->tok);
+				add_type(arg);
+			}
+			if (param_ty)
+				param_ty = param_ty->next;
 			cur = cur->next = arg;
 			nargs++;
 			continue;
@@ -2265,6 +2372,8 @@ static Node *funcall(Token **rest, Token *tok, Node *fn)
 			param_ty = param_ty->next;
 		} else if (arg->ty->kind == TY_ARRAY || arg->ty->kind == TY_FUNC) {
 			arg = new_cast(arg, pointer_to(arg->ty->kind == TY_ARRAY ? arg->ty->base : arg->ty));
+		} else if (arg->ty->kind == TY_FLOAT) {
+			arg = new_cast(arg, ty_double);   /* 可变参数里的float提升成double */
 		}
 		cur = cur->next = arg;
 		nargs++;
@@ -2273,8 +2382,8 @@ static Node *funcall(Token **rest, Token *tok, Node *fn)
 		error_tok(tok, "too few arguments to function");
 	*rest = skip(tok, ")");
 	Node *node = new_unary(ND_FUNCALL, fn, tok);
-	/* 返回结构体的函数: 调用者准备一块接收返回值的临时变量, 把地址作为隐藏的第0个参数传过去 */
-	if (ty->return_ty->kind == TY_STRUCT || ty->return_ty->kind == TY_UNION) {
+	/* 返回结构体的函数: 调用者准备一块接收返回值的临时变量 */
+	if (is_struct(ty->return_ty)) {
 		if (!current_fn)
 			error_tok(fn->tok, "function call outside of a function");
 		node->var = new_lvar("", ty->return_ty);
@@ -2350,6 +2459,7 @@ static Node *primary(Token **rest, Token *tok)
 	}
 	if (tok->kind == TK_NUM) {
 		Node *node = new_num(tok->val, tok);
+		node->fval = tok->fval;
 		node->ty = tok->ty;
 		*rest = tok->next;
 		return node;
@@ -2374,23 +2484,18 @@ static Token *parse_typedef(Token *tok, Type *basety)
 	return tok;
 }
 
-/* 结构体参数实际传来的是指针: 形参用一个隐藏名字的指针变量接收 */
+/* 大的结构体参数实际传来的是指针: 形参用一个隐藏名字的指针变量接收 */
 static void create_param_lvars(Type *param)
 {
 	if (param) {
 		create_param_lvars(param->next);
 		if (!param->name)
 			error_tok(param->name_pos, "parameter name omitted");
-		if (param->kind == TY_STRUCT || param->kind == TY_UNION)
+		if (passed_by_ref(param))
 			new_lvar("", pointer_to(param));
 		else
 			new_lvar(get_ident(param->name), param);
 	}
-}
-
-static bool is_struct(Type *ty)
-{
-	return ty->kind == TY_STRUCT || ty->kind == TY_UNION;
 }
 
 /* 函数结束时: 把goto和标号对应起来 */
@@ -2460,19 +2565,19 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr)
 	enter_scope();
 	/* create_param_lvars先递归到最后一个形参, 所以locals链表恰好按声明顺序排列, 前n个就是形参 */
 	create_param_lvars(ty->params);
-	/* 返回结构体时, 隐藏的第0个参数是存放返回值的地址 */
-	if (is_struct(ty->return_ty))
+	/* 返回大的结构体时, 隐藏的第0个参数是存放返回值的地址 */
+	if (passed_by_ref(ty->return_ty))
 		new_lvar("", pointer_to(ty->return_ty));
 	fn->params = locals;
 
-	/* 结构体参数: 在函数开头把调用者传来的副本复制到同名的局部变量 */
+	/* 大的结构体参数: 在函数开头把调用者传来的副本复制到同名的局部变量 */
 	Node copy_head = {0};
 	Node *copy = &copy_head;
 	Obj *pv = fn->params;
-	if (is_struct(ty->return_ty))
+	if (passed_by_ref(ty->return_ty))
 		pv = pv->next;
 	for (Type *pt = ty->params; pt; pt = pt->next, pv = pv->next) {
-		if (!is_struct(pt))
+		if (!passed_by_ref(pt))
 			continue;
 		Obj *local = new_lvar(get_ident(pt->name), pt);
 		Node *assign = new_binary(ND_ASSIGN, new_var_node(local, pt->name),

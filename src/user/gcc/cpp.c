@@ -339,6 +339,9 @@ static int64_t eval_const_expr(Token **rest, Token *tok)
 		}
 	}
 	convert_pp_tokens(expr);
+	for (Token *t = expr; t->kind != TK_EOF; t = t->next)
+		if (t->kind == TK_NUM && is_flonum(t->ty))
+			error_tok(t, "floating constant in preprocessor expression");
 	pp_tok = expr;
 	int64_t val = pp_cond();
 	if (pp_tok->kind != TK_EOF)

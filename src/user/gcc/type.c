@@ -6,7 +6,7 @@
  * type.c: 类型 —— 基本类型、派生类型 (指针/数组/函数), 以及给表达式结点标注类型
  *
  * 数据模型 (与RISC-V LP64一致, 和宿主机上的riscv64 gcc相同):
- *   char 1 (无符号, RISC-V的约定)  short 2  int 4  long 8  long long 8  指针 8
+ *   char 1 (无符号, RISC-V的约定)  short 2  int 4  long 8  long long 8  指针 8  float 4  double 8
  */
 #include "gcc.h"
 
@@ -24,6 +24,9 @@ Type *ty_ushort = &(Type){TY_SHORT, 2, 2, true};
 Type *ty_uint = &(Type){TY_INT, 4, 4, true};
 Type *ty_ulong = &(Type){TY_LONG, 8, 8, true};
 
+Type *ty_float = &(Type){TY_FLOAT, 4, 4};
+Type *ty_double = &(Type){TY_DOUBLE, 8, 8};
+
 static Type *new_type(TypeKind kind, int size, int align)
 {
 	Type *ty = xalloc(sizeof(Type));
@@ -39,14 +42,29 @@ bool is_integer(Type *ty)
 	return k == TY_BOOL || k == TY_CHAR || k == TY_SHORT || k == TY_INT || k == TY_LONG || k == TY_ENUM;
 }
 
+bool is_flonum(Type *ty)
+{
+	return ty->kind == TY_FLOAT || ty->kind == TY_DOUBLE;
+}
+
 bool is_numeric(Type *ty)
 {
-	return is_integer(ty);
+	return is_integer(ty) || is_flonum(ty);
+}
+
+bool is_struct(Type *ty)
+{
+	return ty->kind == TY_STRUCT || ty->kind == TY_UNION;
+}
+
+bool passed_by_ref(Type *ty)
+{
+	return is_struct(ty) && ty->size > 16;
 }
 
 bool is_scalar(Type *ty)
 {
-	return is_integer(ty) || ty->kind == TY_PTR;
+	return is_numeric(ty) || ty->kind == TY_PTR;
 }
 
 bool is_compatible(Type *t1, Type *t2)
@@ -65,6 +83,9 @@ bool is_compatible(Type *t1, Type *t2)
 	case TY_INT:
 	case TY_LONG:
 		return t1->is_unsigned == t2->is_unsigned;
+	case TY_FLOAT:
+	case TY_DOUBLE:
+		return true;
 	case TY_PTR:
 		return is_compatible(t1->base, t2->base);
 	case TY_FUNC: {
@@ -145,6 +166,8 @@ char *type_name(Type *ty)
 	case TY_SHORT: return ty->is_unsigned ? "unsigned short" : "short";
 	case TY_INT: return ty->is_unsigned ? "unsigned int" : "int";
 	case TY_LONG: return ty->is_unsigned ? "unsigned long" : "long";
+	case TY_FLOAT: return "float";
+	case TY_DOUBLE: return "double";
 	case TY_ENUM: return "enum";
 	case TY_PTR: return format("%s *", type_name(ty->base));
 	case TY_FUNC: return format("%s (*)(...)", type_name(ty->return_ty));
@@ -156,13 +179,18 @@ char *type_name(Type *ty)
 }
 
 /*
-	常用算术转换: 先做整数提升 (比int小的都变成int), 再取"更大"的类型;
+	常用算术转换: 有一边是double就都转成double, 否则有一边是float就都转成float;
+	都是整数时先做整数提升 (比int小的都变成int), 再取"更大"的类型;
 	同样大小时无符号优先 (例如 int 和 unsigned int 运算得到 unsigned int)
 */
 static Type *get_common_type(Type *ty1, Type *ty2)
 {
 	if (ty1->base)
 		return pointer_to(ty1->base);
+	if (ty1->kind == TY_DOUBLE || ty2->kind == TY_DOUBLE)
+		return ty_double;
+	if (ty1->kind == TY_FLOAT || ty2->kind == TY_FLOAT)
+		return ty_float;
 	if (ty1->size < 4)
 		ty1 = ty_int;
 	if (ty2->size < 4)
@@ -184,6 +212,15 @@ static void usual_arith_conv(Node **lhs, Node **rhs)
 static Type *int_promote(Type *ty)
 {
 	return ty->size < 4 || ty->kind == TY_BOOL || ty->kind == TY_ENUM ? ty_int : ty;
+}
+
+/* 取余、位运算和移位只能用于整数 */
+static void require_integers(Node *node)
+{
+	if (is_flonum(node->lhs->ty) || (node->rhs && is_flonum(node->rhs->ty)))
+		error_tok(node->tok, "invalid operands to '%.*s' (have '%s'%s%s)", node->tok->len, node->tok->loc,
+			  type_name(node->lhs->ty), node->rhs ? " and " : "",
+			  node->rhs ? format("'%s'", type_name(node->rhs->ty)) : "");
 }
 
 void add_type(Node *node)
@@ -211,10 +248,14 @@ void add_type(Node *node)
 	case ND_SUB:
 	case ND_MUL:
 	case ND_DIV:
+		usual_arith_conv(&node->lhs, &node->rhs);
+		node->ty = node->lhs->ty;
+		return;
 	case ND_MOD:
 	case ND_BITAND:
 	case ND_BITOR:
 	case ND_BITXOR:
+		require_integers(node);
 		usual_arith_conv(&node->lhs, &node->rhs);
 		node->ty = node->lhs->ty;
 		return;
@@ -253,6 +294,7 @@ void add_type(Node *node)
 	case ND_BITNOT:
 	case ND_SHL:
 	case ND_SHR:
+		require_integers(node);
 		/* 移位的结果类型只取决于左操作数 (提升之后) */
 		node->lhs = new_cast(node->lhs, int_promote(node->lhs->ty));
 		node->ty = node->lhs->ty;

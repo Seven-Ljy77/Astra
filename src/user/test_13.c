@@ -125,7 +125,7 @@ void main(int argc, char *argv[])
 	expect_error("err_syntax.c", "err_syntax.c:5:2:", "expected ',' or ';' before 'return'");
 	expect_error("err_implicit.c", "err_implicit.c:4:2:", "implicit declaration of function 'printf'");
 	expect_error("err_link.c", "err_link.c:6:", "undefined reference to 'helper'");
-	expect_error("err_float.c", "err_float.c:4:13:", "floating-point numbers are not supported");
+	expect_error("err_longdouble.c", "err_longdouble.c:4:7:", "'long double' is not supported");
 
 	/* -S: 只生成汇编文件; -E: 预处理结果输出到标准输出 */
 	sys_unlink("/c_pp.s");

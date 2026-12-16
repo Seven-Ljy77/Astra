@@ -263,7 +263,7 @@ static Token *read_char_literal(char *start)
 	return tok;
 }
 
-/* ---------------- 预处理数字 -> 整数常量 ---------------- */
+/* ---------------- 预处理数字 -> 整数或浮点常量 ---------------- */
 
 static bool convert_pp_int(Token *tok)
 {
@@ -337,6 +337,38 @@ static bool convert_pp_int(Token *tok)
 	return true;
 }
 
+/* 1.5  .5  1e-3  1.5f  0x1.8p3 */
+static bool convert_pp_float(Token *tok)
+{
+	union { uint64_t b; double d; } u64;
+	union { uint32_t b; float f; } u32;
+	bool hex = tok->loc[1] == 'x' || tok->loc[1] == 'X';
+	char *end = tok->loc, *tail = tok->loc + tok->len;
+	bool is_float = tail[-1] == 'f' || tail[-1] == 'F';
+	if (!parse_float(tok->loc, &end, is_float, &u64.b))
+		return false;
+	/* 没有小数点也没有指数的是写错的整数, 例如 08 */
+	bool point = false;
+	for (char *p = tok->loc; p < end; p++)
+		point |= schr(hex ? ".pP" : ".eE", *p) != NULL;
+	if (!point)
+		return false;
+	if (end + 1 == tail && (*end == 'l' || *end == 'L'))
+		error_tok(tok, "'long double' is not supported");
+	if (end + is_float != tail)
+		return false;
+	if (is_float) {
+		u32.b = (uint32_t)u64.b;
+		u64.d = u32.f;   // float转成double总是精确的
+	}
+	if (u64.b == (uint64_t)0x7ff << 52)
+		warn_tok(tok, "floating constant exceeds range of '%s'", is_float ? "float" : "double");
+	tok->kind = TK_NUM;
+	tok->fval = u64.d;
+	tok->ty = is_float ? ty_float : ty_double;
+	return true;
+}
+
 static bool is_keyword(Token *tok)
 {
 	static HashMap map;
@@ -347,7 +379,7 @@ static bool is_keyword(Token *tok)
 			"continue", "switch", "case", "default", "extern", "_Alignof", "_Alignas", "do",
 			"signed", "unsigned", "const", "volatile", "auto", "register", "restrict", "__restrict",
 			"__restrict__", "_Noreturn", "inline", "__inline", "__inline__", "__attribute__",
-			"float", "double", "__builtin_va_start", "_Static_assert",
+			"float", "double", "_Complex", "__builtin_va_start", "_Static_assert",
 		};
 		for (int i = 0; i < (int)(sizeof(kw) / sizeof(*kw)); i++)
 			hashmap_put(&map, kw[i], (void *)1);
@@ -363,12 +395,8 @@ void convert_pp_tokens(Token *tok)
 		else if (t->kind == TK_PUNCT && (t->loc[0] == '"' || t->loc[0] == '\''))
 			error_tok(t, "missing terminating %c character", t->loc[0]);
 		else if (t->kind == TK_PP_NUM) {
-			if (!convert_pp_int(t)) {
-				for (char *p = t->loc; p < t->loc + t->len; p++)
-					if (*p == '.' || *p == 'e' || *p == 'E' || *p == 'p' || *p == 'P')
-						error_tok(t, "floating-point numbers are not supported");
-				error_tok(t, "invalid integer constant");
-			}
+			if (!convert_pp_int(t) && !convert_pp_float(t))
+				error_tok(t, "invalid number '%.*s'", t->len, t->loc);
 		}
 	}
 }

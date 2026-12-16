@@ -130,7 +130,8 @@ typedef struct Token Token;
 struct Token {
 	TokenKind kind;
 	Token *next;
-	int64_t val;         // TK_NUM的值
+	int64_t val;         // TK_NUM的值 (整数常量)
+	double fval;         // TK_NUM的值 (浮点常量, ty为ty_float或ty_double)
 	Type *ty;            // TK_NUM / TK_STR的类型
 	char *loc;           // 在源码中的位置
 	int len;
@@ -155,6 +156,11 @@ Token *tokenize_file(const char *path);
 void convert_pp_tokens(Token *tok);
 File **get_input_files(void);
 int file_count(void);
+
+/* ================= float.c: 浮点常量 ================= */
+
+/* 解析p处的浮点常量, 正确舍入成float (single) 或double的二进制表示; *end指向数字之后、后缀之前 */
+bool parse_float(char *p, char **end, bool single, uint64_t *bits);
 
 /* ================= cpp.c: 预处理 ================= */
 
@@ -188,9 +194,9 @@ struct Obj {
 	Obj *params;
 	Node *body;
 	Obj *locals;
-	Obj *va_area;        // 可变参数函数: 保存a0~a7的区域
 	int stack_size;
 	bool is_used;
+	bool in_caller_frame;    // 形参: 由调用者放在栈上, 不另外分配位置
 };
 
 /* 全局变量初始值中的地址: 在offset处放 label + addend */
@@ -240,7 +246,7 @@ typedef enum {
 	ND_FUNCALL,   // 函数调用
 	ND_EXPR_STMT, // 表达式语句
 	ND_VAR,       // 变量
-	ND_NUM,       // 整数常量
+	ND_NUM,       // 常量 (整数在val里, 浮点数在fval里)
 	ND_CAST,      // 类型转换
 	ND_MEMZERO,   // 把局部变量清零 (初始化用)
 	ND_VA_START,  // __builtin_va_start: 可变参数区的地址
@@ -286,6 +292,7 @@ struct Node {
 
 	Obj *var;
 	int64_t val;
+	double fval;
 };
 
 typedef enum {
@@ -295,6 +302,8 @@ typedef enum {
 	TY_SHORT,
 	TY_INT,
 	TY_LONG,
+	TY_FLOAT,
+	TY_DOUBLE,
 	TY_ENUM,
 	TY_PTR,
 	TY_FUNC,
@@ -349,9 +358,14 @@ extern Type *ty_uchar;
 extern Type *ty_ushort;
 extern Type *ty_uint;
 extern Type *ty_ulong;
+extern Type *ty_float;
+extern Type *ty_double;
 
 bool is_integer(Type *ty);
+bool is_flonum(Type *ty);            // float或double
 bool is_numeric(Type *ty);
+bool is_struct(Type *ty);            // 结构体或联合
+bool passed_by_ref(Type *ty);        // 大于16字节的结构体: 传参和返回都经过内存, 传递的是地址
 bool is_compatible(Type *t1, Type *t2);
 bool is_scalar(Type *ty);
 Type *copy_type(Type *ty);
@@ -367,6 +381,8 @@ char *type_name(Type *ty);
 Obj *parse(Token *tok, int tu_id);   // tu_id: 编译单元编号, 用于给static符号生成唯一标签
 Node *new_cast(Node *expr, Type *ty);
 int64_t const_expr(Token **rest, Token *tok);
+bool is_const_expr(Node *node);
+bool eval_truth(Node *node);         // 常量表达式作为条件时的真假
 
 /* ================= codegen.c ================= */
 
