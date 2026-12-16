@@ -88,7 +88,15 @@
 #define SYS_accept 70           // 取出一个新连接
 #define SYS_shutdown 71         // 不再发送, 仍然可以接收
 
-#define SYS_MAX_NUM 71
+#define SYS_openpty 72          // 创建伪终端 (Astra拓展十八)
+#define SYS_ttyctl 73           // 终端的控制操作
+
+#define SYS_MAX_NUM 73
+
+#define TTY_SETCTTY 1           // sys_ttyctl的操作 (用户态help.h中有同样的定义)
+#define TTY_GWINSZ 2
+#define TTY_SWINSZ 3
+#define TTY_KILL 4
 
 #define WAIT_NOHANG 1           // sys_waitpid的选项: 没有已退出的子进程时立即返回0
 #define WAIT_UNTRACED 2         // sys_waitpid的选项: 也报告被停止的子进程 (作业控制)

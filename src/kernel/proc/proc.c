@@ -288,6 +288,8 @@ proc_t *proc_alloc(mm_t *share_mm)
             p->sig_handler[s] = SIG_DFL;
         p->sig_restorer = 0;
         p->pgid = 0;
+        p->ctty = 0;
+        p->ctty_gen = 0;
         p->stop_sig = 0;
         p->stop_reported = false;
         p->cont_seen = false;
@@ -644,6 +646,8 @@ void thread_finish(proc_t *p, int code)
     if (!leader->group_exiting)
         leader->exit_code = code; // 没有人调用exit, 最后一个线程的退出码就是进程的
     spinlock_release(&leader->lk);
+
+    tty_session_exit(leader->pid); // 它是某个伪终端的会话首进程: 挂断那个终端
 
     proc_reparent(leader);
 

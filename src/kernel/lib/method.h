@@ -20,7 +20,23 @@ void panic_check(void); // 别的核panic了就停下 (trap入口、自旋等锁
 bool panic_owner(void); // 当前核正在处理panic
 int panic_test(int n);  // 触发一次panic (PANIC_TEST=1)
 
-/* console.c: 控制台 (行缓冲的输入输出) */
+/* console.c: 终端的行编辑与读写; cons_开头的函数作用于调用者的控制终端 */
+
+extern tty_t tty_table[N_TTY];
+int tty_current(uint32 *gen);                        // 调用者的控制终端与代数
+uint32 tty_read(int tty, uint32 gen, uint32 len, uint64 dst, bool is_user_dst);
+uint32 tty_write(int tty, uint32 gen, uint32 len, uint64 src, bool is_user_src);
+int tty_input(tty_t *t, int c);                      // 收到一个字节 (持有t->lk), 返回要发给前台进程组的信号
+bool tty_dead(tty_t *t, uint32 gen);                 // 终端已经挂断或释放 (持有t->lk)
+
+/* pty.c: 伪终端 */
+
+int pty_alloc(int *idx, uint32 *gen);
+void pty_close(int tty, uint32 gen, bool master);
+uint32 pty_master_read(int tty, uint32 len, uint64 dst);
+uint32 pty_master_write(int tty, uint32 len, uint64 src);
+int tty_ctl(int tty, uint32 gen, bool master, bool slave, int cmd, uint32 arg);
+void tty_session_exit(int pid);
 
 void cons_init();
 uint32 cons_write(uint32 len, uint64 src, bool is_user_src);

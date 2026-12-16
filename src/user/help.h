@@ -110,6 +110,7 @@ typedef struct procinfo {
 #define SIGSTOP 19              // 停止, 不能捕获或忽略
 #define SIGTSTP 20              // 键盘停止 (Ctrl-Z)
 #define SIGTTIN 21              // 后台进程读控制台, 默认动作是停止
+#define SIGWINCH 28             // 终端窗口大小改变, 默认忽略
 typedef void (*sighandler_t)(int);
 #define SIG_DFL ((sighandler_t)0)   // 默认动作 (终止)
 #define SIG_IGN ((sighandler_t)1)   // 忽略
@@ -224,6 +225,14 @@ uint32 sys_procinfo(uint32 slot, procinfo_t *info);
 uint32 sys_statfs(statfs_t *st);
 int    sys_kill(int pid, int sig);
 uint64 sys_uptime();
+/* 伪终端 (Astra拓展十八) */
+int sys_openpty(uint32 fds[2]);          // fds[0]是主端, fds[1]是从端; 用完返回-1
+int sys_ttyctl(int fd, int cmd, uint32 arg);
+#define TTY_SETCTTY 1                    // fd是从端: 成为本进程的控制终端, 本进程是它的会话首进程
+#define TTY_GWINSZ  2                    // 返回 行数<<16 | 列数
+#define TTY_SWINSZ  3                    // arg是 行数<<16 | 列数; 前台进程组收到SIGWINCH
+#define TTY_KILL    4                    // fd是主端: 强制结束终端里的进程, 返回结束了几个
+
 #define WAIT_NOHANG 1
 #define WAIT_UNTRACED 2                                   // 也报告被停止的子进程 (作业控制)
 #define WIFSTOPPED(s) (((s) & 0xffffff00u) == 0x7f000000u) // waitpid得到的状态表示"被停止"

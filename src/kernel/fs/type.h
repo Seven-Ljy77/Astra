@@ -300,11 +300,15 @@ typedef struct pipe {
 #define FILE_TYPE_INODE 0   // 文件对应磁盘上的inode (数据文件/目录/设备文件)
 #define FILE_TYPE_PIPE  1   // 文件是管道的一端
 #define FILE_TYPE_SOCK  2   // 文件是网络套接字 (net/net.c)
+#define FILE_TYPE_PTY_MASTER 3  // 伪终端的主端、从端 (lib/pty.c, Astra拓展十八)
+#define FILE_TYPE_PTY_SLAVE  4
 
 typedef struct file {
     uint8 type;         // FILE_TYPE_*
     pipe_t *pipe;       // type == FILE_TYPE_PIPE时有效
     int sock;           // type == FILE_TYPE_SOCK时有效: 套接字编号
+    int pty;            // 伪终端的两端: 终端编号与代数
+    uint32 pty_gen;
     inode_t *ip;        // 对应的inode (type == FILE_TYPE_INODE时有效)
     bool readable;      // 是否可读
     bool writbale;      // 是否可写

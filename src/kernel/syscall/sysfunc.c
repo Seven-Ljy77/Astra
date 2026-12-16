@@ -810,22 +810,14 @@ uint64 sys_memstat()
 }
 
 /*
-    创建管道
-    uint32 fds[2] (用户地址: fds[0]是读端, fds[1]是写端)
-    成功返回0, 失败返回-1
+    把刚创建的一对文件放进打开文件表, 两个fd写到用户地址addr (管道和伪终端共用)
+    失败时两个文件都关闭
 */
-uint64 sys_pipe()
+static int install_pair(file_t *rf, file_t *wf, uint64 addr)
 {
-    uint64 addr;
-    arg_uint64(0, &addr);
-
-    file_t *rf, *wf;
-    if (pipe_alloc(&rf, &wf) < 0)
-        return -1;
-
     /*
         fd一放进表里, 同一进程的其他线程就能关闭它。所以另外持有一个引用: 回滚时file结构不会被释放后
-        又分给别人, "表里还是不是它"的判断才可靠; 只清理仍然指向本次管道的表项, 已经被关掉的不再关第二次
+        又分给别人, "表里还是不是它"的判断才可靠; 只清理仍然指向这一对的表项, 已经被关掉的不再关第二次
     */
     file_dup(rf);
     file_dup(wf);
@@ -846,6 +838,83 @@ uint64 sys_pipe()
     file_close(rf);
     file_close(wf);
     return ret;
+}
+
+/*
+    创建管道
+    uint32 fds[2] (用户地址: fds[0]是读端, fds[1]是写端)
+    成功返回0, 失败返回-1
+*/
+uint64 sys_pipe()
+{
+    uint64 addr;
+    arg_uint64(0, &addr);
+
+    file_t *rf, *wf;
+    if (pipe_alloc(&rf, &wf) < 0)
+        return -1;
+    return install_pair(rf, wf, addr);
+}
+
+/*
+    创建一个伪终端 (Astra拓展十八)
+    uint32 fds[2]: 主端, 从端
+    成功返回0; 伪终端、文件或文件描述符用完返回-1
+*/
+uint64 sys_openpty()
+{
+    uint64 addr;
+    arg_uint64(0, &addr);
+
+    file_t *m = file_alloc(), *s = m != NULL ? file_alloc() : NULL;
+    int idx;
+    uint32 gen;
+    if (s == NULL || pty_alloc(&idx, &gen) < 0) {
+        if (m != NULL)
+            file_free_unused(m);
+        if (s != NULL)
+            file_free_unused(s);
+        return -1;
+    }
+    m->type = FILE_TYPE_PTY_MASTER;
+    s->type = FILE_TYPE_PTY_SLAVE;
+    m->pty = s->pty = idx;
+    m->pty_gen = s->pty_gen = gen;
+    m->readable = m->writbale = s->readable = s->writbale = true;
+    return install_pair(m, s, addr);
+}
+
+/*
+    终端的控制操作 (Astra拓展十八)
+    uint32 fd: 伪终端的一端, 或者/dev/stdin等指向控制终端的设备文件
+    uint32 cmd, uint32 arg
+*/
+uint64 sys_ttyctl()
+{
+    file_t *file;
+    uint32 cmd, arg, gen;
+    if (arg_fd(0, NULL, &file) < 0)
+        return -1;
+    arg_uint32(1, &cmd);
+    arg_uint32(2, &arg);
+
+    int tty;
+    bool master = file->type == FILE_TYPE_PTY_MASTER, slave = file->type == FILE_TYPE_PTY_SLAVE;
+    if (master || slave) {
+        tty = file->pty;
+        gen = file->pty_gen;
+    } else {
+        if (file->type != FILE_TYPE_INODE)
+            return -1;
+        inode_lock(file->ip);
+        bool std = file->ip->disk_info.type == INODE_TYPE_DIVICE && file->ip->disk_info.major >= INODE_MAJOR_STDIN &&
+                   file->ip->disk_info.major <= INODE_MAJOR_STDERR;
+        inode_unlock(file->ip);
+        if (!std)
+            return -1;
+        tty = tty_current(&gen);
+    }
+    return tty_ctl(tty, gen, master, slave, (int)cmd, arg);
 }
 
 /*

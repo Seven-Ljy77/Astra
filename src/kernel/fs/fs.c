@@ -121,6 +121,8 @@ void file_close(file_t *file)
 	uint8 type = file->type;
 	pipe_t *pp = file->pipe;
 	int sock = file->sock;
+	int pty = file->pty;
+	uint32 pty_gen = file->pty_gen;
 	bool is_write_end = file->writbale;
 	inode_t *ip = file->ip;
 	file->ip = NULL;
@@ -131,6 +133,8 @@ void file_close(file_t *file)
 		pipe_close(pp, is_write_end);
 	else if (type == FILE_TYPE_SOCK)
 		net_close(sock);
+	else if (type == FILE_TYPE_PTY_MASTER || type == FILE_TYPE_PTY_SLAVE)
+		pty_close(pty, pty_gen, type == FILE_TYPE_PTY_MASTER);
 	else
 		inode_put(ip); /* 可能触发inode的删除(读写磁盘), 不能持自旋锁 */
 }
@@ -158,6 +162,10 @@ uint32 file_read(file_t* file, uint32 len, uint64 dst, bool is_user_dst)
 		return pipe_read(file->pipe, len, dst, is_user_dst);
 	if (file->type == FILE_TYPE_SOCK)
 		return is_user_dst ? net_read(file->sock, len, dst) : 0;
+	if (file->type == FILE_TYPE_PTY_MASTER)
+		return is_user_dst ? pty_master_read(file->pty, len, dst) : 0;
+	if (file->type == FILE_TYPE_PTY_SLAVE)
+		return tty_read(file->pty, file->pty_gen, len, dst, is_user_dst);
 
 	inode_t *ip = file->ip;
 	uint32 read_len = 0;
@@ -187,6 +195,10 @@ uint32 file_write(file_t* file, uint32 len, uint64 src, bool is_user_src)
 		return pipe_write(file->pipe, len, src, is_user_src);
 	if (file->type == FILE_TYPE_SOCK)
 		return is_user_src ? net_write(file->sock, len, src) : 0;
+	if (file->type == FILE_TYPE_PTY_MASTER)
+		return is_user_src ? pty_master_write(file->pty, len, src) : 0;
+	if (file->type == FILE_TYPE_PTY_SLAVE)
+		return tty_write(file->pty, file->pty_gen, len, src, is_user_src);
 
 	inode_t *ip = file->ip;
 	uint32 write_len = 0;
@@ -284,17 +296,21 @@ file_t* file_dup(file_t* file)
 uint32 file_get_stat(file_t* file, uint64 user_dst)
 {
 	file_stat_t stat;
-	if (file->type != FILE_TYPE_INODE)
+	if (file->type == FILE_TYPE_PTY_MASTER || file->type == FILE_TYPE_PTY_SLAVE) {
+		memset(&stat, 0, sizeof(stat));
+		stat.type = INODE_TYPE_DIVICE; // isatty按文件类型判断
+	} else if (file->type != FILE_TYPE_INODE) {
 		return (uint32)-1;
-	inode_t *ip = file->ip;
-
-	inode_lock(ip);
-	stat.type = ip->disk_info.type;
-	stat.nlink = ip->disk_info.nlink;
-	stat.size = ip->disk_info.size;
-	stat.inode_num = ip->inode_num;
-	stat.offset = file->offset;
-	inode_unlock(ip);
+	} else {
+		inode_t *ip = file->ip;
+		inode_lock(ip);
+		stat.type = ip->disk_info.type;
+		stat.nlink = ip->disk_info.nlink;
+		stat.size = ip->disk_info.size;
+		stat.inode_num = ip->inode_num;
+		stat.offset = file->offset;
+		inode_unlock(ip);
+	}
 
 	if (uvm_copyout(myproc()->mm->pgtbl, user_dst, (uint64)&stat, sizeof(stat)) < 0)
 		return (uint32)-1;

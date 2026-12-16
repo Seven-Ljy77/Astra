@@ -74,3 +74,5 @@
 #define SYS_listen 69           // 开始接受TCP连接
 #define SYS_accept 70           // 取出一个新连接
 #define SYS_shutdown 71         // 不再发送, 仍然可以接收
+#define SYS_openpty 72          // 创建伪终端 (Astra拓展十八)
+#define SYS_ttyctl 73           // 终端的控制操作

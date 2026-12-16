@@ -151,6 +151,7 @@ typedef struct procinfo {
 #define SIGSTOP 19  // 停止: 不能捕获、忽略或屏蔽
 #define SIGTSTP 20  // 键盘停止 (Ctrl-Z)
 #define SIGTTIN 21  // 后台进程读控制台
+#define SIGWINCH 28 // 终端窗口大小改变 (默认忽略)
 
 #define SIG_STOP_MASK (SIG_BIT(SIGSTOP) | SIG_BIT(SIGTSTP) | SIG_BIT(SIGTTIN))
 
@@ -215,6 +216,8 @@ typedef struct proc
     uint64 sig_handler[NSIG];    // SIG_DFL / SIG_IGN / 用户处理函数地址
     uint64 sig_restorer;         // 处理函数返回后跳到的用户态桩代码(__sigreturn)的地址
     int pgid;                    // 进程组号 (fork继承; Ctrl-C发给控制台前台进程组的全部进程)
+    int ctty;                    // 控制终端: 0是串口控制台, 其他是伪终端 (fork继承, Astra拓展十八)
+    uint32 ctty_gen;             // 那个伪终端的代数: 终端释放后被别人重新使用时对不上, 视为已经挂断
     int stop_sig;                // 作业控制: 让它停止的信号
     bool stop_reported;          // 作业控制: 这次停止已经通过waitpid报告给父进程了
     bool cont_seen;              // 作业控制: 取出停止信号之后又收到了SIGCONT, 不必再停 (见proc_stop)

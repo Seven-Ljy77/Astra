@@ -63,6 +63,8 @@ void proc_stop(int sig);                            // 当前进程停止, 直�
 
 int proc_signal(int pid, int sig);                  // 发送信号: pid>0单个进程, pid<0进程组-pid
 bool proc_signal_pending(proc_t *p);                // 有需要立即处理的信号吗 (可中断的等待循环检查它)
+void proc_set_ctty(int tty, uint32 gen);             // 设置本进程的控制终端
+int proc_tty_signal(int tty, uint32 gen, int sig);   // 给一个终端里的所有进程发信号
 void proc_mark_interrupted(void);                   // 可中断的等待因为信号而放弃、还没有做任何事: 允许重新执行系统调用
 void signal_send_locked(proc_t *p, int sig);         // 发送信号 (调用者持有p->lk)
 void signal_deliver(void);                          // 返回用户态之前投递一个信号 (trap_user_return调用)

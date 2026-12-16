@@ -87,6 +87,8 @@ void signal_send_locked(proc_t *p, int sig)
 	}
 	if (sig != SIGKILL && sig != SIGSTOP && p->sig_handler[sig] == SIG_IGN)
 		return;
+	if (sig == SIGWINCH && p->sig_handler[sig] == SIG_DFL) /* 默认忽略: 不打断任何等待 */
+		return;
 	p->sig_pending |= SIG_BIT(sig);
 	if (p->state == SLEEPING && sig_deliverable(p)) {
 		p->state = RUNNABLE;
@@ -273,8 +275,8 @@ void signal_deliver(void)
 			continue;
 		if (handler != SIG_DFL)
 			break; /* 用户处理函数, 见下面 */
-		if (sig == SIGCONT)
-			continue; /* 默认动作是继续, 发送时已经完成 */
+		if (sig == SIGCONT || sig == SIGWINCH)
+			continue; /* SIGCONT的默认动作是继续, 发送时已经完成; SIGWINCH默认忽略 */
 		if (!sig_is_stop(sig))
 			proc_exit(128 + sig); /* 其余信号的默认动作都是终止 */
 
@@ -388,6 +390,8 @@ void signal_fork(proc_t *parent, proc_t *child)
 	child->sig_restorer = parent->sig_restorer;
 	child->sig_blocked = parent->sig_blocked;
 	child->pgid = parent->pgid;
+	child->ctty = parent->ctty;
+	child->ctty_gen = parent->ctty_gen;
 	child->sig_pending = 0;
 }
 
@@ -440,4 +444,43 @@ int proc_setpgid(int pid, int pgid)
 		spinlock_release(&q->lk);
 	}
 	return 0;
+}
+
+/* 把调用者所在进程的控制终端设为tty (sys_ttyctl, Astra拓展十八) */
+void proc_set_ctty(int tty, uint32 gen)
+{
+	proc_t *leader = myproc()->leader;
+	for (int i = 0; i < N_PROC; i++) {
+		proc_t *p = &proc_list[i];
+		spinlock_acquire(&p->lk);
+		if (p->state != UNUSED && p->leader == leader) {
+			p->ctty = tty;
+			p->ctty_gen = gen;
+		}
+		spinlock_release(&p->lk);
+	}
+}
+
+/*
+	给控制终端是tty的所有进程发信号 (伪终端挂断与强制结束, Astra拓展十八), 返回进程数
+	SIGHUP每个进程发一次, 被停止的进程同时继续运行, 否则永远处理不到它
+*/
+int proc_tty_signal(int tty, uint32 gen, int sig)
+{
+	int found = 0;
+	for (int i = 0; i < N_PROC; i++) {
+		proc_t *p = &proc_list[i];
+		spinlock_acquire(&p->lk);
+		if (p->state != UNUSED && p->state != ZOMBIE && p->pid != 1 && p->ctty == tty && p->ctty_gen == gen) {
+			bool first = p->leader == p || p->leader->state == ZOMBIE;
+			if (first)
+				found++;
+			if (sig == SIGKILL || first)
+				signal_send_locked(p, sig);
+			if (sig == SIGHUP)
+				signal_send_locked(p, SIGCONT);
+		}
+		spinlock_release(&p->lk);
+	}
+	return found;
 }

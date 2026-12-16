@@ -60,18 +60,37 @@ typedef struct cpu
     context_t ctx; // 内核自身上下文
 } cpu_t;
 
-// 控制台: 在UART之上提供行缓冲的输入输出 (console.c)
-#define CONSOLE_INPUT_BUF 128
+/*
+    终端 (console.c、pty.c, Astra拓展十八)
+    tty_table[0]是串口控制台, 其余是伪终端: 行编辑、回显、前台进程组、原始模式每个终端各有一份
+*/
+#define CONSOLE_INPUT_BUF 128   // 串口控制台的输入缓冲区
+#define PTY_INPUT_BUF 1024      // 伪终端的输入、输出缓冲区 (大小都是2的幂, 下标取模时回绕不出错)
+#define PTY_OUTPUT_BUF 4096
+#define N_PTY 8
+#define N_TTY (N_PTY + 1)
 
-typedef struct console
+typedef struct tty
 {
     spinlock_t lk;
-    char buf[CONSOLE_INPUT_BUF]; // 环形输入缓冲区
-    int read_idx;                // 读者已消费到的位置
-    int writ_idx;                // 已提交(按下回车)的位置, [read_idx, writ_idx)可读
-    int edit_idx;                // 正在编辑的位置, [writ_idx, edit_idx)是未提交的当前行
+    char *buf;                   // 环形输入缓冲区
+    uint32 size;                 // 它的大小
+    uint32 read_idx;             // 读者已消费到的位置
+    uint32 writ_idx;             // 已提交(按下回车)的位置, [read_idx, writ_idx)可读
+    uint32 edit_idx;             // 正在编辑的位置, [writ_idx, edit_idx)是未提交的当前行
     bool raw;                    // 原始模式: 内核不做行编辑和回显, 收到的字节立即交给读者
     int raw_owner;               // 设置原始模式的进程pid, 它退出时自动恢复行模式
-    int timed_waiters;           // 正在cons_wait中带超时等待的进程数 (时钟滴答时需要叫醒它们检查超时)
+    int timed_waiters;           // 带超时等待的进程数 (时钟滴答时需要叫醒它们检查超时)
     int fg_pgid;                 // 前台进程组: 行模式下的Ctrl-C把SIGINT发给它 (0表示没有, shell用tcsetpgrp设置)
-} console_t;
+    uint32 winsize;              // 窗口大小: 行数<<16 | 列数
+
+    /* 以下只用于伪终端 */
+    bool used;                   // 已经分配
+    bool master_open;
+    bool slave_open;
+    bool hung;                   // 已经挂断: 读到结束, 写失败
+    uint32 gen;                  // 每次释放加1, 用来识别过时的控制终端
+    int leader;                  // 会话首进程的pid, 它退出时挂断; 0表示还没有
+    char *out;                   // 环形输出缓冲区 (从端写和回显, 主端读)
+    uint32 out_r, out_w;
+} tty_t;

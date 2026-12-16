@@ -89,3 +89,5 @@ uint64 sys_connect();
 uint64 sys_listen();
 uint64 sys_accept();
 uint64 sys_shutdown();
+uint64 sys_openpty();
+uint64 sys_ttyctl();

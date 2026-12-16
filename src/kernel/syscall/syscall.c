@@ -84,6 +84,8 @@ static uint64 (*syscalls[])(void) = {
     [SYS_listen] sys_listen,
     [SYS_accept] sys_accept,
     [SYS_shutdown] sys_shutdown,
+    [SYS_openpty] sys_openpty,
+    [SYS_ttyctl] sys_ttyctl,
 #ifdef PANIC_TEST
     [SYS_panictest] sys_panictest,
 #endif

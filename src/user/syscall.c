@@ -440,6 +440,16 @@ int sys_shutdown(int fd)
 	return (int)syscall(SYS_shutdown, fd);
 }
 
+int sys_openpty(uint32 fds[2])
+{
+	return (int)syscall(SYS_openpty, fds);
+}
+
+int sys_ttyctl(int fd, int cmd, uint32 arg)
+{
+	return (int)syscall(SYS_ttyctl, fd, cmd, arg);
+}
+
 int sys_netinfo(netinfo_t *info)
 {
 	return (int)syscall(SYS_netinfo, info);
