@@ -21,6 +21,9 @@ make run
 | 操作 | 作用 |
 | --- | --- |
 | 左边的列表 | 打开、新建、改名、删除工作目录下的文件和目录 |
+| 左侧活动栏 | 切换文件树、终端面板和深浅主题。拖动文件树右边缘调整宽度 |
+| Ctrl B（编辑区） | 显示或隐藏文件树 |
+| Ctrl + 反引号 | 显示或隐藏终端面板，保留原有会话 |
 | Ctrl S | 保存 |
 | 下方的终端 | 编译、运行程序，例如 `gcc hello.c -o hello && ./hello`；运行前先按 Ctrl S 保存 |
 | Ctrl 空格 | 显示补全；平时输入两个字母后自动出现，Tab 或回车选用 |
@@ -33,7 +36,7 @@ make run
 | --- | --- | --- |
 | `src/user/code.c` | 355 | 服务端：读写文件、目录操作，以及权限检查 |
 | `src/user/http.c` `http.h` | 413 + 49 | 网页服务器的公用部分：解析请求、发送回答；从 `httpd` 提取出来，两者共用。其中编译并运行程序的部分现在只有 `httpd` 使用 |
-| `src/user/sysroot/lib/code/index.html` | 984 | 编辑页面，在磁盘的 `/lib/code` |
+| `src/user/sysroot/lib/code/index.html` | 1128 | 编辑页面，在磁盘的 `/lib/code` |
 | `src/user/wsterm.c`、`lib/code/term.js` | 316、439 | 网页终端的服务端与页面部分，见[第 18 章](18-pty-terminal.md) |
 | `scripts/codetest.sh` | — | 服务端的自动测试 |
 

@@ -14,54 +14,86 @@
 -->
 <style>
 :root {
-	--bg: #f5f8fa; --side: #e6edf3; --ink: #15294a; --soft: #4a5f7d; --line: #c3d0dc; --mark: #c33d26; --now: #6b8fb01f; --sel: #b9d2ea;
-	--kw: #9b2f7d; --type: #1f6f78; --str: #8a5a00; --num: #2a62b8; --com: #657a92; --fn: #2c5d9e; --pre: #7a4fb0;
-	--sans: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-	--mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", monospace;
-	color-scheme: light dark;
+	--bg:#1f1f1f; --side:#181818; --ink:#d4d4d4; --soft:#a2a2a2; --line:#303030;
+	--mark:#2997e4; --now:#ffffff0b; --sel:#264f78; --active:#37373d; --hover:#2a2d2e;
+	--kw:#c586c0; --type:#4ec9b0; --str:#ce9178; --num:#b5cea8; --com:#6a9955; --fn:#dcdcaa; --pre:#569cd6;
+	--sans:"Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+	--mono:"Cascadia Mono",Consolas,"SF Mono",Menlo,"Microsoft YaHei",monospace;
+	color-scheme:dark;
 }
-@media (prefers-color-scheme: dark) {
-	:root {
-		--bg: #0f1c31; --side: #172741; --ink: #e2eaf4; --soft: #9fb1c9; --line: #2f4362; --mark: #ff8063; --now: #8fb3e014; --sel: #2d4f7c;
-		--kw: #e58fca; --type: #74cbd2; --str: #e6bd6c; --num: #8db8f5; --com: #8296b0; --fn: #9cc4f5; --pre: #c3a4ec;
-	}
+:root.light {
+	--bg:#fff; --side:#f8f8f8; --ink:#333; --soft:#616161; --line:#e5e5e5;
+	--mark:#0078d4; --now:#00000008; --sel:#add6ff; --active:#e4e6eb; --hover:#ededed;
+	--kw:#af00db; --type:#267f99; --str:#a31515; --num:#098658; --com:#008000; --fn:#795e26; --pre:#00f;
+	color-scheme:light;
 }
-* { box-sizing: border-box; margin: 0; }
-[hidden] { display: none !important; }
-html, body { height: 100%; overflow: hidden; }
-body { display: grid; grid-template: auto minmax(0, 1fr) auto / 230px minmax(0, 1fr); background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
-button, input { font: inherit; color: inherit; }
-button { background: none; border: 0; cursor: pointer; }
-button:disabled { opacity: .5; cursor: default; }
-:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
+* { box-sizing:border-box; margin:0; scrollbar-color:color-mix(in srgb,var(--soft) 38%,transparent) transparent; scrollbar-width:thin; }
+[hidden] { display:none !important; }
+html,body { height:100%; overflow:hidden; }
+body {
+	--sidebar:238px; display:grid; grid-template:35px minmax(0,1fr) 23px / 46px min(var(--sidebar),40vw) minmax(0,1fr);
+	background:var(--bg); color:var(--ink); font:13px/1.5 var(--sans);
+}
+body.fold { grid-template-columns:46px 0 minmax(0,1fr); }
+.fold nav { visibility:hidden; }
+button,input { font:inherit; color:inherit; }
+button { background:none; border:0; cursor:pointer; padding:0; }
+button:disabled { opacity:.4; cursor:default; }
+button:hover:not(:disabled) { color:var(--ink); background:var(--now); }
+:focus-visible { outline:1px solid var(--mark); outline-offset:-1px; }
+svg { display:block; width:16px; height:16px; flex:none; }
+.tool { width:24px; height:24px; display:grid; place-items:center; border-radius:4px; flex:none; }
+.tool:hover:not(:disabled) { background:var(--active); }
+header,footer { grid-column:1/-1; display:flex; align-items:center; background:var(--side); }
+header { padding:0 10px; border-bottom:1px solid var(--line); gap:8px; }
+.logo { width:24px; height:24px; color:var(--mark); }
+h1 { font-size:13px; font-weight:600; }
+#title { position:absolute; left:50%; transform:translateX(-50%); max-width:46%; font-size:12px; color:var(--soft); }
+#save { margin-left:auto; display:flex; align-items:center; gap:6px; padding:3px 8px; border-radius:4px; }
+aside,nav { background:var(--side); border-right:1px solid var(--line); }
+aside { display:flex; flex-direction:column; }
+aside button { height:48px; display:grid; place-items:center; color:var(--soft); }
+aside svg { width:23px; height:23px; }
+aside [aria-pressed=true] { color:var(--ink); box-shadow:inset 2px 0 var(--mark); }
+#theme { margin-top:auto; }
 
-header { grid-column: 1 / 3; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--side); border-bottom: 1px solid var(--line); }
-h1 { font-size: 18px; font-weight: 400; letter-spacing: -.01em; margin-right: auto; }
-.quiet { padding: 5px 10px; border: 1px solid var(--line); }
+/* 资源管理器 */
+nav { position:relative; min-height:0; display:flex; flex-direction:column; }
+#split { position:absolute; right:-3px; width:6px; inset-block:0; cursor:ew-resize; touch-action:none; z-index:4; }
+#split:hover,#grip:hover { background:var(--mark); }
+.new { display:flex; align-items:center; padding:0 7px 0 16px; height:35px; flex:none; gap:2px; }
+.new span { margin-right:auto; color:var(--soft); font-size:12px; }
+#workspace,.clip { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+#workspace { padding:3px 12px; font-weight:600; border-block:1px solid var(--line); flex:none; }
+nav ul { list-style:none; padding:3px 0; overflow:auto; }
+.row,.row .name,.tab,.tab button:first-child { display:flex; align-items:center; }
+.row { height:24px; padding-right:4px; }
+.row:hover { background:var(--hover); }
+.row[aria-current=true] { background:var(--active); }
+.row[aria-current=true]:focus-within { background:var(--sel); outline:1px solid var(--mark); outline-offset:-1px; }
+.row .name { flex:1; min-width:0; height:100%; gap:6px; }
+.row .name:hover { background:none; }
+.row .act { display:none; width:21px; height:21px; }
+.row:hover .act,.row:focus-within .act { display:grid; }
+.name[aria-expanded=true] svg { transform:rotate(90deg); }
+.file { color:var(--soft); }
+.file.csrc { color:#519aba; }
+.file.python { color:#ddad3d; }
+.file.web { color:#e37933; }
+.file.head { color:#a074c4; }
 
-/* 文件列表 */
-nav { background: var(--side); border-right: 1px solid var(--line); overflow: auto; padding: 8px 0; }
-.new { display: flex; gap: 4px; padding: 0 12px 8px; }
-.new button { color: var(--soft); font-size: 13px; padding: 2px 6px; }
-.new button:hover, .row button:hover { color: var(--mark); }
-nav ul { list-style: none; padding: 0; }
-.row { display: flex; align-items: center; }
-.row:hover { background: var(--now); }
-.row .name { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 8px; font-family: var(--mono); font-size: 13px; }
-.row .act { color: var(--soft); font-size: 12px; padding: 3px 5px; opacity: 0; width: 0; padding: 0; overflow: hidden; white-space: nowrap; }
-.row:hover .act, .row:focus-within .act { opacity: 1; width: auto; padding: 3px 5px; }
-.row[aria-current=true] .name { color: var(--mark); }
-
-/* 中间: 标签页、编辑区、终端 */
-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-#tabs { display: flex; overflow-x: auto; background: var(--side); border-bottom: 1px solid var(--line); flex: none; }
-.tab { display: flex; align-items: center; border-right: 1px solid var(--line); font-family: var(--mono); font-size: 13px; }
-.tab button:first-child { padding: 6px 4px 6px 14px; white-space: nowrap; }
-.tab button:last-child { padding: 6px 10px 6px 6px; color: var(--soft); width: 30px; }
-.tab[aria-selected=true] { background: var(--bg); box-shadow: inset 0 2px var(--mark); }
+/* 编辑区 */
+main { display:flex; flex-direction:column; min-width:0; min-height:0; position:relative; }
+#tabs { display:flex; overflow:auto hidden; background:var(--side); flex:none; scrollbar-width:none; }
+.tab { height:35px; flex:none; padding-right:5px; border-right:1px solid var(--line); color:var(--soft); }
+.tab button:first-child { padding:0 10px 0 12px; height:100%; gap:7px; white-space:nowrap; }
+.tab button:last-child,.shut { width:20px; height:20px; border-radius:4px; font:17px/18px var(--sans); }
+.tab[aria-selected=true] { background:var(--bg); color:var(--ink); box-shadow:inset 0 1px var(--mark); }
+#crumb { flex:none; color:var(--soft); padding:3px 15px 5px; font-size:12px; white-space:pre; }
+#crumb:empty { display:none; }
 #edit { position: relative; flex: 1; min-height: 80px; overflow: hidden; --lh: 20px; }
 #edit, #edit textarea { font: 14px/20px var(--mono); font-variant-ligatures: none; tab-size: 4; letter-spacing: 0; }
-#gutter { position: absolute; inset: 0 auto 0 0; width: 56px; color: var(--com); text-align: right; overflow: hidden; user-select: none; }
+#gutter { position: absolute; inset: 0 auto 0 0; width: 56px; color: var(--soft); text-align: right; overflow: hidden; user-select: none; }
 #gutter div { height: 20px; padding-right: 14px; }
 #gutter .cur { color: var(--ink); }
 #view { position: absolute; inset: 0 0 0 56px; overflow: hidden; pointer-events: none; }
@@ -72,11 +104,12 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #edit textarea::selection { background: var(--sel); color: transparent; }
 #view { z-index: 1; } #edit textarea { z-index: 0; }
 .k { color: var(--kw); } .t { color: var(--type); } .s { color: var(--str); } .n { color: var(--num); } .c { color: var(--com); } .f { color: var(--fn); } .p { color: var(--pre); }
-#empty { padding: 48px; color: var(--soft); max-width: 40em; font: 15px/1.7 var(--sans); }
-#empty h2 { color: var(--ink); font-size: 20px; font-weight: 600; margin-bottom: 12px; }
-#empty dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; margin-top: 16px; }
-#empty dt { font-family: var(--mono); font-size: 13px; color: var(--ink); }
-#empty dd { margin: 0; }
+#empty { position:absolute; inset:0; overflow:auto; padding:clamp(14px,8vh,86px) 18px 20px; text-align:center; color:var(--soft); font:13px/1.6 var(--sans); }
+#empty h2 { display:flex; justify-content:center; align-items:center; gap:12px; font:400 29px/1.5 var(--sans); color:var(--ink); margin-bottom:12px; }
+#empty svg { width:40px; height:40px; }
+#empty button { color:var(--mark); margin:0 10px; }
+#empty dl { margin:24px auto; display:grid; grid-template-columns:auto auto; width:fit-content; text-align:left; gap:9px 42px; }
+#empty dd { justify-self:end; font:12px/20px var(--mono); padding:0 6px; border-radius:4px; background:var(--hover); border:1px solid var(--line); }
 
 /* 补全 */
 #pop { position: absolute; z-index: 5; background: var(--side); border: 1px solid var(--line); box-shadow: 0 4px 16px #0003; max-height: 208px; overflow: auto; min-width: 220px; max-width: 560px; font: 13px/20px var(--mono); }
@@ -84,20 +117,18 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #pop span { color: var(--soft); margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 #pop [aria-selected=true] { background: var(--sel); }
 
-#panel { flex: none; height: 240px; display: flex; flex-direction: column; border-top: 1px solid var(--line); position: relative; }
+#panel { flex: none; height: min(31vh, 320px); display: flex; flex-direction: column; border-top: 1px solid var(--line); position: relative; }
 #grip { position: absolute; inset: -4px 0 auto; height: 8px; cursor: ns-resize; z-index: 3; touch-action: none; }
-.heads { display: flex; align-items: center; padding: 0 8px; flex: none; }
-.heads button { padding: 6px 12px; color: var(--soft); }
-.heads .name { padding: 6px 12px; box-shadow: inset 0 -2px var(--mark); }
-
-/* 终端 (term.js) */
-#terms { display: flex; align-items: center; gap: 4px; margin-left: 12px; font-size: 13px; }
-#terms button { padding: 2px 8px; }
-#terms .pick[aria-selected=true] { box-shadow: inset 0 -2px var(--mark); color: var(--ink); }
-#terms .shut { padding: 2px 4px; margin-right: 8px; }
-#zoom { margin-left: auto; color: var(--soft); font-size: 13px; }
-#panel.full { position: absolute; inset: 0; height: auto !important; background: var(--bg); z-index: 6; }
-main { position: relative; }
+.heads { display:flex; align-items:center; padding:0 10px 0 16px; height:36px; flex:none; gap:5px; }
+.heads .name { flex:none; border-bottom:1px solid var(--mark); line-height:26px; font-size:12px; }
+#terms { display:flex; align-items:center; gap:2px; margin-left:auto; font-size:12px; overflow:auto; scrollbar-width:none; }
+#terms button { flex:none; color:var(--soft); }
+#terms .pick { display:flex; align-items:center; gap:5px; padding:2px 6px; border-radius:3px; }
+#terms .pick[aria-selected=true] { background:var(--active); color:var(--ink); }
+#hide,#plus { font-size:19px; }
+#panel:not(.full) { max-height:calc(100% - 150px); }
+#panel.full { position:absolute; inset:0; height:auto !important; background:var(--bg); z-index:6; }
+.full #grip { display:none; }
 #screens { flex: 1; min-height: 0; position: relative; }
 .term { --pad: 8px; position: absolute; inset: 0; overflow-y: scroll; overflow-x: hidden; padding: 0 var(--pad); font: 14px/18px var(--mono); font-variant-ligatures: none; white-space: pre; cursor: text; }
 .term div > div { height: 18px; overflow: hidden; }
@@ -114,9 +145,11 @@ main { position: relative; }
 .term .g1 { background: #000; } .term .g2 { background: #a83222; } .term .g3 { background: #2f6b32; } .term .g4 { background: #805d00; }
 .term .g5 { background: #2d579a; } .term .g6 { background: #773b82; } .term .g7 { background: #186369; } .term .g8 { background: #9aa8b8; }
 
-footer { grid-column: 1 / 3; display: flex; gap: 24px; padding: 3px 16px; background: var(--side); border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; min-height: 27px; }
+footer { gap:16px; padding-right:12px; border-top:1px solid var(--line); font-size:12px; white-space:nowrap; }
+footer strong { padding:0 11px; color:white; background:#0078d4; line-height:22px; font-weight:500; }
+#message:empty { flex:1; }
 #message { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#message.bad { color: var(--mark); }
+#message.bad { color:#f48771; }
 #pos { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 dialog { margin: auto; width: min(440px, 90vw); background: var(--bg); color: var(--ink); border: 1px solid var(--line); padding: 24px; }
@@ -124,30 +157,54 @@ dialog::backdrop { background: #0006; }
 dialog p { margin-bottom: 14px; overflow-wrap: anywhere; }
 dialog input { width: 100%; padding: 6px 10px; margin-bottom: 16px; background: var(--side); border: 1px solid var(--line); font-family: var(--mono); }
 dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
-@media (max-width: 760px) { body { grid-template-columns: 150px minmax(0, 1fr); } }
+dialog { border-radius:6px; box-shadow:0 8px 32px #0005; }
+dialog button { background:var(--active); border-radius:3px; padding:4px 14px; }
+dialog button:last-child:not(:disabled) { background:#0078d4; color:white; }
+@media (max-width:690px) {
+	body { grid-template-columns:46px 0 minmax(0,1fr); }
+	nav { position:absolute; inset:35px auto 23px 46px; width:min(78vw,260px); z-index:8; }
+	main { grid-column:3; }
+	#split,#title,#encoding { display:none; }
+	footer { gap:7px; }
+}
 </style>
 </head>
 <body>
 <header>
-	<h1>Astra Code</h1>
-	<button class="quiet" id="save" disabled>保存</button>
+	<svg class="logo" viewBox="0 0 32 32" fill="currentColor"><path d="M16 1 20 12 31 16 20 20 16 31 12 20 1 16 12 12Z"/><path d="M26 1 27 5 31 6 27 7 26 11 25 7 21 6 25 5Z"/></svg>
+	<h1>Astra Code</h1><span id="title" class="clip"></span>
+	<button id="save" disabled title="保存 (Ctrl+S)">保存</button>
 </header>
+<aside aria-label="视图">
+	<button id="files" title="资源管理器 (Ctrl+B)"></button>
+	<button id="console" title="切换终端 (Ctrl+`)" aria-pressed="true"></button>
+	<button id="theme" title="切换浅色或深色主题"></button>
+</aside>
 <nav aria-label="文件">
-	<div class="new"><button id="newfile">新建文件</button><button id="newdir">新建目录</button></div>
+	<div class="new"><span>资源管理器</span>
+		<button class="tool" id="newfile" title="新建文件"></button>
+		<button class="tool" id="newdir" title="新建目录"></button>
+		<button class="tool" id="refresh" title="刷新目录"></button>
+		<button class="tool" id="collapse" title="全部折叠"></button>
+	</div>
+	<div id="workspace"></div>
 	<ul id="tree"></ul>
+	<div id="split"></div>
 </nav>
 <main>
 	<div id="tabs" role="tablist"></div>
+	<div id="crumb" class="clip"></div>
 	<div id="edit">
 		<div id="empty">
-			<h2>编辑 Astra 磁盘上的程序</h2>
-			<p>从左边打开一个文件，或者新建一个。工作目录为 <code id="workspace"></code>，新终端也从这里启动。</p>
+			<h2>Astra Code</h2>
+			<button id="create">新建文件</button>
+			<button id="shell">新建终端</button>
 			<dl>
-				<dt>Ctrl S</dt><dd>保存</dd>
-				<dt>Ctrl 空格</dt><dd>显示补全，Tab 或回车选用</dd>
-				<dt>Ctrl /</dt><dd>注释或取消注释</dd>
-				<dt>终端</dt><dd>在下面的终端里编译、运行程序，可以开多个</dd>
-				<dt>Tab、Shift Tab</dt><dd>增加、减少所选各行的缩进</dd>
+				<dt>显示资源管理器</dt><dd>Ctrl + B</dd>
+				<dt>切换终端</dt><dd>Ctrl + `</dd>
+				<dt>显示补全</dt><dd>Ctrl + 空格</dd>
+				<dt>切换行注释</dt><dd>Ctrl + /</dd>
+				<dt>保存文件</dt><dd>Ctrl + S</dd>
 			</dl>
 		</div>
 		<div id="gutter"><div id="gutnum"></div></div>
@@ -159,12 +216,14 @@ dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
 		<div class="heads">
 			<span class="name">终端</span>
 			<div id="terms" role="tablist"></div>
-			<button id="zoom" title="放大或还原终端">放大</button>
+			<button class="tool" id="plus" title="新建终端">+</button>
+			<button class="tool" id="zoom" title="放大或还原终端"></button>
+			<button class="tool" id="hide" title="隐藏终端">×</button>
 		</div>
 		<div id="screens"></div>
 	</section>
 </main>
-<footer><span id="message" aria-live="polite"></span><span id="state"></span><span id="pos"></span></footer>
+<footer><strong>Astra</strong><span id="message" aria-live="polite"></span><span id="state"></span><span id="pos"></span><span id="encoding"></span><span id="language"></span></footer>
 <dialog id="dialog"><form method="dialog"><p id="question"></p><input id="answer" autocomplete="off" spellcheck="false"><div class="buttons"></div></form></dialog>
 
 <script src="term.js"></script>
@@ -178,6 +237,60 @@ let root, storageKey;
 const joinPath = (dir, name) => (dir === "/" ? "" : dir) + "/" + name;
 const inWorkspace = path => path !== root && path.startsWith(joinPath(root, ""));
 
+/* 图标只用内置路径, 文件名和目录名始终以纯文本显示 */
+const iconPaths = {
+	files:"M8 2h8l5 5v11H8z M16 2v6h5 M5 6H3v16h13v-1",
+	console:"M2 4h20v16H2z M6 9l3 3-3 3m6 0h5",
+	theme:"M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M12 2v20 M15 6v12 M18 9v6",
+	newfile:"M13 21H4V2h10l5 5v5 M14 2v6h5 M18 14v8m-4-4h8",
+	newdir:"M12 20H2V5h8l2 3h10v5 M18 14v8m-4-4h8",
+	refresh:"M20 10a8 8 0 1 0-1 7 M20 4v6h-6",
+	collapse:"M7 3h14v14H7z M3 7v14h14 M10 10h8",
+	save:"M3 3h14l4 4v14H3z M7 3v7h9V3 M7 21v-7h10v7",
+	trash:"M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7m4-7v7",
+	rename:"M3 21l5-1L21 7l-4-4L4 16z M14 6l4 4",
+	right:"M9 5l7 7-7 7", up:"M5 15l7-7 7 7", down:"M5 9l7 7 7-7",
+	file:"M5 2h9l5 5v15H5z M14 2v6h5 M9 12h6m-6 4h6",
+	csrc:"M19 6a9 9 0 1 0 0 12 M17 8a6 6 0 1 0 0 8",
+	head:"M6 4v16m12-16v16M6 12h12", web:"M7 6l-5 6 5 6m10-12 5 6-5 6M14 3l-4 18",
+	python:"M6 7V5q0-3 3-3h6q3 0 3 3v4q0 3-3 3H9q-3 0-3 3v4q0 3 3 3h6q3 0 3-3v-2M11 7H5q-3 0-3 3v4q0 3 4 3m7 0h6q3 0 3-3v-4q0-3-4-3M10 5h.3M14 19h.3"
+};
+function icon(key, cls = "") {
+	const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+	for (const [k,v] of Object.entries({viewBox:"0 0 24 24", fill:"none", stroke:"currentColor", "stroke-width":1.7, "stroke-linejoin":"round", "aria-hidden":true, class:cls})) svg.setAttribute(k,v);
+	p.setAttribute("d", iconPaths[key]);
+	svg.append(p);
+	return svg;
+}
+function fileIcon(path) {
+	const key = ({c:"csrc", h:"head", py:"python", html:"web", js:"web"})[path.split(".").pop()] || "file";
+	return icon(key, "file " + key);
+}
+for (const id of ["save","files","console","theme","newfile","newdir","refresh","collapse"]) $(id).prepend(icon(id));
+function fold(value) {
+	document.body.classList.toggle("fold", value);
+	$("files").setAttribute("aria-pressed", !value);
+}
+fold(innerWidth < 690);
+$("files").onclick = () => fold(!document.body.classList.contains("fold"));
+$("refresh").onclick = loadTree;
+$("collapse").onclick = () => { expanded.clear(); expanded.add(root); target = root; drawTree(); };
+$("create").onclick = () => $("newfile").click();
+$("shell").onclick = () => { panelVisible(true); newTerm(); };
+$("theme").onclick = () => {
+	const light = document.documentElement.classList.toggle("light");
+	try { localStorage.setItem("astra-light", light); } catch {}
+};
+try { if (localStorage.getItem("astra-light") === "true") $("theme").click(); } catch {}
+$("split").onpointerdown = e => {
+	const split = $("split"), start = split.parentElement.offsetWidth;
+	split.setPointerCapture(e.pointerId);
+	split.onpointermove = m => document.body.style.setProperty("--sidebar", Math.max(170, Math.min(innerWidth * .4, start + m.clientX - e.clientX)) + "px");
+	split.onlostpointercapture = () => split.onpointermove = null;
+};
+$("tabs").onwheel = e => { if (e.deltaY) $("tabs").scrollLeft += e.deltaY; };
+
+$("empty").querySelector("h2").prepend(document.querySelector(".logo").cloneNode(true));
 function say(text, bad) {
 	$("message").textContent = text;
 	$("message").className = bad ? "bad" : "";
@@ -340,6 +453,7 @@ function show(d) {
 	$("empty").hidden = !!d;
 	$("gutter").hidden = $("view").hidden = !d;
 	if (d) {
+		if (innerWidth < 690) fold(true);
 		$("view").before(d.ta);
 		d.ta.scrollTop = d.top || 0;
 		d.ta.scrollLeft = d.left || 0;
@@ -347,6 +461,7 @@ function show(d) {
 		draw();
 	}
 	update();
+	$("tabs").querySelector("[aria-selected=true]")?.scrollIntoView({block:"nearest", inline:"nearest"});
 	drawTree();
 	remember();
 }
@@ -364,12 +479,16 @@ async function shut(d) {
 function update() {
 	$("tabs").replaceChildren(...docs.map(d => {
 		const t = el("div", {className: "tab", title: d.path},
-			el("button", {textContent: base(d.path), onclick: () => show(d)}),
+			el("button", {onclick: () => show(d)}, fileIcon(d.path), base(d.path)),
 			el("button", {textContent: dirty(d) ? "●" : "×", ariaLabel: "关闭 " + base(d.path), onclick: () => shut(d)}));
 		t.setAttribute("role", "tab");
 		t.setAttribute("aria-selected", d === doc);
 		return t;
 	}));
+	$("title").textContent = (doc ? base(doc.path) + " — " : "") + root;
+	$("crumb").textContent = doc ? doc.path.split("/").slice(1).join("   ›   ") : "";
+	$("encoding").textContent = doc ? "UTF-8　 " + (doc.crlf ? "CRLF" : "LF") : "";
+	$("language").textContent = !doc ? "" : doc.lang === C ? "C" : doc.lang === PY ? "Python" : "纯文本";
 	$("save").disabled = !doc || doc.ta.readOnly || !dirty(doc);
 	$("state").textContent = !doc ? "" : doc.ta.readOnly ? "只读" : dirty(doc) ? "未保存" : "已保存";
 	document.title = (doc ? (dirty(doc) ? "● " : "") + base(doc.path) + " – " : "") + "Astra Code";
@@ -795,13 +914,14 @@ function drawTree() {
 	const walk = (dir, depth) => {
 		for (const f of tree.get(dir) || []) {
 			const path = joinPath(dir, f.name), wide = expanded.has(path);
-			const name = el("button", {className: "name", textContent: (f.dir ? wide ? "▾ " : "▸ " : "  ") + f.name, title: f.dir ? path : `${path}，${f.size} 字节`,
+			const name = el("button", {className: "name", title: f.dir ? path : `${path}，${f.size} 字节`,
 				onclick: () => f.dir ? toggle(path) : (target = dir, open(path))});
-			name.style.paddingLeft = 12 + depth * 14 + "px";
+			name.append(f.dir ? icon("right") : fileIcon(path), el("span", {className:"clip", textContent:f.name}));
+			name.style.paddingLeft = 10 + depth * 15 + "px";
 			if (f.dir) name.setAttribute("aria-expanded", wide);
 			const row = el("div", {className: "row"}, name);
-			if (!f.dir) row.append(el("button", {className: "act", textContent: "改名", onclick: () => rename(path)}));
-			row.append(el("button", {className: "act", textContent: "删除", onclick: () => remove(path, f.dir)}));
+			if (!f.dir) row.append(el("button", {className: "act tool", title: "改名", onclick: () => rename(path)}, icon("rename")));
+			row.append(el("button", {className: "act tool", title: "删除", onclick: () => remove(path, f.dir)}, icon("trash")));
 			if (doc && doc.path === path) row.setAttribute("aria-current", true);
 			rows.push(el("li", {}, row));
 			if (f.dir && wide) walk(path, depth + 1);
@@ -865,10 +985,34 @@ $("edit").addEventListener("focusout", hidePop);
 document.addEventListener("selectionchange", () => { if (doc && document.activeElement === doc.ta) place(); });
 document.addEventListener("keydown", e => {
 	if (!(e.ctrlKey || e.metaKey) || $("dialog").open) return;
+	if (e.key === "b") {
+		e.preventDefault();
+		$("files").click();
+	}
 	if (e.key === "s") { e.preventDefault(); if (doc && dirty(doc)) save(); }
 });
+// 终端会拦截普通键盘事件, 只在捕获阶段保留切换面板的快捷键
+document.addEventListener("keydown", e => {
+	if (!e.ctrlKey || e.key !== "`" || $("dialog").open) return;
+	e.preventDefault();
+	e.stopPropagation();
+	if (!e.repeat) $("console").click();
+}, true);
 $("save").onclick = () => save();
-$("zoom").onclick = () => { $("zoom").textContent = $("panel").classList.toggle("full") ? "还原" : "放大"; term?.screen.focus(); };
+function panelVisible(visible) {
+	$("panel").hidden = !visible;
+	$("console").setAttribute("aria-pressed", visible);
+	if (visible) term?.screen.focus();
+	else (doc?.ta || $("console")).focus();
+}
+$("console").onclick = () => panelVisible($("panel").hidden);
+$("hide").onclick = () => panelVisible(false);
+$("plus").onclick = newTerm;
+$("zoom").append(icon("up"));
+$("zoom").onclick = () => {
+	$("zoom").replaceChildren(icon($("panel").classList.toggle("full") ? "down" : "up"));
+	term?.screen.focus();
+};
 
 /* ---- 终端 ---- */
 
@@ -939,11 +1083,11 @@ function closeTerm(t) {
 function drawTerms() {
 	$("terms").replaceChildren();
 	for (const t of terms) {
-		const pick = el("button", {className: "pick", textContent: t.name, onclick: () => pickTerm(t)});
+		const pick = el("button", {className: "pick", onclick: () => pickTerm(t)}, icon("console"), "sh " + t.name);
 		pick.setAttribute("aria-selected", t === term);
 		$("terms").append(pick, el("button", {className: "shut", textContent: "×", title: "关闭终端 " + t.name, onclick: () => closeTerm(t)}));
 	}
-	$("terms").append(el("button", {textContent: "+", title: "新的终端", onclick: newTerm}));
+	$("terms").querySelector("[aria-selected=true]")?.scrollIntoView({block:"nearest", inline:"nearest"});
 }
 
 new ResizeObserver(() => { if (term) fit(term); }).observe($("screens"));
