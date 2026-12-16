@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Astra</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' fill='%23d2452d'/%3E%3C/svg%3E">
-<!-- 由 Astra 的 httpd 提供: 在 Astra 里运行 httpd / & ; 不依赖任何外部文件 -->
+<!-- 由 Astra 的 httpd 提供: 在 Astra 的 /home 里运行 httpd & (或 httpd / &); 不依赖任何外部文件 -->
 <style>
 :root {
 	--sky: #e6edf3; --panel: #f5f8fa; --ink: #15294a; --soft: #4a5f7d; --line: #a9bacb; --mark: #c33d26;
@@ -208,7 +208,7 @@ async function ping() {
 }
 $("again").onclick = ping;
 
-/* 读取 /home/demo 下的示例 */
+/* 读取 /home/demo 下的示例: 请求的地址相对于本页 (demo/...), 所以httpd从 / 或 /home 启动都可以 */
 const demos = {"hello.c": "", "mandel.c": "", "orbit.c": " -lm", "sort.c": "", "life.c": "", "signal.c": "", "mandel.py": ""};
 let latest = "";
 async function show(name) {
@@ -223,13 +223,13 @@ async function show(name) {
 	$("info").textContent = "正在读取 " + path;
 	let info, text;
 	try {
-		const t = performance.now(), r = await fetch(path, {cache: "no-store"});
+		const t = performance.now(), r = await fetch("demo/" + name, {cache: "no-store"});
 		if (r.ok) {
 			text = await r.text();
 			info = `${path}，${new Blob([text]).size} 字节，${(performance.now() - t).toFixed(1)} 毫秒`;
 		} else {
 			info = "没有找到 " + path;
-			text = "httpd 需要以根目录启动，才能读到示例程序：\n\n$ httpd / &";
+			text = "没有找到示例程序。请在 /home 下启动 httpd：\n\n$ cd /home\n$ httpd &";
 		}
 	} catch {
 		info = "读取失败";
