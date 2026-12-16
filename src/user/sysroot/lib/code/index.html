@@ -141,7 +141,7 @@ dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
 	<div id="edit">
 		<div id="empty">
 			<h2>编辑 Astra 磁盘上的程序</h2>
-			<p>从左边打开一个文件，或者新建一个。保存后文件就在 Astra 的 /home 里，终端里马上能用。</p>
+			<p>从左边打开一个文件，或者新建一个。工作目录为 <code id="workspace"></code>，新终端也从这里启动。</p>
 			<dl>
 				<dt>Ctrl S</dt><dd>保存</dd>
 				<dt>Ctrl 空格</dt><dd>显示补全，Tab 或回车选用</dd>
@@ -173,7 +173,10 @@ dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; }
 const $ = id => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const base = p => p.slice(p.lastIndexOf("/") + 1), parent = p => p.slice(0, p.lastIndexOf("/"));
-const LH = 20, HOME = "/home";
+const LH = 20;
+let root, storageKey;
+const joinPath = (dir, name) => (dir === "/" ? "" : dir) + "/" + name;
+const inWorkspace = path => path !== root && path.startsWith(joinPath(root, ""));
 
 function say(text, bad) {
 	$("message").textContent = text;
@@ -199,7 +202,7 @@ async function ask(method, what, path, body, headers) {
 }
 function reason(status, text) {
 	const known = {
-		"Bad Path": "名字不合法或太长", "Only Files In /home Can Be Changed": "只能修改 /home 里的文件", "Already Exists": "已经有同名的文件",
+		"Bad Path": "名字不合法或太长", "Outside Workspace": "只能修改工作目录内的文件", "Already Exists": "已经有同名的文件",
 		"File Already Exists": "已经有同名的文件", "Directories Cannot Be Renamed": "目录不能改名", "Disk Full": "磁盘已满",
 		"Cannot Create Directory": "不能新建目录，可能已经有同名的", "File Too Large": "文件太大", "Not Found": "找不到文件",
 		"Cannot Delete (Not Empty Or Missing)": "不能删除：目录不是空的，或者已经不存在", "Too Many Arguments": "参数太多", "Argument Too Long": "参数太长",
@@ -290,7 +293,7 @@ let doc = null;          /* 正在显示的 */
 const dirty = d => d.ta.value !== d.saved;
 
 function remember() {
-	try { localStorage.setItem("astra-code", JSON.stringify({open: docs.map(d => d.path), now: doc && doc.path})); } catch { }
+	try { localStorage.setItem(storageKey, JSON.stringify({open: docs.map(d => d.path), now: doc && doc.path})); } catch { }
 }
 function parseText(bytes) {
 	if (bytes.byteLength > 1 << 20) throw new Error("文件超过 1 MB，不能在这里编辑");
@@ -316,7 +319,7 @@ async function open(path) {
 			const text = parseText(await r.arrayBuffer());
 			d = docs.find(d => d.path === path);   /* 等待期间可能已经打开 */
 			if (!d) {
-				d = {path, lang: langOf(path), tag: r.headers.get("ETag"), ta: el("textarea", {spellcheck: false, wrap: "off", readOnly: !path.startsWith(HOME + "/")})};
+				d = {path, lang: langOf(path), tag: r.headers.get("ETag"), ta: el("textarea", {spellcheck: false, wrap: "off", readOnly: !inWorkspace(path)})};
 				d.ta.setAttribute("aria-label", path);
 				d.ta.setAttribute("autocapitalize", "off");
 				load(d, text);
@@ -773,15 +776,15 @@ function accept(i) {
 
 /* ---- 文件列表 ---- */
 
-const tree = new Map(), expanded = new Set([HOME]);   /* 目录 → 内容 */
-let target = HOME;       /* 新建时默认放在哪个目录 */
+const tree = new Map(), expanded = new Set();   /* 目录 → 内容 */
+let target;       /* 新建时默认放在哪个目录 */
 async function loadTree() {
 	await Promise.all([...expanded].map(async dir => {
 		try {
 			const list = await (await ask("GET", "/fs", dir)).json();
 			tree.set(dir, list.sort((a, b) => b.dir - a.dir || (a.name < b.name ? -1 : 1)));
 		} catch (e) {
-			if (e.status === 404 && dir !== HOME) { expanded.delete(dir); tree.delete(dir); }
+			if (e.status === 404 && dir !== root) { expanded.delete(dir); tree.delete(dir); }
 			else say(e.message, true);
 		}
 	}));
@@ -791,7 +794,7 @@ function drawTree() {
 	const rows = [];
 	const walk = (dir, depth) => {
 		for (const f of tree.get(dir) || []) {
-			const path = dir + "/" + f.name, wide = expanded.has(path);
+			const path = joinPath(dir, f.name), wide = expanded.has(path);
 			const name = el("button", {className: "name", textContent: (f.dir ? wide ? "▾ " : "▸ " : "  ") + f.name, title: f.dir ? path : `${path}，${f.size} 字节`,
 				onclick: () => f.dir ? toggle(path) : (target = dir, open(path))});
 			name.style.paddingLeft = 12 + depth * 14 + "px";
@@ -804,7 +807,7 @@ function drawTree() {
 			if (f.dir && wide) walk(path, depth + 1);
 		}
 	};
-	walk(HOME, 0);
+	walk(root, 0);
 	$("tree").replaceChildren(...rows);
 }
 function toggle(path) {
@@ -812,17 +815,17 @@ function toggle(path) {
 	if (expanded.delete(path)) drawTree();
 	else { expanded.add(path); loadTree(); }
 }
-const full = name => name.startsWith("/") ? name : HOME + "/" + name;
+const full = name => name.startsWith("/") ? name : joinPath(root, name);
 async function change(work, done) {
 	try { await work(); say(done); } catch (e) { say(e.message, true); }
 	await loadTree();
 }
 $("newfile").onclick = async () => {
-	const name = await dialog("新文件的路径，用 .c 或 .py 结尾就能运行", ["新建"], target + "/new.c");
+	const name = await dialog("新文件的路径，用 .c 或 .py 结尾就能运行", ["新建"], joinPath(target, "new.c"));
 	if (name) change(async () => { await ask("PUT", "/fs", full(name), "", {"If-None-Match": "*"}); await open(full(name)); }, `已新建 ${full(name)}`);
 };
 $("newdir").onclick = async () => {
-	const name = await dialog("新目录的路径", ["新建"], target + "/new");
+	const name = await dialog("新目录的路径", ["新建"], joinPath(target, "new"));
 	if (name) change(async () => { await ask("POST", "/mkdir", full(name)); expanded.add(full(name)); target = full(name); }, `已新建 ${full(name)}`);
 };
 async function rename(path) {
@@ -840,7 +843,7 @@ async function remove(path, dir) {
 		await ask("DELETE", "/fs", path);
 		const d = docs.find(d => d.path === path);
 		if (d) { d.saved = d.ta.value; shut(d); }
-		if (target === path) target = parent(path);
+		if (target === path) target = parent(path) || root;
 		expanded.delete(path);
 	}, `已删除 ${path}`);
 }
@@ -956,11 +959,18 @@ addEventListener("focus", recheck);
 addEventListener("beforeunload", e => { if (docs.some(dirty) || terms.some(t => !t.ended)) e.preventDefault(); });
 
 (async () => {
+	try {
+		root = await (await ask("GET", "/workspace", "")).text();
+	} catch (e) { say(e.message, true); return; }
+	$("workspace").textContent = root;
+	target = root;
+	expanded.add(root);
+	storageKey = root === "/home" ? "astra-code" : "astra-code:" + root;
 	let last = {};           /* 上次打开的文件 */
-	try { last = JSON.parse(localStorage.getItem("astra-code")) || {}; } catch { }
+	try { last = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { }
 	show(null);
 	const paths = last.open || [], now = last.now;
-	for (const p of paths) for (let d = parent(p); d.startsWith(HOME + "/"); d = parent(d)) expanded.add(d);
+	for (const p of paths) for (let d = parent(p); inWorkspace(d); d = parent(d)) expanded.add(d);
 	await loadTree();
 	for (const p of paths) await open(p);
 	const d = docs.find(d => d.path === now);

@@ -17,8 +17,10 @@ check() { # $1 = 说明, $2 = 实际, $3 = 期望
 make clean > /dev/null
 make -j"$(nproc)" build "$@" > test-logs/codetest.build.log 2>&1 || { echo "BUILD-FAIL"; exit 1; }
 fwd=$(free_port)
+root_port=$(free_port)
+while [ "$root_port" = "$fwd" ]; do root_port=$(free_port); done
 url=http://127.0.0.1:$fwd
-qemu_start $log run PROG=sh HOST_RULES="hostfwd=tcp:127.0.0.1:$fwd-:8001" "$@"
+qemu_start $log run PROG=sh HOST_RULES="hostfwd=tcp:127.0.0.1:$fwd-:8001 hostfwd=tcp:127.0.0.1:$root_port-:8002" "$@"
 qemu_wait '/home \$ ' 60 || { echo "[FAIL] no shell prompt"; qemu_stop; exit 1; }
 qemu_send $'code &\r'
 qemu_wait 'code: listening on port 8001' 20 || { echo "[FAIL] code does not start"; qemu_stop; exit 1; }
@@ -30,6 +32,7 @@ save() { printf '%s' "$1" > "$tmp/body"; code -X PUT --data-binary "@$tmp/body" 
 
 check "the editor page" "$(req "$url/" | cmp - src/user/sysroot/lib/code/index.html && echo same)" same
 check "the terminal script of the page" "$(req "$url/term.js" | cmp - src/user/sysroot/lib/code/term.js && echo same)" same
+check "default workspace" "$(req "$url/workspace")" /home
 check "list a directory" "$(req "$url/fs/home" | python3 -I -c 'import json,sys; print([e["dir"] for e in json.load(sys.stdin) if e["name"] == "demo"])')" "[True]"
 check "read a file" "$(req "$url/fs/home/demo/sort.c" | cmp - src/user/sysroot/home/demo/sort.c && echo same)" same
 
@@ -104,6 +107,16 @@ wait $holder
 check "killing code closes the open terminal" "$(tail -1 "$tmp/hold")" closed
 sleep 4
 check "and leaves no process" "$(processes code 'sh|sleep|code')" 1
+# 使用第二个端口验证根目录工作区
+qemu_send $'code -p 8002 / &\r'
+qemu_wait 'code: listening on port 8002' 8 || { echo "[FAIL] root workspace"; qemu_stop; exit 1; }
+url=http://127.0.0.1:$root_port
+check "root workspace" "$(req "$url/workspace")" /
+check "write at root" "$(save hello /workspace.txt)" 201
+check "read at root" "$(req "$url/fs/workspace.txt")" hello
+check "rename across directories" "$(code -d /home/moved.txt "$url/rename/workspace.txt")" 204
+check "cannot delete workspace itself" "$(code -X DELETE "$url/fs/")" 403
+check "terminal starts at root" "$(python3 -I scripts/wsterm.py "$root_port" cwd /)" ok
 qemu_stop
 
 if [ $fails = 0 ]; then echo "codetest: all passed"; else echo "codetest: $fails failed, log in $log"; exit 1; fi

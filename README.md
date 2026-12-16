@@ -38,7 +38,7 @@ Astra 里自带 C 编译器 `/bin/gcc`（拓展八），可以在 shell 中直�
 ```
 
 头文件在 `/include`，C 库源码在 `/lib/libc.c`，数学库在 `/lib/libm.c`（编译时加 `-lm`），shell 启动后位于用户的工作区 `/home`，`/home/demo` 下有排序、文件、管道、信号、计算器、生命游戏、行星轨道（`gcc demo/orbit.c -o orbit -lm`）等示例。
-也可以用浏览器编辑：`make run` 启动，在 Astra 里运行 `code &`，打开 `http://localhost:8001/`（拓展十七）；页面下方是一个真正的终端，可以运行 `sh`、`vim`、`python`（拓展十八）。
+也可以用浏览器编辑：`make run` 启动，在 Astra 里运行 `code &`（默认打开 `/home`，也可用 `code / &` 打开根目录），打开 `http://localhost:8001/`（拓展十七）；页面下方是一个真正的终端，可以运行 `sh`、`vim`、`python`（拓展十八）。
 `make gcc-host` 生成宿主机版本的编译器（`target/qemu/host/gcc --sysroot=src/user/sysroot ...`），`make gcc-asmcheck` 把汇编器与 GNU as 逐字节对比，`make libm-check` 把浮点输入输出和数学函数与 glibc 对比。
 
 `test_4` 与 `test_1` 需要键盘输入（行缓冲，回车提交），按照屏幕提示输入即可。`TEST=4~7` 为 lab8 的内核态自测，

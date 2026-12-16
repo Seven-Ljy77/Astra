@@ -270,7 +270,6 @@ static int start_shell(uint32 slave)
 	for (int fd = STDIN; fd <= STDERR; fd++)
 		sys_dup2(slave, fd);
 	sys_close(slave);
-	sys_chdir("/home");
 	char *argv[] = {"sh", NULL};
 	sys_exec("/bin/sh", argv);
 	sys_exit(127);

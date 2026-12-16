@@ -202,6 +202,12 @@ def hold(seconds):
     print("closed" if t.closed else "still open", flush=True)
 
 
+if sys.argv[2] == "cwd":
+    t = Terminal()
+    if t.expect(r"(^|\n)" + re.escape(sys.argv[3]) + r" \$ ", 8) is not None:
+        print("ok")
+    t.close()
+    sys.exit()
 if sys.argv[2] == "test":
     test()
     sys.exit(min(fails, 100))

@@ -3,7 +3,7 @@
  */
 /*
  * code: 在浏览器里编辑Astra的文件, 使用它的终端
- *   code [-p 端口]      默认端口8001; 用 & 放到后台运行
+ *   code [-p 端口] [目录]      默认目录/home, 默认端口8001; 用 & 放到后台运行
  * 用 make run 启动时, 宿主机的浏览器打开 http://localhost:8001/
  *
  * 编辑页面是 /lib/code/index.html, 它通过下面的请求操作文件; "路径"是从根目录开始的完整路径:
@@ -14,7 +14,7 @@
  *   POST   /rename路径   改名, 正文是新的路径; 不会覆盖已有的文件
  *   GET    /term         升级为WebSocket, 打开一个终端 (见wsterm.c)
  *
- * 安全: 文件请求只能修改/home里的内容 (终端里的sh没有这个限制, 打开终端等于完整的控制权)。浏览器里的其他网站也能向localhost发请求, 用两个办法拒绝它们:
+ * 安全: 文件请求只能修改工作目录里的内容 (终端里的sh没有这个限制, 打开终端等于完整的控制权)。浏览器里的其他网站也能向localhost发请求, 用两个办法拒绝它们:
  *   - 修改文件的请求必须带 X-Astra 头: 别的网站加上自定义的头时, 浏览器会先来询问, 这里不同意
  *   - Host头必须是localhost或者IP地址: 防止别的网站把自己的域名解析成127.0.0.1来冒充同一个网站
  */
@@ -26,6 +26,7 @@
 
 static char new_path[MAXLEN_STR + 1];
 static int server_pid;
+static char workspace[MAXLEN_STR + 1];
 
 static void done(char *status)
 {
@@ -59,8 +60,10 @@ static void check_writable(char *p)
 {
 	if (!valid(p))
 		http_error("400 Bad Path");
-	if (strncmp(p, "/home/", 6) != 0)
-		http_error("403 Only Files In /home Can Be Changed");
+	// 必须是目录内的条目, 不允许删除工作目录本身或写入同名前缀的兄弟目录
+	int n = strlen(workspace);
+	if (n == 1 ? !p[1] : (strncmp(p, workspace, n) != 0 || p[n] != '/'))
+		http_error("403 Outside Workspace");
 }
 
 /* 打开并得到类型; 不存在返回-1 */
@@ -284,6 +287,13 @@ static void serve(netaddr_t *from)
 	if (head || strcmp(m, "GET") == 0) {
 		if (strcmp(http_url, "/") == 0)
 			show_page(PAGE, "text/html; charset=utf-8", head);
+		if (strcmp(http_url, "/workspace") == 0) {
+			put_header("200 OK", "text/plain; charset=utf-8");
+			put("Cache-Control: no-store\r\n\r\n");
+			if (!head)
+				put(workspace);
+			http_finish();
+		}
 		if (strcmp(http_url, "/term.js") == 0)
 			show_page("/lib/code/term.js", "text/javascript; charset=utf-8", head);
 		if (!head && strcmp(http_url, "/term") == 0)
@@ -324,11 +334,20 @@ static void serve(netaddr_t *from)
 
 void main(int argc, char *argv[])
 {
-	int port = 8001;
-	if (argc == 3 && strcmp(argv[1], "-p") == 0)
+	int port = 8001, i = 1;
+	if (argc >= 3 && strcmp(argv[1], "-p") == 0) {
 		port = atoi(argv[2]);
-	if ((argc != 1 && argc != 3) || port <= 0 || port > 65535) {
-		fprintf(STDERR, "usage: code [-p port]\n");
+		i = 3;
+	}
+	char *dir = i < argc ? argv[i] : "/home";
+	if (argc > i + 1 || port <= 0 || port > 65535 || dir[0] == '-') {
+		fprintf(STDERR, "usage: code [-p port] [directory]\n");
+		sys_exit(2);
+	}
+	// 先切换目录, 让终端继承它, 再用绝对路径检查文件请求
+	if (!dir[0] || strlen(dir) > MAXLEN_STR || sys_chdir(dir) != 0 ||
+	    sys_getcwd(workspace, sizeof(workspace)) < 0 || !valid(workspace)) {
+		fprintf(STDERR, "code: cannot open directory %s\n", dir);
 		sys_exit(2);
 	}
 	server_pid = (int)sys_getpid();
