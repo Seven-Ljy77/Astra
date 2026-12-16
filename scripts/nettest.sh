@@ -41,6 +41,7 @@ check "wget reports 404" guest "wget http://10.0.2.2:$port/none" 'the server ans
 check "httpd starts in the background" guest "httpd / &" 'listening on port 80'
 check "httpd returns the same 5 MB" sh -c "curl -s -m 60 $url/big | cmp - $tmp/www/big"
 check "httpd returns a source file" sh -c "curl -s -m 20 $url/home/demo/bench.c | cmp - src/user/sysroot/home/demo/bench.c"
+check "httpd returns the welcome page" sh -c "curl -s -m 20 $url/home/Astra.html | cmp - src/user/sysroot/home/Astra.html"
 check "httpd lists a directory" sh -c "curl -s -m 20 $url/home/demo | grep -q 'href=\"/home/demo/bench.c\"'"
 status() { [ "$(curl -s -m 20 -o /dev/null -w '%{http_code}' --path-as-is "$@")" = "$want" ]; }
 want=404 check "missing file: 404" status "$url/nothing"

@@ -213,7 +213,7 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 
 ### 6.3 磁盘映像的内容
 
-`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc、python）、`/test`（test_1 ~ test_23，子目录 `gcctest` 与 `pytest` 分别是编译器和 Python 解释器的测试文件）、`/include` `/lib`（头文件与 C 库，子目录 `/lib/python` 是用 Python 写的标准库）、`/home`（用户的工作区，shell 从这里启动；示例程序在 `/home/demo`），`/dev` 由内核启动时创建。
+`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc、python）、`/test`（test_1 ~ test_23，子目录 `gcctest` 与 `pytest` 分别是编译器和 Python 解释器的测试文件）、`/include` `/lib`（头文件与 C 库，子目录 `/lib/python` 是用 Python 写的标准库）、`/home`（用户的工作区，shell 从这里启动；示例程序在 `/home/demo`，欢迎页 `Astra.html` 由 `httpd` 提供），`/dev` 由内核启动时创建。
 
 ## 7 出错时：panic 与调用栈
 

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Astra</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' fill='%23d2452d'/%3E%3C/svg%3E">
+<!-- 由 Astra 的 httpd 提供: 在 Astra 里运行 httpd / & ; 不依赖任何外部文件 -->
+<style>
+:root {
+	--sky: #e6edf3; --panel: #f5f8fa; --ink: #15294a; --soft: #4a5f7d; --line: #a9bacb; --mark: #c33d26;
+	--sans: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+	--mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+	color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+	:root { --sky: #0f1c31; --panel: #172741; --ink: #e2eaf4; --soft: #9fb1c9; --line: #3c5273; --mark: #ff8063; }
+}
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--sky); color: var(--ink); font: 16px/1.75 var(--sans); }
+main { max-width: 1160px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 48px) 56px; }
+code, pre { font-family: var(--mono); }
+h2 { font-size: 24px; line-height: 1.35; font-weight: 600; }
+p { max-width: 36em; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 3px; }
+
+/* 首屏: 左边文字, 右边星图 */
+.hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; align-items: center; padding: 40px 0 56px; }
+.hero > * { min-width: 0; }
+h1 { font-size: clamp(64px, 9vw, 120px); line-height: 1; font-weight: 300; letter-spacing: -.045em; margin-left: -.05em; }
+.intro { margin: 24px 0 28px; font-size: 18px; }
+.live { border-top: 1px solid var(--line); padding-top: 16px; color: var(--soft); font-size: 15px; }
+.live b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.plain { background: none; border: 0; border-bottom: 1px solid var(--mark); padding: 4px 0; margin-top: 8px; cursor: pointer; color: var(--ink); }
+.plain:disabled { opacity: .55; cursor: default; }
+
+svg { display: block; width: 100%; height: auto; }
+.grid { fill: none; stroke: var(--line); stroke-width: 1; opacity: .6; }
+.border { fill: none; stroke: var(--mark); stroke-width: 1.5; stroke-dasharray: 7 6; }
+.zone { fill: var(--mark); font: 16px var(--sans); }
+.edge { stroke: var(--soft); stroke-width: 1.2; }
+.star { cursor: pointer; outline: none; }
+.star path { fill: var(--ink); }
+.star .hit { fill: transparent; }
+.star .ring { fill: none; stroke: transparent; stroke-width: 1.5; }
+.star text { fill: var(--ink); font: 20px var(--sans); }
+.star:hover path, .star[aria-pressed=true] path { fill: var(--mark); }
+.star[aria-pressed=true] .ring, .star:focus-visible .ring { stroke: var(--mark); }
+.star[aria-pressed=true] text { font-weight: 600; }
+
+.detail { background: var(--panel); padding: 20px 24px; margin-top: 8px; min-height: 178px; }
+.detail h2 { font-size: 20px; }
+.detail .lines { color: var(--soft); font-size: 14px; font-weight: 400; margin-left: 10px; }
+.detail p { font-size: 15px; margin: 6px 0 10px; max-width: none; }
+.cmd { font-size: 14px; overflow-x: auto; white-space: pre; }
+.cmd::before { content: "$ "; color: var(--mark); }
+
+/* 磁盘上的文件 */
+.disk { border-top: 1px solid var(--line); padding: 48px 0; }
+.disk > p { margin: 8px 0 24px; color: var(--soft); }
+.reader { display: grid; grid-template-columns: 190px minmax(0, 1fr); background: var(--panel); }
+.files { display: flex; flex-direction: column; padding: 12px 0; border-right: 1px solid var(--line); }
+.files button { background: none; border: 0; text-align: left; padding: 8px 20px; font: 14px/1.6 var(--mono); cursor: pointer; white-space: nowrap; }
+.files button:hover { color: var(--mark); }
+.files button[aria-pressed=true] { color: var(--mark); box-shadow: inset 3px 0 var(--mark); }
+.info { padding: 12px 24px; color: var(--soft); font-size: 14px; border-bottom: 1px solid var(--line); min-height: 49px; }
+#text { height: 400px; overflow: auto; padding: 18px 24px; font-size: 13px; line-height: 1.6; tab-size: 4; }
+footer { border-top: 1px solid var(--line); padding-top: 24px; color: var(--soft); font-size: 14px; }
+footer p { max-width: none; }
+
+@media (max-width: 860px) {
+	.hero { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 32px; }
+	.reader { grid-template-columns: minmax(0, 1fr); }
+	.files { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 0; }
+	.files button { padding: 12px 16px; }
+	.files button[aria-pressed=true] { box-shadow: inset 0 -3px var(--mark); }
+	.star text { font-size: 24px; } .zone { font-size: 20px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+	.star path { transition: fill .15s; }
+}
+</style>
+</head>
+<body>
+<main>
+	<section class="hero">
+		<div>
+			<h1>Astra</h1>
+			<p class="intro">你好，这个网页来自一个自己编写的操作系统。Astra 是运行在 RISC-V 上的小型内核，用 C、汇编和 Rust 写成。网卡驱动、TCP 协议栈、文件系统和网页服务器，都是它自己的代码。</p>
+			<div class="live">
+				<p id="live" aria-live="polite">正在向服务器确认……</p>
+				<button class="plain" id="again">再请求一次</button>
+			</div>
+		</div>
+		<div>
+			<svg viewBox="0 0 640 500" role="group" aria-label="Astra 的组成，选择一颗星查看说明">
+				<g id="grid"></g>
+				<path class="border" d="M0 212 Q320 128 640 212"/>
+				<text class="zone" x="4" y="192">用户态</text>
+				<text class="zone" x="4" y="240">内核态</text>
+				<g id="edges"></g>
+				<g id="stars"></g>
+			</svg>
+			<div class="detail" aria-live="polite">
+				<h2><span id="name"></span><span class="lines" id="lines"></span></h2>
+				<p id="about"></p>
+				<div class="cmd"><code id="cmd"></code></div>
+			</div>
+		</div>
+	</section>
+
+	<section class="disk">
+		<h2>从 Astra 的磁盘读一个文件</h2>
+		<p>选择一个示例程序，浏览器会向 httpd 请求它的源码。这些程序都可以在 Astra 里编译或运行。</p>
+		<div class="reader">
+			<div class="files" id="files"></div>
+			<div>
+				<div class="info" id="info" aria-live="polite"></div>
+				<pre id="text" tabindex="0" aria-label="文件内容"></pre>
+			</div>
+		</div>
+	</section>
+
+	<footer>
+		<p>起源于华东师范大学操作系统课程实验 ECNU-OSLAB-2026，设计参考 MIT xv6。星的面积按代码行数绘制（含注释，2026 年 12 月统计）。</p>
+	</footer>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+/* 星图: 名字, 坐标, 代码行数, 说明, 可以在Astra的shell里试的命令 */
+const stars = {
+	shell:   ["Shell", 150, 100, 956, "支持管道、重定向、行编辑、Tab 补全和作业控制，Ctrl-Z 停下的任务可以用 fg 和 bg 恢复。", "cat /home/demo/hello.c | grep main"],
+	gcc:     ["C 编译器", 335, 52, 9549, "在 Astra 里直接编译 C 程序，从预处理、代码生成到汇编都由自己完成，支持浮点数和数学库。", "gcc /home/demo/orbit.c -o orbit -lm"],
+	python:  ["Python", 505, 92, 12832, "从零编写的 Python 解释器，有字节码虚拟机、垃圾回收和任意精度整数。", "python /home/demo/mandel.py"],
+	syscall: ["系统调用", 325, 236, 2593, "用户程序进入内核的唯一入口。传来的参数都要检查，错误的指针不会让内核崩溃。", "uname"],
+	proc:    ["进程", 160, 318, 2930, "多级反馈队列调度，支持线程、信号和进程组，交互程序能及时得到处理器。", "ps"],
+	mem:     ["内存", 270, 428, 1849, "写时复制与懒分配：fork 时不复制数据，页面到真正用到时才分配。", "free"],
+	fs:      ["文件系统", 435, 366, 4684, "带日志的文件系统。写到一半突然断电，重启后仍处于完整的状态。", "df"],
+	net:     ["网络", 560, 286, 3678, "virtio 网卡驱动，加上用 Rust 编写的 ARP、IP、ICMP、UDP 和 TCP。你正在使用它。", "ping 10.0.2.2"],
+};
+const links = ["shell-syscall", "gcc-syscall", "python-syscall", "syscall-proc", "syscall-fs", "syscall-net", "proc-mem", "fs-mem"];
+
+const NS = "http://www.w3.org/2000/svg";
+function draw(parent, tag, attrs, text) {
+	const e = document.createElementNS(NS, tag);
+	for (const k in attrs) e.setAttribute(k, attrs[k]);
+	if (text) e.textContent = text;
+	parent.append(e);
+	return e;
+}
+/* 赤经、赤纬网格: 以图的下方为极点 */
+for (const r of [170, 290, 410, 530, 650]) draw($("grid"), "circle", {class: "grid", cx: 320, cy: 620, r});
+for (let a = -60; a <= 60; a += 15) {
+	const s = Math.sin(a * Math.PI / 180), c = Math.cos(a * Math.PI / 180);
+	draw($("grid"), "line", {class: "grid", x1: 320 + 170 * s, y1: 620 - 170 * c, x2: 320 + 760 * s, y2: 620 - 760 * c});
+}
+for (const l of links) {
+	const [a, b] = l.split("-").map(k => stars[k]);
+	draw($("edges"), "line", {class: "edge", x1: a[1], y1: a[2], x2: b[1], y2: b[2]});
+}
+function pick(key) {
+	const [name, , , lines, about, cmd] = stars[key];
+	$("name").textContent = name;
+	$("lines").textContent = lines.toLocaleString("en") + " 行代码";
+	$("about").textContent = about;
+	$("cmd").textContent = cmd;
+	for (const g of $("stars").children) g.setAttribute("aria-pressed", g.dataset.key === key);
+}
+for (const key in stars) {
+	const [name, x, y, lines] = stars[key];
+	const r = Math.sqrt(lines) * 0.235, q = r * 0.3;   /* 面积与行数成正比 */
+	const g = draw($("stars"), "g", {class: "star", tabindex: 0, role: "button", "aria-label": name, "data-key": key, transform: `translate(${x} ${y})`});
+	draw(g, "circle", {class: "hit", r: 38});
+	draw(g, "circle", {class: "ring", r: r + 7});
+	draw(g, "path", {d: `M0 ${-r}L${q} ${-q}L${r} 0L${q} ${q}L0 ${r}L${-q} ${q}L${-r} 0L${-q} ${-q}Z`});
+	/* 标签避开连线: 默认在右上方 */
+	const at = key === "syscall" || key === "proc" ? {x: -r - 14, y: 7, "text-anchor": "end"}
+		: key === "mem" ? {x: 0, y: r + 26, "text-anchor": "middle"} : {x: r + 12, y: -9};
+	draw(g, "text", at, name);
+	g.onclick = () => pick(key);
+	g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(key); } };
+}
+pick("net");
+
+/* 向httpd再请求一次本页的头部, 显示真实的往返时间 */
+const served = location.protocol.startsWith("http");
+async function ping() {
+	if (!served) {
+		$("live").textContent = "这是本地预览。在 Astra 里运行 httpd 后再打开，这里会显示它的回应。";
+		$("again").hidden = true;
+		return;
+	}
+	$("again").disabled = true;
+	try {
+		const t = performance.now();
+		const r = await fetch(location.pathname, {method: "HEAD", cache: "no-store"});
+		const ms = performance.now() - t, b = document.createElement("b");
+		b.textContent = ms.toFixed(1) + " 毫秒";
+		$("live").replaceChildren((r.headers.get("Server") || "服务器") + " 已回应，一次请求用时 ", b, "。");
+	} catch {
+		$("live").textContent = "没有收到回应。请确认 Astra 和 httpd 仍在运行。";
+	}
+	$("again").disabled = false;
+}
+$("again").onclick = ping;
+
+/* 读取 /home/demo 下的示例 */
+const demos = {"hello.c": "", "mandel.c": "", "orbit.c": " -lm", "sort.c": "", "life.c": "", "signal.c": "", "mandel.py": ""};
+let latest = "";
+async function show(name) {
+	latest = name;
+	for (const b of $("files").children) b.setAttribute("aria-pressed", b.textContent === name);
+	const path = "/home/demo/" + name;
+	if (!served) {
+		$("info").textContent = path;
+		$("text").textContent = "本地预览时无法读取 Astra 的磁盘。";
+		return;
+	}
+	$("info").textContent = "正在读取 " + path;
+	let info, text;
+	try {
+		const t = performance.now(), r = await fetch(path, {cache: "no-store"});
+		if (r.ok) {
+			text = await r.text();
+			info = `${path}，${new Blob([text]).size} 字节，${(performance.now() - t).toFixed(1)} 毫秒`;
+		} else {
+			info = "没有找到 " + path;
+			text = "httpd 需要以根目录启动，才能读到示例程序：\n\n$ httpd / &";
+		}
+	} catch {
+		info = "读取失败";
+		text = "没有收到回应。请确认 Astra 和 httpd 仍在运行。";
+	}
+	if (latest !== name) return;   /* 期间又选了别的文件 */
+	$("info").textContent = info;
+	if (info.startsWith(path)) {
+		const run = name.endsWith(".py") ? "python " + path : `gcc ${path} -o ${name.slice(0, -2)}${demos[name]}`;
+		$("info").append("。试试：", Object.assign(document.createElement("code"), {textContent: run}));
+	}
+	$("text").textContent = text;
+	$("text").scrollTop = 0;
+}
+for (const name in demos) {
+	const b = document.createElement("button");
+	b.textContent = name;
+	b.onclick = () => show(name);
+	$("files").append(b);
+}
+ping().then(() => show("hello.c"));
+</script>
+</body>
+</html>

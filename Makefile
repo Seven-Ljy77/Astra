@@ -96,6 +96,7 @@ HOST_PY  = $(TARGET)/host/python
 SYSROOT     = $(UserPath)/sysroot
 DISK_INCLUDE = $(wildcard $(SYSROOT)/include/*.h)
 DISK_LIB     = $(wildcard $(SYSROOT)/lib/*.c $(SYSROOT)/lib/*.s)
+DISK_HOME    = $(wildcard $(SYSROOT)/home/*.html)   # 展示用的欢迎页, 由httpd提供
 DISK_DEMO    = $(wildcard $(SYSROOT)/home/demo/*)
 DISK_GCCTEST  = $(wildcard $(SYSROOT)/test/gcctest/*)
 # /lib/python是用Python写的标准库模块, /test/pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
@@ -176,7 +177,7 @@ MKFS_FILES =
 else
 MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
 MKFS_FILES += -d include $(DISK_INCLUDE) -d lib $(DISK_LIB)
-MKFS_FILES += $(if $(DISK_DEMO),-d home/demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
+MKFS_FILES += $(if $(DISK_HOME),-d home $(DISK_HOME)) $(if $(DISK_DEMO),-d home/demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
 MKFS_FILES += -d lib/python $(DISK_PYLIB) -d test/pytest $(DISK_PYTEST)
 endif
 ifneq ($(filter 2 3,$(TEST)),)
