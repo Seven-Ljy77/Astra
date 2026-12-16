@@ -838,7 +838,7 @@ double acos(double x)
 /* ================= 双曲函数 =================
 	都用 e^x-1 和 log(1+x) 表示: x接近0时直接用 e^x 会损失有效位 */
 
-/* e^a / 2, a > 700: 这时e^a可能溢出而它的一半没有 */
+/* e^a / 2, a > 40: 这时e^-a已经小到没有影响, 而e^a即使溢出, 它的一半也可能没有 */
 static double exp_half(double a)
 {
 	if (a > 711)
@@ -853,7 +853,7 @@ double sinh(double x)
 	double a = fabs(x), r;
 	if (x != x || a < 1e-9 || is_inf(x))
 		return x;
-	if (a > 700) {
+	if (a > 40) {
 		r = exp_half(a);
 	} else {
 		DD m = expm1_dd(a), s = add(m, div(m, add(m, dd(1, 0))));   /* (m + m/(m+1)) / 2 */
@@ -867,7 +867,7 @@ double cosh(double x)
 	double a = fabs(x);
 	if (x != x || is_inf(x))
 		return a;
-	if (a > 700)
+	if (a > 40)
 		return exp_half(a);
 	DD e = add(expm1_dd(a), dd(1, 0)), s = add(e, div(dd(1, 0), e));
 	return (s.h + s.l) / 2;

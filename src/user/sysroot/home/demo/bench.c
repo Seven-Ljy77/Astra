@@ -1,5 +1,5 @@
 /*
- * bench.c: 计算密集型的小基准 —— 素数筛、递归斐波那契、矩阵乘法、字符串处理, 每项输出一个校验值和耗时
+ * bench.c: 计算密集型的小基准 —— 素数筛、递归斐波那契、矩阵乘法、浮点数值积分、字符串处理, 每项输出一个校验值和耗时
  * test_14 用它比较 Astra gcc 和 GCC -O1 生成代码的运行速度 (时钟滴答为0.1秒)
  * 用法: gcc /home/demo/bench.c -o bench && ./bench [规模, 默认1; 各项的工作量与规模成正比]
  */
@@ -54,6 +54,17 @@ static long matmul(int rounds)
 	return trace;
 }
 
+/* 用矩形法求 4/(1+x^2) 在0到1的积分, 也就是pi */
+static long floats(int n)
+{
+	double sum = 0, h = 1.0 / n;
+	for (int i = 0; i < n; i++) {
+		double x = (i + 0.5) * h;
+		sum += 4 / (1 + x * x);
+	}
+	return (long)(sum * h * 1e11);
+}
+
 static unsigned strwork(int rounds)
 {
 	char buf[256];
@@ -90,6 +101,7 @@ int main(int argc, char **argv)
 		s += sieve(300000);
 	lap("sieve", s);
 	lap("matmul", matmul(8 * scale));
+	lap("floats", floats(100000 * scale));
 	lap("strings", strwork(4000 * scale));
 	printf("total %ld ticks\n", uptime() - start);
 	return 0;

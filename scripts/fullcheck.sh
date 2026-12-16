@@ -15,6 +15,7 @@ run() { # $1 = 名字, 其余是命令
 CARGO=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
 run cargo sh -c "cd src/kernel/rust && CARGO_TARGET_DIR=../../../target/rust $CARGO test --target x86_64-unknown-linux-gnu"
 run asm make gcc-asmcheck
+run libm make libm-check
 run python make python-check
 run test make test
 run rust0 make test RUST=0

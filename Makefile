@@ -78,7 +78,8 @@ DISK_BIN_ELF  = $(filter-out $(DISK_TEST_ELF), $(USER_TEST_ELF))
 
 # Astra的C编译器gcc (Astra拓展): 源码是src/user/gcc下的多个文件, 链接成一个/bin/gcc
 GCCPath  = $(UserPath)/gcc
-GCC_C    = $(wildcard $(GCCPath)/*.c)
+# floatcheck.c是宿主机上的测试程序 (make libm-check), 不属于编译器
+GCC_C    = $(filter-out %/floatcheck.c, $(wildcard $(GCCPath)/*.c))
 GCC_OBJ  = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(GCC_C))
 GCC_ELF  = $(TARGET)/user/gcc.elf
 DISK_BIN_ELF += $(GCC_ELF)
@@ -90,7 +91,7 @@ PY_ELF   = $(TARGET)/user/python.elf
 DISK_BIN_ELF += $(PY_ELF)
 # 宿主机版本的python (同一份源码), 用来与CPython对比输出
 HOST_PY  = $(TARGET)/host/python
-# gcc在Astra里用到的文本文件: 头文件放/include, crt0.s和libc.c放/lib;
+# gcc在Astra里用到的文本文件: 头文件放/include, crt0.s、libc.c和数学库libm.c放/lib;
 # /home/demo是示例程序源码, /test/gcctest是编译器测试用例 (test_12、test_13使用)
 SYSROOT     = $(UserPath)/sysroot
 DISK_INCLUDE = $(wildcard $(SYSROOT)/include/*.h)
@@ -110,6 +111,10 @@ DISK_DEMO += $(DEMO_REF)
 REF_INC  = $(TARGET)/ref/include
 REF_CFLAGS = -O1 -std=gnu11 -w -mcmodel=medany -march=rv64gc -mabi=lp64d -mno-relax
 REF_CFLAGS += -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-stack-protector
+# 不把乘法和加法合并成一条指令 (少一次舍入, 结果的最后一位可能不同): Astra gcc不做这种合并
+REF_CFLAGS += -ffp-contract=off
+# 需要数学库的示例 (在Astra里编译时要加 -lm)
+REF_LIBM = orbit
 REF_CFLAGS += -fno-pie -no-pie -nostdlib -nostdinc -I$(REF_INC) -I$(SYSROOT)/include
 
 # QEMU模拟器配置
@@ -348,14 +353,19 @@ $(REF_SYS_H): $(REF_INC)/sys/%.h:
 	@mkdir -p $(dir $@)
 	@echo "#include <sys_$*.h>" > $@
 
-$(TARGET)/ref/%.ref: $(SYSROOT)/home/demo/%.c $(SYSROOT)/lib/libc.c $(SYSROOT)/lib/crt0.s $(DISK_INCLUDE) $(REF_SYS_H) $(USER_TEST_LD)
+$(TARGET)/ref/%.ref: $(SYSROOT)/home/demo/%.c $(DISK_LIB) $(DISK_INCLUDE) $(REF_SYS_H) $(USER_TEST_LD)
 	@mkdir -p $(dir $@)
-	$(CC) $(REF_CFLAGS) -T $(USER_TEST_LD) -e _start -s $(SYSROOT)/lib/crt0.s $< $(SYSROOT)/lib/libc.c -o $@
+	$(CC) $(REF_CFLAGS) -T $(USER_TEST_LD) -e _start -s $(SYSROOT)/lib/crt0.s $< $(SYSROOT)/lib/libc.c $(if $(filter $*,$(REF_LIBM)),$(SYSROOT)/lib/libm.c) -o $@
 
 # 汇编器交叉验证: 与GNU as逐字节比较 (需要宿主机的python3和riscv64 binutils)
 .PHONY: gcc-asmcheck
 gcc-asmcheck: $(HOST_GCC)
 	sh $(GCCPath)/asmcheck.sh $(HOST_GCC) $(TARGET)/host/asmcheck
+
+# C库的浮点部分: printf、strtod与glibc逐字节比较, 数学函数的误差不超过1 ulp (只需要宿主机的gcc)
+.PHONY: libm-check
+libm-check: $(REF_SYS_H)
+	sh $(GCCPath)/floatcheck.sh $(SYSROOT) $(REF_INC) $(TARGET)/host/floatcheck
 
 # proc.c会#include initcode.h, 因此它必须等待initcode生成完毕
 $(TARGET)/kernel/proc/proc.o: $(InitcodeHeader)

@@ -8,6 +8,8 @@
 	                全部正确时输出 "PASS <文件名> (<n> checks)", 退出码为失败的项数
 	                覆盖整数运算与类型转换、指针与数组、结构体/联合/枚举、控制流、函数与可变参数、
 	                预处理器、初始化器、libc (printf/字符串/malloc/sscanf/qsort...) 等
+	                c_float.c、c_floatio.c、c_math.c 是浮点数: 语言、输入输出、数学库 (最后一个要加 -lm)
+	  - abi_c.c + abi_s.s   与手写的汇编函数互相调用, 检查调用约定
 	  - multi_a.c + multi_b.c   多个源文件组成一个程序 (extern、同名static互不影响)
 	  - err_*.c     编译错误: gcc给出 文件名:行号 和错误信息, 退出码为1, 不生成输出文件
 	  - -S / -E     只生成汇编 / 只做预处理
@@ -66,13 +68,13 @@ static char *path_of(char *buf, char *name)
 	return buf;
 }
 
-/* 编译并运行一个自检程序 (name2非NULL时两个文件一起编译) */
+/* 编译并运行一个自检程序 (name2非NULL时两个文件一起编译, 也可以是 -lm) */
 static void self_check(char *name, char *name2)
 {
 	char p1[64], p2[64], what[128];
 	char *argv[] = {"/bin/gcc", path_of(p1, name), "-o", OUT, NULL, NULL, NULL};
 	if (name2) {
-		argv[2] = path_of(p2, name2);
+		argv[2] = name2[0] == '-' ? name2 : path_of(p2, name2);
 		argv[3] = "-o";
 		argv[4] = OUT;
 	}
@@ -119,6 +121,10 @@ void main(int argc, char *argv[])
 	self_check("c_init.c", NULL);
 	self_check("c_misc.c", NULL);
 	self_check("c_libc.c", NULL);
+	self_check("c_float.c", NULL);
+	self_check("c_floatio.c", NULL);
+	self_check("c_math.c", "-lm");
+	self_check("abi_c.c", "abi_s.s");
 	self_check("multi_a.c", "multi_b.c");
 
 	expect_error("err_undecl.c", "err_undecl.c:5:13:", "'bogus' undeclared");
@@ -126,6 +132,8 @@ void main(int argc, char *argv[])
 	expect_error("err_implicit.c", "err_implicit.c:4:2:", "implicit declaration of function 'printf'");
 	expect_error("err_link.c", "err_link.c:6:", "undefined reference to 'helper'");
 	expect_error("err_longdouble.c", "err_longdouble.c:4:7:", "'long double' is not supported");
+	expect_error("err_fmod.c", "err_fmod.c:5:11:", "invalid operands to '%' (have 'double' and 'int')");
+	expect_error("err_nolm.c", "err_nolm.c:6:", "undefined reference to 'sin'");
 
 	/* -S: 只生成汇编文件; -E: 预处理结果输出到标准输出 */
 	sys_unlink("/c_pp.s");

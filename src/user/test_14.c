@@ -113,7 +113,7 @@ static int same_output(char *a, char *b)
 	return *a == *b;
 }
 
-static void compare(char *name, char *arg, char *input)
+static void compare_lib(char *name, char *lib, char *arg, char *input)
 {
 	char src[64], ref[64], what[128];
 	strcpy(src, "/home/demo/");
@@ -124,7 +124,7 @@ static void compare(char *name, char *arg, char *input)
 
 	fprintf(STDOUT, "---- %s\n", src);
 	sys_unlink(OUT);
-	char *cc[] = {"/bin/gcc", src, "-o", OUT, NULL};
+	char *cc[] = {"/bin/gcc", src, "-o", OUT, lib, NULL};
 	uint64 t0 = sys_uptime();
 	int st = run(cc[0], cc, NULL, out, sizeof(out));
 	uint64 t1 = sys_uptime();
@@ -154,6 +154,11 @@ static void compare(char *name, char *arg, char *input)
 	check(same, what);
 }
 
+static void compare(char *name, char *arg, char *input)
+{
+	compare_lib(name, NULL, arg, input);
+}
+
 void main(int argc, char *argv[])
 {
 	compare("hello", "world", NULL);
@@ -164,6 +169,8 @@ void main(int argc, char *argv[])
 	compare("calc", NULL, "1+2*3\nx = (4 - 6) * -5\nx % 3 + x / 3\ny = x * x - 1\n7/0\n2 +\n(1\nquit\n");
 	compare("life", "12", NULL);
 	compare("wordfreq", "/home/demo/wordfreq.c", NULL);
+	compare("mandel", "23", NULL);
+	compare_lib("orbit", "-lm", "3", NULL);
 	compare("bench", "20", NULL);
 
 	sys_unlink(OUT);
