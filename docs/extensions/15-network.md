@@ -212,31 +212,6 @@ PING www.baidu.com (153.3.238.127): 56 data bytes
 
 最后一行与宿主机上 `wc docs/design.md` 的结果相同。
 
-TCP。以下为旧版转发规则的实测记录，当时使用 `make run FWD=8087`，宿主机用 `python3 -m http.server` 提供文件：
-
-```
-/ $ wget http://10.0.2.2:8123/d.md
-d.md: 26568 bytes in 0 ticks
-/ $ wget -O /b50 http://10.0.2.2:8123/b50
-/b50: 50000000 bytes in 50 ticks
-/ $ echo hello | nc 10.0.2.100 7
-hello
-/ $ httpd / &
-[1] 10
-/ $ httpd: listening on port 80
-```
-
-再从宿主机把这个 50 MB 的文件下载回来，三次，每次都与原文件一致：
-
-```
-$ curl -s -o x -w '%{size_download} bytes %{time_total} s\n' http://127.0.0.1:8087/b50
-50000000 bytes 2.513265 s
-50000000 bytes 2.501787 s
-50000000 bytes 2.498079 s
-```
-
-约 20 MB/s，其中包括 `httpd` 从磁盘（或磁盘缓冲区）读文件的时间。
-
 `PCAP=1` 记录的一次下载的开头（第一列是秒）：
 
 ```
