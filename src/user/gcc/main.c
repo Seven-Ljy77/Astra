@@ -12,6 +12,7 @@
  *   -E            只做预处理, 结果输出到标准输出
  *   -I 目录       增加头文件搜索目录
  *   -D 名字[=值]  定义宏;  -U 名字  取消宏
+ *   -lm           一起编译数学库 /lib/libm.c (sin、pow等, 声明在math.h)
  *   -nostdlib     不加入 /lib/crt0.s 和 /lib/libc.c (程序自己提供 _start 或 main)
  *   -v            显示每个阶段及耗时
  *   --sysroot=D   头文件和库的位置 (默认是根目录: /include、/lib; 宿主机版测试时用)
@@ -25,7 +26,7 @@
 
 static char *sysroot = "";
 static char *output = NULL;
-static bool opt_S, opt_E, opt_nostdlib;
+static bool opt_S, opt_E, opt_nostdlib, opt_libm;
 
 static Vec inputs;     // 输入文件名
 static Vec defines;    // -D / -U, 按顺序: "D name=value" / "U name"
@@ -41,6 +42,7 @@ static void usage(int code)
 		"  -E             preprocess only; write to standard output\n"
 		"  -I <dir>       add a directory to the include search path\n"
 		"  -D <name>[=v]  define a macro;  -U <name>  undefine a macro\n"
+		"  -lm            add the math library /lib/libm.c\n"
 		"  -nostdlib      do not link /lib/crt0.s and /lib/libc.c\n"
 		"  -v             show each stage and its time\n"
 		"  --version      show version\n");
@@ -75,6 +77,12 @@ static void parse_args(int argc, char **argv)
 			vec_push(&defines, format("U%s", take_arg(argc, argv, &i, "-U")));
 		} else if (seq(a, "-nostdlib")) {
 			opt_nostdlib = true;
+		} else if (starts_with(a, "-l")) {
+			char *lib = take_arg(argc, argv, &i, "-l");
+			if (seq(lib, "m"))
+				opt_libm = true;
+			else if (!seq(lib, "c"))   /* libc总是会加入 */
+				fatal("cannot find -l%s (only -lm is available)", lib);
 		} else if (seq(a, "-v")) {
 			opt_verbose = true;
 		} else if (starts_with(a, "--sysroot=")) {
@@ -272,8 +280,8 @@ int main(int argc, char **argv)
 		char *crt0 = format("%s/lib/crt0.s", sysroot);
 		asm_inputs[nasm++] = (AsmInput){crt0, read_or_die(crt0)};
 	}
-	Chunk **tus = xalloc(sizeof(Chunk *) * (inputs.len + 1));
-	char **tu_names = xalloc(sizeof(char *) * (inputs.len + 1));
+	Chunk **tus = xalloc(sizeof(Chunk *) * (inputs.len + 2));
+	char **tu_names = xalloc(sizeof(char *) * (inputs.len + 2));
 	int ntu = 0;
 	for (int i = 0; i < inputs.len; i++) {
 		char *path = inputs.data[i];
@@ -304,6 +312,11 @@ int main(int argc, char **argv)
 		char *libc = format("%s/lib/libc.c", sysroot);
 		tu_names[ntu] = libc;
 		tus[ntu++] = compile_c(libc);
+	}
+	if (opt_libm) {
+		char *libm = format("%s/lib/libm.c", sysroot);
+		tu_names[ntu] = libm;
+		tus[ntu++] = compile_c(libm);
 	}
 	mark_reachable(tus, ntu, asm_inputs, nasm);
 	for (int i = 0; i < ntu; i++)

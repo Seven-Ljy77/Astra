@@ -10,6 +10,7 @@
  *   - 内存分配: malloc/free/calloc/realloc (K&R《C程序设计语言》8.7节的空闲链表算法, 用brk扩展堆)
  *   - 字符串与字符分类: string.h / ctype.h
  *   - 带缓冲的标准输入输出: FILE、printf/scanf 系列
+ *   - 浮点数与十进制字符串的互相转换 (用大整数计算, 结果完全准确): strtod、printf的 %f %e %g %a
  *   - 其他: strtol、qsort、rand、atexit、signal、assert
  */
 #include <astra.h>
@@ -17,6 +18,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -279,6 +281,11 @@ void _exit(int status)
 void _Exit(int status)
 {
 	_exit(status);
+}
+
+double difftime(time_t end, time_t start)
+{
+	return (double)(end - start);
 }
 
 time_t time(time_t *t)
@@ -662,6 +669,7 @@ char *strerror(int errnum)
 	case EEXIST: return "File exists";
 	case ENOTDIR: return "Not a directory";
 	case EINVAL: return "Invalid argument";
+	case ERANGE: return "Numerical result out of range";
 	}
 	return "Unknown error";
 }
@@ -727,6 +735,281 @@ unsigned long strtoul(const char *s, char **end, int base)
 long strtol(const char *s, char **end, int base)
 {
 	return (long)strtoul(s, end, base);
+}
+
+/* ---------------- 字符串 -> 浮点数 ----------------
+	与编译器处理浮点常量的方法相同 (src/user/gcc/float.c): 把十进制数写成两个大整数的商 N / M,
+	用长除法求出前64位, 再根据余数做唯一一次舍入, 所以总是得到最接近的double (或float) */
+
+#define BIG_DIGITS 800   /* 能影响舍入的十进制数字不超过768位, 更多的只看是否为0 */
+#define BIG_WORDS 100
+
+typedef struct {
+	int n;
+	unsigned w[BIG_WORDS];   /* 低位在前, 最高的字非0 */
+} Big;
+
+static void big_muladd(Big *b, unsigned m, unsigned a)
+{
+	unsigned long carry = a;
+	for (int i = 0; i < b->n; i++) {
+		carry += (unsigned long)b->w[i] * m;
+		b->w[i] = (unsigned)carry;
+		carry >>= 32;
+	}
+	if (carry)
+		b->w[b->n++] = (unsigned)carry;
+}
+
+static int big_bits(Big *b)
+{
+	int bits = b->n * 32;
+	for (unsigned top = b->w[b->n - 1]; !(top >> 31); top <<= 1)
+		bits--;
+	return bits;
+}
+
+static void big_shl(Big *b, int s)
+{
+	int words = s / 32, bits = s % 32;
+	b->w[b->n] = 0;
+	for (int i = b->n + words; i >= 0; i--) {
+		unsigned hi = i >= words ? b->w[i - words] : 0;
+		unsigned lo = i > words ? b->w[i - words - 1] : 0;
+		b->w[i] = bits ? hi << bits | lo >> (32 - bits) : hi;
+	}
+	b->n += words + 1;
+	while (b->n > 0 && b->w[b->n - 1] == 0)
+		b->n--;
+}
+
+/* a >= b 时减去b并返回1 */
+static int big_try_sub(Big *a, Big *b)
+{
+	if (a->n < b->n)
+		return 0;
+	if (a->n == b->n) {
+		int i = a->n - 1;
+		while (i >= 0 && a->w[i] == b->w[i])
+			i--;
+		if (i >= 0 && a->w[i] < b->w[i])
+			return 0;
+	}
+	long borrow = 0;
+	for (int i = 0; i < a->n; i++) {
+		borrow += (long)a->w[i] - (i < b->n ? (long)b->w[i] : 0);
+		a->w[i] = (unsigned)borrow;
+		borrow >>= 32;
+	}
+	while (a->n > 0 && a->w[a->n - 1] == 0)
+		a->n--;
+	return 1;
+}
+
+/* (m + 零头) * 2^e, m的最高位是1 -> double或float的二进制表示, 一半时取偶数 */
+static unsigned long float_pack(unsigned long m, int e, int sticky, int single)
+{
+	int p = single ? 24 : 53, emin = single ? -126 : -1022, exp = e + 63;
+	unsigned long inf = single ? 0x7f800000 : 0x7ff0000000000000;
+	if (exp > 1 - emin)
+		return inf;
+	int drop = 64 - p + (exp < emin ? emin - exp : 0);   /* 非规格化数保留的位更少 */
+	if (drop > 64)
+		return 0;
+	unsigned long q = drop == 64 ? 0 : m >> drop, rem = drop == 64 ? m : m & ((1ul << drop) - 1);
+	unsigned long half = 1ul << (drop - 1);
+	if (rem > half || (rem == half && (sticky || (q & 1))))
+		q++;
+	/* 进位会自然地进到指数里 */
+	unsigned long b = exp < emin ? q : ((unsigned long)(exp - emin) << (p - 1)) + q;
+	return b > inf ? inf : b;
+}
+
+/* 指数部分: 字母后面(可以有正负号)必须有数字, 否则它不属于这个数 */
+static const char *parse_exp(const char *p, int letter, int *e)
+{
+	const char *q = p + 1;
+	if (tolower(*p) != letter)
+		return p;
+	int minus = *q == '-', v = 0;
+	if (*q == '+' || *q == '-')
+		q++;
+	if (!isdigit(*q))
+		return p;
+	for (; isdigit(*q); q++)
+		if (v < 100000)
+			v = v * 10 + *q - '0';
+	*e += minus ? -v : v;
+	return q;
+}
+
+static unsigned long hex_float_bits(const char *p, const char **end, int single)
+{
+	unsigned long m = 0;
+	int e = 0, sticky = 0, point = 0;
+	for (;; p++) {
+		if (*p == '.' && !point) {
+			point = 1;
+			continue;
+		}
+		if (!isxdigit(*p))
+			break;
+		if (m >> 60) {           /* 位数已经足够 */
+			sticky |= *p != '0';
+			e += point ? 0 : 4;
+		} else {
+			m = m << 4 | digit_value(*p);
+			e -= point ? 4 : 0;
+		}
+	}
+	*end = parse_exp(p, 'p', &e);
+	if (m == 0)
+		return 0;
+	for (; !(m >> 63); m <<= 1)
+		e--;
+	return float_pack(m, e, sticky, single);
+}
+
+/* 没有数字时*end等于p */
+static unsigned long dec_float_bits(const char *p, const char **end, int single)
+{
+	Big n, m;
+	n.n = 0;
+	int nd = 0, e = 0, point = 0, any = 0, more = 0;   /* 值 = 前nd位数字组成的整数 * 10^e */
+	const char *start = p;
+	for (;; p++) {
+		if (*p == '.' && !point) {
+			point = 1;
+			continue;
+		}
+		if (!isdigit(*p))
+			break;
+		any = 1;
+		if (nd < BIG_DIGITS) {
+			if (nd || *p != '0') {
+				big_muladd(&n, 10, *p - '0');
+				nd++;
+			}
+			e -= point;
+		} else {
+			more |= *p != '0';
+			e += !point;
+		}
+	}
+	*end = any ? parse_exp(p, 'e', &e) : start;
+	if (nd == 0 || nd + e < -330)
+		return 0;
+	if (nd + e > 310)
+		return single ? 0x7f800000 : 0x7ff0000000000000;
+
+	/* 10^e = 5^e * 2^e: 5的幂乘到分子或分母上, 2的幂留到最后 */
+	m.n = 1;
+	m.w[0] = 1;
+	for (int i = 0; i < (e < 0 ? -e : e); i++)
+		big_muladd(e < 0 ? &m : &n, 5, 0);
+	int s = 64 - (big_bits(&n) - big_bits(&m));        /* 使 n * 2^s / (m * 2^64) 在1/2和2之间 */
+	big_shl(&m, s >= 0 ? 64 : 64 - s);
+	if (s > 0)
+		big_shl(&n, s);
+	unsigned long q = 0;
+	int steps = 0;
+	for (; !(q >> 63); steps++) {
+		q = q << 1 | big_try_sub(&n, &m);
+		big_shl(&n, 1);
+	}
+	return float_pack(q, e - s + 65 - steps, n.n > 0 || more, single);
+}
+
+/* 不区分大小写, s是不是以小写的word开头 */
+static int has_word(const char *s, const char *word)
+{
+	while (*word)
+		if (tolower(*s++) != *word++)
+			return 0;
+	return 1;
+}
+
+/* 返回二进制表示, 不含符号 */
+static unsigned long parse_float(const char *s, char **end, int single, int *neg)
+{
+	const char *p = s, *stop;
+	unsigned long b;
+	while (isspace(*p))
+		p++;
+	*neg = *p == '-';
+	if (*p == '+' || *p == '-')
+		p++;
+	if (has_word(p, "inf")) {
+		b = single ? 0x7f800000 : 0x7ff0000000000000;
+		stop = p + (has_word(p, "infinity") ? 8 : 3);
+	} else if (has_word(p, "nan")) {
+		b = single ? 0x7fc00000 : 0x7ff8000000000000;
+		stop = p + 3;
+	} else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && (isxdigit(p[2]) || (p[2] == '.' && isxdigit(p[3])))) {
+		b = hex_float_bits(p + 2, &stop, single);
+	} else {
+		b = dec_float_bits(p, &stop, single);
+		if (stop == p)
+			stop = s;
+	}
+	if (stop == s)
+		*neg = 0;
+	else if (b == (single ? 0x7f800000 : 0x7ff0000000000000) && tolower(*p) != 'i')
+		errno = ERANGE;
+	if (end)
+		*end = (char *)stop;
+	return b;
+}
+
+double strtod(const char *s, char **end)
+{
+	union { unsigned long b; double d; } u;
+	int neg;
+	u.b = parse_float(s, end, 0, &neg);
+	u.b |= (unsigned long)neg << 63;
+	return u.d;
+}
+
+float strtof(const char *s, char **end)   /* 不能先转成double: 会舍入两次 */
+{
+	union { unsigned b; float f; } u;
+	int neg;
+	u.b = (unsigned)parse_float(s, end, 1, &neg);
+	u.b |= (unsigned)neg << 31;
+	return u.f;
+}
+
+double atof(const char *s)
+{
+	return strtod(s, NULL);
+}
+
+/* math.h里的分类宏 (不需要-lm) */
+int __fpclassify(double x)
+{
+	union { double d; unsigned long b; } u;
+	u.d = x;
+	unsigned long v = u.b << 1;
+	if (v >= 0xffe0000000000000)
+		return v == 0xffe0000000000000 ? FP_INFINITE : FP_NAN;
+	return v == 0 ? FP_ZERO : v < (1ul << 53) ? FP_SUBNORMAL : FP_NORMAL;
+}
+
+int __fpclassifyf(float x)
+{
+	union { float f; unsigned b; } u;
+	u.f = x;
+	unsigned v = u.b << 1;
+	if (v >= 0xff000000)
+		return v == 0xff000000 ? FP_INFINITE : FP_NAN;
+	return v == 0 ? FP_ZERO : v < (1u << 24) ? FP_SUBNORMAL : FP_NORMAL;
+}
+
+int __signbit(double x)
+{
+	union { double d; unsigned long b; } u;
+	u.d = x;
+	return (int)(u.b >> 63);
 }
 
 int atoi(const char *s)
@@ -1138,7 +1421,7 @@ void perror(const char *msg)
 
 /* ---------------- printf ---------------- */
 
-/* 输出的去处: FILE 或者 字符串缓冲区 */
+/* 输出的去处: FILE 或者 字符串缓冲区 (都为NULL时只计数) */
 typedef struct {
 	FILE *fp;
 	char *buf;
@@ -1161,9 +1444,247 @@ static void out_pad(Out *o, int c, int n)
 		out_char(o, c);
 }
 
+/* ---------------- 浮点数的输出 ---------------- */
+
+/* 一个浮点数的十进制展开: 0.d[0]d[1]d[2]... * 10^point */
+typedef struct {
+	int n;
+	int point;
+	char d[800];     /* double最多有767位有效数字 */
+} Dec;
+
+/*
+	v = m * 2^e 的准确的十进制展开 (v > 0)
+	e >= 0 时是整数 m*2^e; e < 0 时 m*2^e = m*5^-e / 10^-e, 所以算出整数 m*5^-e 再移动小数点。
+	大整数以10^9为基数保存 (低位在前), 这样换成十进制数字时不需要做大整数除法
+*/
+static void dec_expand(Dec *x, double v)
+{
+	union { double d; unsigned long b; } u;
+	u.d = v;
+	unsigned long m = u.b & 0xfffffffffffff;
+	int e = (int)(u.b >> 52 & 0x7ff);
+	if (e)
+		m |= 1ul << 52;
+	else
+		e = 1;
+	e -= 1075;
+	while (!(m & 1)) {           /* 去掉末尾的0, 通常能大大减少乘法的次数 */
+		m >>= 1;
+		e++;
+	}
+	unsigned w[90];
+	int n = 0;
+	for (; m; m /= 1000000000)
+		w[n++] = (unsigned)(m % 1000000000);
+	int left = e < 0 ? -e : e;
+	while (left > 0) {
+		int step = e < 0 ? (left < 13 ? left : 13) : (left < 29 ? left : 29);
+		unsigned long mul = 1, carry = 0;
+		if (e < 0)
+			for (int i = 0; i < step; i++)
+				mul *= 5;
+		else
+			mul <<= step;
+		for (int i = 0; i < n; i++) {
+			carry += w[i] * mul;
+			w[i] = (unsigned)(carry % 1000000000);
+			carry /= 1000000000;
+		}
+		for (; carry; carry /= 1000000000)
+			w[n++] = (unsigned)(carry % 1000000000);
+		left -= step;
+	}
+	x->n = 0;
+	for (int i = n - 1; i >= 0; i--) {
+		unsigned p = 100000000;
+		for (int k = 0; k < 9; k++) {
+			int digit = (int)(w[i] / p % 10);
+			if (x->n || digit)
+				x->d[x->n++] = (char)('0' + digit);
+			p /= 10;
+		}
+	}
+	x->point = x->n + (e < 0 ? e : 0);
+	while (x->d[x->n - 1] == '0')   /* 末位非0, 舍入时只要看后面还有没有数字 */
+		x->n--;
+}
+
+/* 只保留前keep位, 按"一半时取偶数"舍入 */
+static void dec_round(Dec *x, int keep)
+{
+	if (keep >= x->n)
+		return;
+	if (keep < 0) {
+		x->n = 0;
+		return;
+	}
+	int up = x->d[keep] > '5';
+	if (x->d[keep] == '5')
+		up = keep + 1 < x->n || (keep > 0 && (x->d[keep - 1] & 1));   /* 后面还有数字就超过一半 */
+	x->n = keep;
+	if (!up)
+		return;
+	while (x->n > 0 && x->d[x->n - 1] == '9')
+		x->n--;
+	if (x->n > 0) {
+		x->d[x->n - 1]++;
+	} else {                     /* 99..9 -> 100..0 */
+		x->d[0] = '1';
+		x->n = 1;
+		x->point++;
+	}
+}
+
+static void out_digit(Out *o, Dec *x, int i)
+{
+	out_char(o, i >= 0 && i < x->n ? x->d[i] : '0');
+}
+
+static void out_exp(Out *o, int letter, int e, int min_digits)
+{
+	out_char(o, letter);
+	out_char(o, e < 0 ? '-' : '+');
+	if (e < 0)
+		e = -e;
+	char tmp[8];
+	int n = 0;
+	while (e || n < min_digits) {
+		tmp[n++] = (char)('0' + e % 10);
+		e /= 10;
+	}
+	while (n)
+		out_char(o, tmp[--n]);
+}
+
+/* 输出已经舍入好的数。type: 'f' 或 'e', 小数点后prec位 */
+static void out_dec(Out *o, Dec *x, int type, int letter, int prec, int alt)
+{
+	int first = 0;               /* 整数部分最后一位的下标 + 1 */
+	if (type == 'e') {
+		out_digit(o, x, 0);
+		first = 1;
+	} else {
+		first = x->point;
+		if (first <= 0)
+			out_char(o, '0');
+		for (int i = 0; i < first; i++)
+			out_digit(o, x, i);
+	}
+	if (prec > 0 || alt)
+		out_char(o, '.');
+	for (int i = 0; i < prec; i++)
+		out_digit(o, x, first + i);
+	if (type == 'e')
+		out_exp(o, letter, x->n ? x->point - 1 : 0, 2);
+}
+
+/* %a: 十六进制, 准确地写出二进制表示 0x1.8p+3 */
+static void out_hex_float(Out *o, double v, int upper, int prec, int alt)
+{
+	union { double d; unsigned long b; } u;
+	u.d = v;
+	unsigned long m = u.b & 0xfffffffffffff;
+	int e = (int)(u.b >> 52 & 0x7ff), digits = 13;
+	if (e)
+		m |= 1ul << 52;
+	else
+		e = v == 0 ? 1023 : 1;
+	if (prec >= 0 && prec < 13) {
+		int drop = 4 * (13 - prec);
+		unsigned long rem = m & ((1ul << drop) - 1), half = 1ul << (drop - 1);
+		m >>= drop;
+		if (rem > half || (rem == half && (m & 1)))
+			m++;
+		m <<= drop;
+		digits = prec;
+	} else if (prec < 0) {
+		while (digits > 0 && !(m >> 4 * (13 - digits) & 15))
+			digits--;
+	}
+	const char *hex = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+	out_char(o, (int)('0' + (m >> 52)));
+	if (digits > 0 || prec > 0 || alt)
+		out_char(o, '.');
+	for (int i = 0; i < digits; i++)
+		out_char(o, hex[m >> (48 - 4 * i) & 15]);
+	if (prec > 13)
+		out_pad(o, '0', prec - 13);
+	out_exp(o, upper ? 'P' : 'p', e - 1023, 1);
+}
+
+typedef struct { int left, plus, space, alt, zero, width, prec; } Flags;
+
+static void print_float(Out *o, double v, int conv, Flags *f)
+{
+	int upper = conv >= 'A' && conv <= 'Z', type = upper ? conv + 32 : conv;
+	int prec = f->prec, alt = f->alt, neg = signbit(v) != 0;
+	char sign = neg ? '-' : f->plus ? '+' : f->space ? ' ' : 0;
+	const char *word = v != v ? (upper ? "NAN" : "nan") : isinf(v) ? (upper ? "INF" : "inf") : NULL;
+	if (neg)
+		v = -v;
+	Dec x;
+	x.n = 0;
+	x.point = 1;
+	if (!word && type != 'a') {
+		if (v != 0)
+			dec_expand(&x, v);
+		if (prec < 0)
+			prec = 6;
+		if (type == 'g') {
+			/* 有效数字最多prec位; 指数在[-4, prec)里时用f的写法, 并去掉末尾的0 */
+			if (prec == 0)
+				prec = 1;
+			dec_round(&x, prec);
+			int e = x.n ? x.point - 1 : 0;
+			if (!alt)
+				while (x.n > 0 && x.d[x.n - 1] == '0')
+					x.n--;
+			type = e < -4 || e >= prec ? 'e' : 'f';
+			int shown = alt ? prec : x.n ? x.n : 1;
+			prec = type == 'e' ? shown - 1 : shown - 1 - e;
+			if (prec < 0)
+				prec = 0;
+		} else {
+			dec_round(&x, type == 'e' ? prec + 1 : prec + x.point);
+		}
+	}
+
+	/* 先只计数得到长度, 补齐之后再真正输出 */
+	Out count = {NULL, NULL, 0, 0};
+	int pad = 0;
+	for (int pass = 0; pass < 2; pass++) {
+		Out *to = pass ? o : &count;
+		if (pass) {
+			int total = (int)count.n + (sign != 0) + (conv == 'a' || conv == 'A' ? (word ? 0 : 2) : 0);
+			pad = f->width > total ? f->width - total : 0;
+			int zeros = f->zero && !f->left && !word;
+			if (!f->left && !zeros)
+				out_pad(o, ' ', pad);
+			if (sign)
+				out_char(o, sign);
+			if (!word && type == 'a') {
+				out_char(o, '0');
+				out_char(o, upper ? 'X' : 'x');
+			}
+			if (zeros)
+				out_pad(o, '0', pad);
+		}
+		if (word)
+			for (int i = 0; i < 3; i++)
+				out_char(to, word[i]);
+		else if (type == 'a')
+			out_hex_float(to, v, upper, prec, alt);
+		else
+			out_dec(to, &x, type, upper ? 'E' : 'e', prec, alt);
+	}
+	if (f->left)
+		out_pad(o, ' ', pad);
+}
+
 /*
 	格式说明: %[标志][宽度][.精度][长度]转换
-	标志 - + 空格 # 0; 长度 hh h l ll z t; 转换 d i u x X o c s p %
+	标志 - + 空格 # 0; 长度 hh h l ll z t; 转换 d i u x X o c s p % 以及浮点的 f e g a (和大写)
 */
 static int do_printf(Out *o, const char *fmt, va_list ap)
 {
@@ -1280,6 +1801,18 @@ static int do_printf(Out *o, const char *fmt, va_list ap)
 				len = prec;
 			prec = -1;
 			break;
+		case 'f':
+		case 'F':
+		case 'e':
+		case 'E':
+		case 'g':
+		case 'G':
+		case 'a':
+		case 'A': {
+			Flags f = {left, plus, space, alt, zero, width, prec};
+			print_float(o, va_arg(ap, double), *p, &f);
+			continue;
+		}
 		case '%':
 			tmp[len++] = '%';
 			break;
@@ -1423,7 +1956,50 @@ static void in_unget(In *in, int c)
 		in->str--;
 }
 
-/* 支持 %d %i %u %x %o %c %s %n %% 以及 l/h 长度修饰和宽度, 返回成功赋值的个数 */
+/*
+	读一个浮点数的文字: 只能退回一个字符, 所以边读边检查是否还可能构成一个数。
+	"1ex" 这样的输入读到x才知道e不属于这个数, 这时e已经读走了, 得到的值是1 (与glibc相同)
+*/
+static int scan_float_text(In *in, int c, int width, char *buf, int size)
+{
+	int n = 0, digits = 0, point = 0, exp = 0, hex = 0, word = 0;
+	while (c != EOF && n < width && n < size - 1) {
+		int lower = tolower(c), prev = n ? tolower(buf[n - 1]) : 0;
+		if (c == '+' || c == '-') {
+			if (n && !(exp && (prev == 'e' || prev == 'p')))
+				break;
+		} else if (word || (!digits && !point && !hex && isalpha(c))) {   /* inf infinity nan */
+			const char *full = word ? (word == 'i' ? "infinity" : "nan") : NULL;
+			if (!word && lower != 'i' && lower != 'n')
+				break;
+			if (word && full[digits] != lower)
+				break;
+			if (!word)
+				word = lower;
+			digits++;
+		} else if (c == '.') {
+			if (point || exp)
+				break;
+			point = 1;
+		} else if (isdigit(c) || (hex && !exp && isxdigit(c))) {
+			digits++;
+		} else if (lower == 'x' && digits == 1 && prev == '0' && !point && !hex) {
+			hex = 1;
+			digits = 0;
+		} else if (lower == (hex ? 'p' : 'e') && digits && !exp) {
+			exp = 1;
+		} else {
+			break;
+		}
+		buf[n++] = (char)c;
+		c = in_get(in);
+	}
+	in_unget(in, c);
+	buf[n] = 0;
+	return n;
+}
+
+/* 支持 %d %i %u %x %o %f %e %g %a %c %s %n %% 以及 l/h 长度修饰和宽度, 返回成功赋值的个数 */
 static int do_scanf(In *in, const char *fmt, va_list ap)
 {
 	int assigned = 0;
@@ -1510,6 +2086,22 @@ static int do_scanf(In *in, const char *fmt, va_list ap)
 				dst[i] = 0;
 				assigned++;
 			}
+			continue;
+		}
+		int low = tolower(*p);
+		if (low == 'f' || low == 'e' || low == 'g' || low == 'a') {
+			char text[1024], *stop;
+			scan_float_text(in, c, width, text, sizeof(text));
+			double d = lng == 1 ? strtod(text, &stop) : strtof(text, &stop);
+			if (stop == text || (*stop && toupper(*stop) != 'E' && toupper(*stop) != 'P'))
+				return assigned;
+			if (skip_assign)
+				continue;
+			if (lng == 1)
+				*va_arg(ap, double *) = d;
+			else
+				*va_arg(ap, float *) = (float)d;
+			assigned++;
 			continue;
 		}
 		int base = (*p == 'x' || *p == 'X') ? 16 : *p == 'o' ? 8 : (*p == 'i') ? 0 : 10;

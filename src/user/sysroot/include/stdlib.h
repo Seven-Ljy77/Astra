@@ -18,6 +18,9 @@ void _Exit(int status);
 void abort(void);
 int atexit(void (*fn)(void));
 
+double atof(const char *s);
+double strtod(const char *s, char **end);
+float strtof(const char *s, char **end);
 int atoi(const char *s);
 long atol(const char *s);
 long strtol(const char *s, char **end, int base);

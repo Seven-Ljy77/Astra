@@ -12,5 +12,6 @@ extern int errno;
 #define EEXIST  17
 #define ENOTDIR 20
 #define EINVAL  22
+#define ERANGE  34
 
 #endif

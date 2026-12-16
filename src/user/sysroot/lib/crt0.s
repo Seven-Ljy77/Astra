@@ -23,6 +23,16 @@ __syscall:
 	ecall
 	ret
 
+# double __fsqrt_d(double); float __fsqrt_s(float): 硬件开方指令 (Astra gcc不支持内联汇编, libm.c通过它们使用)
+	.globl __fsqrt_d
+__fsqrt_d:
+	fsqrt.d fa0, fa0
+	ret
+	.globl __fsqrt_s
+__fsqrt_s:
+	fsqrt.s fa0, fa0
+	ret
+
 # 信号处理函数返回后跳到这里 (内核把处理函数的ra设成它的地址)
 # 此时sp正好指向内核压在用户栈上的sigframe, 直接发起sigreturn (系统调用50), 它不会返回
 	.globl __sigreturn
