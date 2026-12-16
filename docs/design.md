@@ -75,7 +75,7 @@
 | [五 Rust 模块接入](extensions/05-rust-build.md) | Rust `no_std` 静态库与 C 链接进同一个内核；双向调用、输出与 panic 桥接；`RUST=0` 可退回纯 C | 启动与完整回归 |
 | [六 Rust ELF 解析](extensions/06-rust-elf.md) | exec 的 ELF 校验与解析用 Rust 重写：边界检查、溢出检查、不截断。Rust 版能正确拒绝基础版本处理不当的 7 类畸形文件；C 侧同时修复了"截断的可执行文件让内核 panic"与偏移被截断成 32 位的问题 | `test_10`（18 个畸形 ELF 用例） |
 | [七 信号机制与 Ctrl-C](extensions/07-signal.md) | 信号的发送与投递、用户处理函数与 sigreturn；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `test_11`、按键脚本 |
-| [八 C 编译器 gcc](extensions/08-gcc.md) | 自行编写的 `/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；磁盘上的头文件与约 1600 行的 C 库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 9 个示例程序与宿主机 GCC 编译的版本对比输出） |
+| [八 C 编译器 gcc](extensions/08-gcc.md) | 自行编写的 `/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；支持 `float`、`double`，按 psABI 传参；磁盘上的头文件、约 2200 行的 C 库和数学库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 11 个示例程序与宿主机 GCC 编译的版本对比输出） |
 | [九 文件系统日志](extensions/09-fs-log.md) | 事务与日志：提交记录带校验和（4KB 的块写入不是原子的）、位图块在日志里单独预留（删除大文件不会撑爆日志）、延迟提交与 `update` 进程（写回）；`CRASH=1` 断电注入、宿主机 `fsck`、自动化断电实验脚本。顺带把 lab7 的测试系统调用限制在 `TEST≠0` 的构建中 | `test_15`、`scripts/crashtest.sh`、`fsbench` |
 | [十 内存紧张时：不 panic 与缓冲区借页](extensions/10-oom.md) | 原来页表页（内核页）耗尽时内核 panic，普通用户程序就能触发。现在 `vm_mappages` 可以失败并撤销，错误逐层传回 fork/exec/brk/缺页；内核页或用户页耗尽时磁盘缓冲区交还不活跃的页面（回收函数由 fs 注册给 mem），内核页不够时缓冲区向用户区借页；顺带修复栈增长中途失败后的重复映射 | `test_16` |
 | [十一 作业控制](extensions/11-job-control.md) | 进程新增 STOPPED 状态与停止/继续信号；`waitpid(WAIT_UNTRACED)` 报告停止；进程在等待中被 Ctrl-Z 停止时，继续之后重新执行系统调用（把 pc 退回到 `ecall`），而不是返回"读到 0 字节"；后台进程读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`。shell 支持 Ctrl-Z、`fg`、`bg`、`jobs` | `test_17`、`make jobtest` |
@@ -117,15 +117,15 @@
 
 ### 3.1 源码中的标注
 
-每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 181 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
+每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 183 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
 
 | 种类 | 文件头写法 | 文件 |
 | --- | --- | --- |
 | 课程框架，基本保持原样 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。本项目基本保持原样。` | 下表中与框架相同的行 ≥ 90% 的文件；`test_1~4.c` 注明"教师提供的测试程序，原样保留" |
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
-| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 107 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`、`fpu.S`、`panic.c`、`net/`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`python/`、`test_5` ~ `test_23` |
+| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 109 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`thread.c`、`fpu.S`、`panic.c`、`net/`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`python/`、`test_5` ~ `test_23` |
 
-设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
+设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh`、`floatcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
 
 ### 3.2 课程框架文件逐个对照
 
@@ -243,7 +243,7 @@
   - 拓展一~四：写时复制与懒分配、管道与 shell 及用户工具、MLFQ 调度器、系统信息与进程管理命令；
   - 拓展五、六：Rust 模块的构建接入（crate 配置、FFI 约定、`kprintln!`、panic 桥接、Makefile 改造）；分析基础版本 ELF 加载的缺陷，实现 Rust 的 ELF 校验模块，在 Rust 与 C 两种构建下实测对比；
   - 拓展七：内核 `signal.c`，以及控制台、shell、`kill`、`ps` 的改造；
-  - 拓展八：C 编译器的全部模块（汇编器、预处理器、语法分析、代码生成、ELF 输出、C 库与头文件），以及 `mkfs` 的间接映射与示例程序。验证方式：用 GNU as 交叉验证汇编器，用宿主机原生 GCC 验证测试的预期值，用宿主机 riscv64 GCC 编译参照版本做对比测试；
+  - 拓展八：C 编译器的全部模块（汇编器、预处理器、语法分析、代码生成、ELF 输出、C 库与头文件），以及 `mkfs` 的间接映射与示例程序。验证方式：用 GNU as 交叉验证汇编器，用宿主机原生 GCC 验证测试的预期值，用宿主机 riscv64 GCC 编译参照版本做对比测试；之后按作者确定的方案增加浮点数（不做 `long double` 和 `_Complex`，数学函数单独放在 `libm.c`），用 GNU GCC 和 glibc 做随机对比；
   - 拓展九：日志层 `log.c`、断电注入、宿主机 `fsck`、断电实验脚本与 `fsbench`；
   - 拓展十：页表页分配失败的逐层回滚、磁盘缓冲区的页面回收与向用户区借页；
   - 拓展十一：停止状态、系统调用重新执行、`SIGTTIN` 与孤儿进程处理，shell 的 `fg/bg/jobs`；

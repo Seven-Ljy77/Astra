@@ -42,7 +42,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | 进程 | 线程：把进程拆成引用计数的 `mm_t`/`files_t` 与执行流；trapframe 按槽位映射，trampoline 一行未改；拷贝用户数据时钉住页面；撤销映射后通过 SBI 刷新其他核的 TLB；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | [第 12 章](extensions/12-threads.md) |
 | 语言 | Rust 与 C 链接进同一个内核：`no_std` 静态库、双向 FFI、输出与 panic 桥接；exec 的 ELF 解析用 Rust 重写，边界与溢出全部检查 | [第 5 章](extensions/05-rust-build.md)、[第 6 章](extensions/06-rust-elf.md) |
 | 网络 | virtio 网卡驱动与用 Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP）：协议部分不接触硬件，同一份代码可以在宿主机上做单元测试，TCP 在会丢失、重复、打乱报文的模拟网线上反复验证；发送不睡眠，收包在中断里直接处理完 | [第 15 章](extensions/15-network.md) |
-| 用户态 | 自己编写的 C 编译器 `/bin/gcc`（预处理、语法分析、代码生成、与 GNU as 逐字节一致的汇编器、ELF 输出）和磁盘上的 C 库：在 Astra 里用类 vim 编辑器写程序、编译并运行 | [第 8 章](extensions/08-gcc.md) |
+| 用户态 | 自己编写的 C 编译器 `/bin/gcc`（预处理、语法分析、代码生成、与 GNU as 逐字节一致的汇编器、ELF 输出）和磁盘上的 C 库；支持 `float`、`double`，按 psABI 传参，数学函数误差小于 1 ulp：在 Astra 里用类 vim 编辑器写程序、编译并运行 | [第 8 章](extensions/08-gcc.md) |
 | 用户态 | 从零编写的 Python 解释器 `/bin/python`：字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数；11 个测试程序的输出与 CPython 3.10 逐字节相同 | [第 16 章](extensions/16-python.md) |
 | 用户态 | 管道、重定向、带行编辑与 Tab 补全的 shell、`ps` `kill` `free` `df` 等工具 | [第 2 章](extensions/02-pipe-shell.md)、[第 4 章](extensions/04-proc-mgmt.md) |
 | 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本；GitHub Actions 9 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
@@ -62,8 +62,8 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | `test_10` | 18 个畸形 ELF 文件 | 18（`RUST=0` 下有 6 个预期失败） |
 | `test_11` | 信号与进程组、浮点现场、信号与睡眠的竞争 | 27 |
 | `test_12` | gcc 的汇编器 | 13 |
-| `test_13` | gcc 的语言特性与错误用例 | 27（其中 10 个程序内部共 459 项检查） |
-| `test_14` | 9 个示例程序与宿主机 GCC 编译结果的输出对比 | 18 |
+| `test_13` | gcc 的语言特性与错误用例 | 37（其中 14 个程序内部共 694 项检查） |
+| `test_14` | 11 个示例程序与宿主机 GCC 编译结果的输出对比 | 22 |
 | `test_15` | 文件系统日志 | 18 |
 | `test_16` | 内存耗尽 | 13 |
 | `test_17` | 作业控制 | 16 |
@@ -82,6 +82,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 - `make panictest`：四种内核 panic，16 项。
 - `make nettest`：宿主机与 Astra 用 HTTP 互传文件，13 项。
 - `make gcc-asmcheck`：汇编器与 GNU as 逐字节对比。
+- `make libm-check`：C 库的浮点输入输出与 glibc 逐字节对比，数学函数误差小于 1 ulp。
 - `cargo test`：Rust ELF 解析与网络协议栈的单元测试，33 项。
 
 这些测试在三种构建下都要通过：默认、`RUST=0`、`FSLOG=0`。
@@ -113,15 +114,15 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 | --- | --- |
 | 内核 C 与汇编（`src/kernel`，不含 Rust） | 14273 |
 | 内核 Rust（`src/kernel/rust/src`） | 3696 |
-| C 编译器（`src/user/gcc`） | 8365 |
-| 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 4415 |
+| C 编译器（`src/user/gcc`） | 9549 |
+| 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 6807 |
 | Python 解释器（`src/user/python`） | 12832 |
 | Python 标准库、测试与示例（`src/user/sysroot` 下的 `.py`） | 2121 |
-| 其他用户程序与测试（`src/user`） | 10132 |
+| 其他用户程序与测试（`src/user`） | 10147 |
 | 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 988 |
-| 测试脚本（`scripts`） | 919 |
+| 测试脚本（`scripts`） | 920 |
 
-基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 54490 行；截至 2026-12-16（提交 `5111877`），`base-lab9` 之后有 151 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
+基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 57933 行；截至 2026-12-16（提交 `dc10861`），`base-lab9` 之后有 158 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
 
 ---
 

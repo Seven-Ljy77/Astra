@@ -114,7 +114,7 @@ make clean && make run PROG=test_8 SCHED=rr
 | `make jobtest` | Ctrl-Z、`fg`、`bg` 等按键 | — |
 | `make panictest` | 内核 panic | — |
 | `make nettest` | 宿主机与 Astra 互传文件 | — |
-| `scripts/fullcheck.sh` | 依次运行以上全部，再加下面两项、`cargo test` 以及 `RUST=0`、`FSLOG=0` 两轮回归 | — |
+| `scripts/fullcheck.sh` | 依次运行以上全部，再加下面三项检查（`gcc-asmcheck`、`libm-check`、`python-check`）、`cargo test` 以及 `RUST=0`、`FSLOG=0` 两轮回归 | — |
 
 只在宿主机上运行、不启动 QEMU 的：
 
@@ -122,5 +122,6 @@ make clean && make run PROG=test_8 SCHED=rr
 | --- | --- |
 | `make gcc-host` | 编译宿主机版的 Astra C 编译器 `target/qemu/host/gcc` |
 | `make gcc-asmcheck` | 它的汇编器与 GNU as 逐字节比较 |
+| `make libm-check` | C 库的浮点输入输出、数学函数与 glibc 比较 |
 | `make python-host` | 编译宿主机版的 Python 解释器 `target/qemu/host/python` |
 | `make python-check` | 它的输出与 CPython 比较 |

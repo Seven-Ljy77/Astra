@@ -61,8 +61,8 @@ flowchart TB
 | `src/kernel/net` | 网卡驱动、套接字与内核其他部分的连接 | `virtio_net.c` `net.c` | 拓展十五 |
 | `src/kernel/rust` | Rust 部分：ELF 解析、网络协议栈、输出与 panic 桥接 | `src/elf.rs` `src/net/` `src/console.rs` | 拓展五/六/十五 |
 | `src/user` | initcode、系统调用封装、shell 与工具、测试程序 | `initcode.c` `syscall.c` `sh.c` `vim.c` `thread.c` `test_*.c` | lab4 起、拓展二/四/七/九/十一/十二 |
-| `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `asm.c` `elf.c` | 拓展八 |
-| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、编译器与解释器的测试 | `include/` `lib/libc.c` `lib/python/` `home/demo/` `test/gcctest/` `test/pytest/` | 拓展八 |
+| `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `float.c` `asm.c` `elf.c` | 拓展八 |
+| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、编译器与解释器的测试 | `include/` `lib/libc.c` `lib/libm.c` `lib/python/` `home/demo/` `test/gcctest/` `test/pytest/` | 拓展八 |
 | `src/mkfs` | 在宿主机上生成磁盘映像；检查磁盘一致性 | `mkfs.c` `fsck.c` | lab7 起、拓展二/八/九 |
 
 ## 2 启动流程
@@ -259,7 +259,7 @@ all cpus halted
 | `test_9` | 系统信息、`kill`、`waitpid` | [拓展四](extensions/04-proc-mgmt.md) |
 | `test_10` | 18 个畸形 ELF 用例 | [拓展六](extensions/06-rust-elf.md) |
 | `test_11` | 信号、进程组；浮点现场；信号与睡眠的竞争 | [拓展七](extensions/07-signal.md) |
-| `test_12` ~ `test_14` | 汇编器、C 语言 459 项检查、与 GCC 编译结果对比 | [拓展八](extensions/08-gcc.md) |
+| `test_12` ~ `test_14` | 汇编器、C 语言 694 项检查、与 GCC 编译结果对比 | [拓展八](extensions/08-gcc.md) |
 | `test_15` | 文件系统日志：合并写入、大写入拆分、并发写入、删除 | [拓展九](extensions/09-fs-log.md) |
 | `test_16` | 内核页、用户页耗尽时 fork 失败、进程被终止而内核继续运行；磁盘缓冲区借用户页、交还页面 | [拓展十](extensions/10-oom.md) |
 | `test_17` | 作业控制：停止与继续、`waitpid` 报告停止、系统调用重新执行、孤儿进程、`SIGTTIN` | [拓展十一](extensions/11-job-control.md) |
