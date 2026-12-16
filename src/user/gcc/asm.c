@@ -3,7 +3,7 @@
  * 参考: 整体结构参考 Rui Ueyama 的 chibicc（MIT License）的设计思路，没有复制其代码；指令编码依据 RISC-V 指令集手册与 psABI。
  */
 /*
- * asm.c: RISC-V (RV64IM + Zicsr) 两遍汇编器
+ * asm.c: RISC-V (RV64IMFD + Zicsr) 两遍汇编器
  *
  * 输入: 若干个汇编源文件 (编译器生成的, 以及/lib/crt0.s、用户手写的.s), 依次处理, 共用一张符号表
  * 输出: 代码段、数据段的字节和bss的大小, 符号已经全部解析成绝对地址 (不需要链接器)
@@ -16,12 +16,14 @@
  *
  * 支持:
  *   - RV64I全部整数指令、M扩展乘除法、ecall/ebreak/fence、csr指令 (用户态可读time/cycle/instret)
+ *   - F、D扩展 (单精度与双精度浮点) 的全部指令, 可以在末尾写舍入方式 (rne rtz rdn rup rmm dyn)
+ *            伪指令 fmv.s/d fabs fneg fgt fge frcsr fscsr frrm fsrm frflags fsflags
  *   - 伪指令 nop li la lla mv not neg negw sext.w seqz snez sltz sgtz beqz bnez blez bgez bltz bgtz
  *            bgt ble bgtu bleu j jal(单操作数) jr jalr(单操作数) ret call tail csrr csrw rdtime rdcycle rdinstret
  *   - 伪指令 .text .data .bss .rodata .section .globl .align .p2align .balign .byte .half .short .word
  *            .long .dword .quad .string .asciz .ascii .zero .space .skip .equ .set (以及若干忽略的伪指令)
  *   - 标签、数字局部标签 (1: ... 1b / 1f)、表达式 (+ - * / % << >> & | ^ ~ 括号 . %hi() %lo())
- *   - 不生成压缩指令 (相当于 -march=rv64im)
+ *   - 不生成压缩指令 (相当于 -march=rv64imfd)
  */
 #include "gcc.h"
 
@@ -157,6 +159,28 @@ static int parse_reg(const char *s)
 			n = n * 10 + (*p++ - '0');
 		if (*p == '\0' && n < 32)
 			return n;
+	}
+	return -1;
+}
+
+static int parse_freg(const char *s)
+{
+	static const char *abi[32] = {
+		"ft0", "ft1", "ft2", "ft3", "ft4", "ft5", "ft6", "ft7",
+		"fs0", "fs1", "fa0", "fa1", "fa2", "fa3", "fa4", "fa5",
+		"fa6", "fa7", "fs2", "fs3", "fs4", "fs5", "fs6", "fs7",
+		"fs8", "fs9", "fs10", "fs11", "ft8", "ft9", "ft10", "ft11",
+	};
+	for (int i = 0; i < 32; i++)
+		if (seq(s, abi[i]))
+			return i;
+	/* f0 ~ f31 */
+	if (s[0] == 'f' && s[1] >= '0' && s[1] <= '9') {
+		int n = s[1] - '0';
+		if (s[2] == '\0')
+			return n;
+		if (n && s[2] >= '0' && s[2] <= '9' && s[3] == '\0' && n * 10 + s[2] - '0' < 32)
+			return n * 10 + s[2] - '0';
 	}
 	return -1;
 }
@@ -674,6 +698,16 @@ static int reg_op(int i)
 	return r;
 }
 
+static int freg_op(int i)
+{
+	if (i >= nops)
+		FAILV(0, "missing operand");
+	int r = parse_freg(ops[i]);
+	if (r < 0)
+		FAILV(0, "expected a floating-point register, got '%s'", ops[i]);
+	return r;
+}
+
 static bool expect_ops(const char *name, int n)
 {
 	if (nops != n) {
@@ -852,6 +886,9 @@ static int csr_op(int i)
 {
 	if (i >= nops)
 		FAILV(0, "missing csr operand");
+	if (seq(ops[i], "fflags")) return 0x001;
+	if (seq(ops[i], "frm")) return 0x002;
+	if (seq(ops[i], "fcsr")) return 0x003;
 	if (seq(ops[i], "cycle")) return 0xc00;
 	if (seq(ops[i], "time")) return 0xc01;
 	if (seq(ops[i], "instret")) return 0xc02;
@@ -945,6 +982,140 @@ static void assemble_table_inst(const Inst *in)
 	}
 }
 
+/* ---------------- 浮点指令 ---------------- */
+
+/*
+	名字不带 .s/.d 后缀的 (fmt为真) 两种精度各有一条, 编码只差funct7的最低位
+	ops: 每个操作数一个字母, 大写是浮点寄存器, 小写是整数寄存器 (D/d 目的, S/s 源1, T 源2)
+	rs2: 没有第二个源操作数时, 这个字段用来区分转换的类型
+	f3:  RM表示这个字段是舍入方式: 可以作为最后一个操作数写出来, 省略时由fcsr决定 (dyn);
+	     RM0的转换不会有舍入, GNU as省略时填0
+*/
+enum { RM = 8, RM0 = 9 };
+typedef struct {
+	const char *name;
+	bool fmt;
+	const char *ops;
+	uint8_t f7, f3, rs2;
+} FInst;
+
+static const FInst finsts[] = {
+	{"fadd", true, "DST", 0x00, RM}, {"fsub", true, "DST", 0x04, RM},
+	{"fmul", true, "DST", 0x08, RM}, {"fdiv", true, "DST", 0x0c, RM}, {"fsqrt", true, "DS", 0x2c, RM},
+	{"fsgnj", true, "DST", 0x10, 0}, {"fsgnjn", true, "DST", 0x10, 1}, {"fsgnjx", true, "DST", 0x10, 2},
+	{"fmin", true, "DST", 0x14, 0}, {"fmax", true, "DST", 0x14, 1},
+	{"fle", true, "dST", 0x50, 0}, {"flt", true, "dST", 0x50, 1}, {"feq", true, "dST", 0x50, 2},
+	{"fge", true, "dTS", 0x50, 0}, {"fgt", true, "dTS", 0x50, 1},   /* a >= b 就是 b <= a */
+	{"fclass", true, "dS", 0x70, 1},
+	{"fcvt.w.s", false, "dS", 0x60, RM, 0}, {"fcvt.wu.s", false, "dS", 0x60, RM, 1},
+	{"fcvt.l.s", false, "dS", 0x60, RM, 2}, {"fcvt.lu.s", false, "dS", 0x60, RM, 3},
+	{"fcvt.s.w", false, "Ds", 0x68, RM, 0}, {"fcvt.s.wu", false, "Ds", 0x68, RM, 1},
+	{"fcvt.s.l", false, "Ds", 0x68, RM, 2}, {"fcvt.s.lu", false, "Ds", 0x68, RM, 3},
+	{"fcvt.w.d", false, "dS", 0x61, RM, 0}, {"fcvt.wu.d", false, "dS", 0x61, RM, 1},
+	{"fcvt.l.d", false, "dS", 0x61, RM, 2}, {"fcvt.lu.d", false, "dS", 0x61, RM, 3},
+	{"fcvt.d.w", false, "Ds", 0x69, RM0, 0}, {"fcvt.d.wu", false, "Ds", 0x69, RM0, 1},
+	{"fcvt.d.l", false, "Ds", 0x69, RM, 2}, {"fcvt.d.lu", false, "Ds", 0x69, RM, 3},
+	{"fcvt.s.d", false, "DS", 0x20, RM, 1}, {"fcvt.d.s", false, "DS", 0x21, RM0, 0},
+	{"fmv.x.w", false, "dS", 0x70, 0}, {"fmv.w.x", false, "Ds", 0x78, 0},
+	{"fmv.x.s", false, "dS", 0x70, 0}, {"fmv.s.x", false, "Ds", 0x78, 0},
+	{"fmv.x.d", false, "dS", 0x71, 0}, {"fmv.d.x", false, "Ds", 0x79, 0},
+	{NULL},
+};
+
+static int rounding_mode(const char *s)
+{
+	static const char *rm[] = {"rne", "rtz", "rdn", "rup", "rmm", "", "", "dyn"};
+	for (int i = 0; i < 8; i++)
+		if (*s && seq(s, rm[i]))
+			return i;
+	FAILV(0, "unknown rounding mode '%s'", s);
+}
+
+/* 能识别就汇编并返回true */
+static bool assemble_float_inst(char *name)
+{
+	if (name[0] != 'f')
+		return false;
+	/* 读写内存 */
+	if (seq(name, "flw") || seq(name, "fld") || seq(name, "fsw") || seq(name, "fsd")) {
+		if (!expect_ops(name, 2)) return true;
+		int r = freg_op(0), base, f3 = name[2] == 'w' ? 2 : 3;
+		int64_t off;
+		mem_op(1, &off, &base);
+		if (pass == 2 && !fits_signed(off, 12)) {
+			asm_error("immediate %ld out of range [-2048, 2047]", (long)off);
+			return true;
+		}
+		emit_inst(name[1] == 'l' ? enc_i(0x07, f3, r, base, off) : enc_s(0x27, f3, base, r, off));
+		return true;
+	}
+	/* 读写fcsr及其两个字段 */
+	static const struct { const char *rd, *wr; int csr; } fcsrs[] = {
+		{"frflags", "fsflags", 1}, {"frrm", "fsrm", 2}, {"frcsr", "fscsr", 3},
+	};
+	for (int i = 0; i < 3; i++) {
+		if (seq(name, fcsrs[i].rd)) {
+			if (expect_ops(name, 1))
+				emit_inst(enc_i(0x73, 2, reg_op(0), 0, fcsrs[i].csr));
+			return true;
+		}
+		if (seq(name, fcsrs[i].wr)) {   /* 两个操作数时第一个得到旧值 */
+			if (nops == 2 || expect_ops(name, 1))
+				emit_inst(enc_i(0x73, 1, nops == 2 ? reg_op(0) : 0, reg_op(nops - 1), fcsrs[i].csr));
+			return true;
+		}
+	}
+
+	size_t n = slen(name);
+	int dbl = n > 2 && name[n - 2] == '.' && name[n - 1] == 'd';
+	bool sfx = dbl || (n > 2 && name[n - 2] == '.' && name[n - 1] == 's');
+	char *stem = sfx ? xstrndup(name, n - 2) : name;
+
+	/* 乘加: 四个寄存器 */
+	static const char *fma[] = {"fmadd", "fmsub", "fnmsub", "fnmadd"};
+	for (int i = 0; sfx && i < 4; i++) {
+		if (!seq(stem, fma[i]))
+			continue;
+		int rm = 7;
+		if (nops == 5)
+			rm = rounding_mode(ops[4]);
+		else if (!expect_ops(name, 4))
+			return true;
+		emit_inst(enc_r(0x43 + 4 * i, rm, freg_op(3) << 2 | dbl, freg_op(0), freg_op(1), freg_op(2)));
+		return true;
+	}
+	/* 伪指令: 用符号注入实现的复制、取绝对值、取负 */
+	static const char *sgn[] = {"fmv", "fneg", "fabs"};
+	for (int i = 0; sfx && i < 3; i++) {
+		if (seq(stem, sgn[i])) {
+			if (expect_ops(name, 2))
+				emit_inst(enc_r(0x53, i, 0x10 | dbl, freg_op(0), freg_op(1), freg_op(1)));
+			return true;
+		}
+	}
+	for (const FInst *in = finsts; in->name; in++) {
+		if (in->fmt ? !sfx || !seq(stem, in->name) : !seq(name, in->name))
+			continue;
+		int want = (int)slen(in->ops), rm = in->f3 == RM ? 7 : in->f3 == RM0 ? 0 : in->f3;
+		if (in->f3 >= RM && nops == want + 1)
+			rm = rounding_mode(ops[want]);
+		else if (!expect_ops(name, want))
+			return true;
+		int rd = 0, rs1 = 0, rs2 = in->rs2;
+		for (int i = 0; i < want; i++) {
+			char c = in->ops[i];
+			if (c == 'D') rd = freg_op(i);
+			else if (c == 'd') rd = reg_op(i);
+			else if (c == 'S') rs1 = freg_op(i);
+			else if (c == 's') rs1 = reg_op(i);
+			else rs2 = freg_op(i);
+		}
+		emit_inst(enc_r(0x53, rm, in->f7 | (in->fmt ? dbl : 0), rd, rs1, rs2));
+		return true;
+	}
+	return false;
+}
+
 /* 两个寄存器 + 目标的伪分支: swap表示交换两个操作数 (bgt a,b = blt b,a) */
 static void pseudo_branch2(const char *nm, int f3, bool swap)
 {
@@ -975,6 +1146,9 @@ static void assemble_inst(char *name, char *args)
 			return;
 		}
 	}
+
+	if (assemble_float_inst(name))
+		return;
 
 	/* jal / jalr 有多种写法, 单独处理 */
 	if (seq(name, "jal")) {
