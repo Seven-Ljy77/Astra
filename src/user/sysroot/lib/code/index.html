@@ -87,7 +87,7 @@ main { display:flex; flex-direction:column; min-width:0; min-height:0; position:
 #tabs { display:flex; overflow:auto hidden; background:var(--side); flex:none; scrollbar-width:none; }
 .tab { height:35px; flex:none; padding-right:5px; border-right:1px solid var(--line); color:var(--soft); }
 .tab button:first-child { padding:0 10px 0 12px; height:100%; gap:7px; white-space:nowrap; }
-.tab button:last-child,.shut { width:20px; height:20px; border-radius:4px; font:17px/18px var(--sans); }
+.tab button:last-child { width:20px; height:20px; border-radius:4px; font:17px/18px var(--sans); }
 .tab[aria-selected=true] { background:var(--bg); color:var(--ink); box-shadow:inset 0 1px var(--mark); }
 #crumb { flex:none; color:var(--soft); padding:3px 15px 5px; font-size:12px; white-space:pre; }
 #crumb:empty { display:none; }
@@ -125,7 +125,7 @@ main { display:flex; flex-direction:column; min-width:0; min-height:0; position:
 #terms button { flex:none; color:var(--soft); }
 #terms .pick { display:flex; align-items:center; gap:5px; padding:2px 6px; border-radius:3px; }
 #terms .pick[aria-selected=true] { background:var(--active); color:var(--ink); }
-#hide,#plus { font-size:19px; }
+#terms .pick { height:24px; }
 #panel:not(.full) { max-height:calc(100% - 150px); }
 #panel.full { position:absolute; inset:0; height:auto !important; background:var(--bg); z-index:6; }
 .full #grip { display:none; }
@@ -216,9 +216,9 @@ dialog button:last-child:not(:disabled) { background:#0078d4; color:white; }
 		<div class="heads">
 			<span class="name">终端</span>
 			<div id="terms" role="tablist"></div>
-			<button class="tool" id="plus" title="新建终端">+</button>
+			<button class="tool" id="plus" title="新建终端"></button>
 			<button class="tool" id="zoom" title="放大或还原终端"></button>
-			<button class="tool" id="hide" title="隐藏终端">×</button>
+			<button class="tool" id="hide" title="隐藏终端"></button>
 		</div>
 		<div id="screens"></div>
 	</section>
@@ -249,7 +249,7 @@ const iconPaths = {
 	save:"M3 3h14l4 4v14H3z M7 3v7h9V3 M7 21v-7h10v7",
 	trash:"M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7m4-7v7",
 	rename:"M3 21l5-1L21 7l-4-4L4 16z M14 6l4 4",
-	right:"M9 5l7 7-7 7", up:"M5 15l7-7 7 7", down:"M5 9l7 7 7-7",
+	plus:"M12 3v18M3 12h18", hide:"M5 5l14 14M19 5L5 19", right:"M9 5l7 7-7 7", up:"M5 15l7-7 7 7", down:"M5 9l7 7 7-7",
 	file:"M5 2h9l5 5v15H5z M14 2v6h5 M9 12h6m-6 4h6",
 	csrc:"M19 6a9 9 0 1 0 0 12 M17 8a6 6 0 1 0 0 8",
 	head:"M6 4v16m12-16v16M6 12h12", web:"M7 6l-5 6 5 6m10-12 5 6-5 6M14 3l-4 18",
@@ -266,7 +266,7 @@ function fileIcon(path) {
 	const key = ({c:"csrc", h:"head", py:"python", html:"web", js:"web"})[path.split(".").pop()] || "file";
 	return icon(key, "file " + key);
 }
-for (const id of ["save","files","console","theme","newfile","newdir","refresh","collapse"]) $(id).prepend(icon(id));
+for (const id of ["plus","hide","save","files","console","theme","newfile","newdir","refresh","collapse"]) $(id).prepend(icon(id));
 function fold(value) {
 	document.body.classList.toggle("fold", value);
 	$("files").setAttribute("aria-pressed", !value);
@@ -1085,7 +1085,7 @@ function drawTerms() {
 	for (const t of terms) {
 		const pick = el("button", {className: "pick", onclick: () => pickTerm(t)}, icon("console"), "sh " + t.name);
 		pick.setAttribute("aria-selected", t === term);
-		$("terms").append(pick, el("button", {className: "shut", textContent: "×", title: "关闭终端 " + t.name, onclick: () => closeTerm(t)}));
+		$("terms").append(pick, el("button", {className: "tool", title: "关闭终端 " + t.name, onclick: () => closeTerm(t)}, icon("hide")));
 	}
 	$("terms").querySelector("[aria-selected=true]")?.scrollIntoView({block:"nearest", inline:"nearest"});
 }
