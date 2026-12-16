@@ -16,12 +16,12 @@ check() { # $1 = 说明, $2 = 实际, $3 = 期望
 
 make clean > /dev/null
 make -j"$(nproc)" build "$@" > test-logs/codetest.build.log 2>&1 || { echo "BUILD-FAIL"; exit 1; }
-fwd=$(free_ports)
-url=http://127.0.0.1:$((fwd + 1))
-qemu_start $log run PROG=sh FWD="$fwd" "$@"
+fwd=$(free_port)
+url=http://127.0.0.1:$fwd
+qemu_start $log run PROG=sh HOST_RULES="hostfwd=tcp:127.0.0.1:$fwd-:8001" "$@"
 qemu_wait '/home \$ ' 60 || { echo "[FAIL] no shell prompt"; qemu_stop; exit 1; }
 qemu_send $'code &\r'
-qemu_wait 'code: listening on port 81' 20 || { echo "[FAIL] code does not start"; qemu_stop; exit 1; }
+qemu_wait 'code: listening on port 8001' 20 || { echo "[FAIL] code does not start"; qemu_stop; exit 1; }
 
 req() { curl -s -m 90 -H 'X-Astra: 1' "$@"; }                        # 返回正文
 code() { req -o /dev/null -w '%{http_code}' --path-as-is "$@"; }     # 返回状态码
@@ -45,7 +45,7 @@ check "save 3 MB" "$(code -T "$tmp/big" "$url/fs/home/big")" 201
 check "read it back" "$(req "$url/fs/home/big" | cmp - "$tmp/big" && echo same)" same
 check "a file that is too large: 413" "$(code -X PUT -H 'Content-Length: 5000000' -H 'Expect:' -d x "$url/fs/home/b")" 413
 # 只发一半就断开: 原来的文件不变
-exec 8<> "/dev/tcp/127.0.0.1/$((fwd + 1))"
+exec 8<> "/dev/tcp/127.0.0.1/$fwd"
 printf 'PUT /fs/home/a.txt HTTP/1.0\r\nX-Astra: 1\r\nContent-Length: 1000\r\n\r\nhalf' >&8
 exec 8>&-
 sleep 1
@@ -74,7 +74,7 @@ check "there is no request that runs programs" "$(code -d '' "$url/run/home/demo
 check "no temporary files are left" "$(req "$url/fs/" | grep -c '"home"'; req "$url/fs/" | grep -c '\.save')" $'1\n0'
 
 # 网页终端
-python3 -I scripts/wsterm.py $((fwd + 1)) test | tee test-logs/codetest.term.log
+python3 -I scripts/wsterm.py $fwd test | tee test-logs/codetest.term.log
 fails=$((fails + $(grep -c '^\[FAIL\]' test-logs/codetest.term.log)))
 grep -q 'a fifth one is refused' test-logs/codetest.term.log || { echo "[FAIL] the terminal tests did not finish"; fails=$((fails + 1)); }
 # 串口上运行ps, 数出名字匹配$2的进程 (NAME列在最后)
@@ -90,12 +90,12 @@ sleep 4   # 挂断后最多2秒强制结束
 check "closed terminals leave no process" "$(processes closed 'sh|sleep|python|cat')" 1     # 只剩串口上的sh
 
 # 关掉网页: 连同后台任务一起结束
-python3 -I scripts/wsterm.py $((fwd + 1)) hold 1 > /dev/null
+python3 -I scripts/wsterm.py $fwd hold 1 > /dev/null
 sleep 4
 check "closing the page ends everything in the terminal" "$(processes page 'sh|sleep')" 1
 
 # code退出: 打开着的终端随之结束
-python3 -I scripts/wsterm.py $((fwd + 1)) hold 60 > "$tmp/hold" &
+python3 -I scripts/wsterm.py $fwd hold 60 > "$tmp/hold" &
 holder=$!
 for i in $(seq 60); do grep -q holding "$tmp/hold" && break; sleep 0.5; done
 codepid=$(tr -d '\r' < $log | sed -n 's/^\[1\] \([0-9]*\)$/\1/p' | head -1)

@@ -58,7 +58,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 
 - `vim hello.c`，写完后 `gcc hello.c -o hello`，再运行 `./hello`：在自己的内核里编辑、编译、运行 C 程序（[第 8 章](extensions/08-gcc.md)）。
 - 运行一个长时间的命令，按 Ctrl-Z 停止，`jobs` 查看，`bg` 放到后台，`fg` 调回前台，Ctrl-C 结束（[第 11 章](extensions/11-job-control.md)）。
-- `ping 10.0.2.2`、`nslookup 域名`、`ifconfig`；`tftp 10.0.2.2 文件名` 从宿主机下载文件；用 `make run FWD=8080` 启动并在 Astra 里运行 `httpd / &`，可以用宿主机的浏览器打开 `http://localhost:8080/`；用 `make run PCAP=1` 启动时，收发的每一帧记录在 `target/net.pcap`，可以用 Wireshark 逐字段查看（[第 15 章](extensions/15-network.md)）。
+- `ping 10.0.2.2`、`nslookup 域名`、`ifconfig`；`tftp 10.0.2.2 文件名` 从宿主机下载文件；用 `make run` 启动并在 Astra 里运行 `httpd / &`，可以用宿主机的浏览器打开 `http://localhost:8000/`；用 `make run PCAP=1` 启动时，收发的每一帧记录在 `target/net.pcap`，可以用 Wireshark 逐字段查看（[第 15 章](extensions/15-network.md)）。
 - `python` 进入交互模式；`python /home/demo/mandel.py`、`cat 文件 | python /home/demo/words.py`（[第 16 章](extensions/16-python.md)）。
 - `ps`、`free`、`df` 查看进程、内存和磁盘（[第 4 章](extensions/04-proc-mgmt.md)）。
 

@@ -4,13 +4,13 @@
  */
 /*
  * httpd: 一个小的网页服务器, 提供目录里的文件
- *   httpd [-p 端口] [目录]      默认端口80, 当前目录; 用 & 放到后台运行
+ *   httpd [-p 端口] [目录]      默认端口8000, 当前目录; 用 & 放到后台运行
  * 目录里有index.html时返回它, 否则列出目录的内容。
  * 每个连接fork一个子进程处理, 一个慢的客户不会挡住其他人。协议与运行程序的部分在http.c, 与code共用。
  * 另外有两个地址不对应文件, 供欢迎页 /home/Astra.html 使用:
  *   GET  /api/status        系统状态 (JSON): 运行时间、内存、磁盘、进程列表
  *   POST /api/run/示例名    编译并运行/home/demo里的一个示例, 边运行边返回输出; 只接受固定的几个
- * 用 make run FWD=8080 启动时, 宿主机的浏览器可以打开 http://localhost:8080/
+ * 用 make run 启动时, 宿主机的浏览器可以打开 http://localhost:8000/
  */
 #include "http.h"
 
@@ -219,7 +219,7 @@ static void serve(netaddr_t *from)
 
 void main(int argc, char *argv[])
 {
-	int port = 80, i = 1;
+	int port = 8000, i = 1;
 	if (argc > 2 && strcmp(argv[1], "-p") == 0) {
 		port = atoi(argv[2]);
 		i = 3;

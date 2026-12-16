@@ -11,10 +11,10 @@
 ## 17.1 使用
 
 ```bash
-make run FWD=8080
+make run
 ```
 
-在 Astra 里运行 `code &`，再用浏览器打开 `http://localhost:8081/`。`FWD=8080` 把宿主机的 8080 端口转给 `httpd`（80 端口），下一个端口 8081 转给 `code`（81 端口），所以两者可以同时运行。
+在 Astra 里运行 `code &`，再用浏览器打开 `http://localhost:8001/`。默认转发 TCP 8000–8079 到 Astra 同号端口，`httpd` 使用 8000，`code` 使用 8001。
 
 | 操作 | 作用 |
 | --- | --- |

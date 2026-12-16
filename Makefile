@@ -138,16 +138,18 @@ QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0  # 虚拟�
 #   make run NET=0     没有网卡, 只能用回环地址
 #   make run PCAP=1    把收发的每一帧记录到target/net.pcap, 可以用Wireshark或tcpdump查看
 #   make run SHARE=目录  在Astra里用 tftp 10.0.2.2 文件名 下载这个目录里的文件
-#   make run FWD=8080  宿主机的8080端口转给Astra的80端口: 在Astra里运行httpd, 用浏览器打开 http://localhost:8080/
-#                      下一个端口8081转给81端口: 在Astra里运行code, 用浏览器打开 http://localhost:8081/ 编辑文件、使用终端
+#   默认将宿主机 127.0.0.1 的 TCP 8000~8079 转到 Astra 同号端口 (httpd 8000, code 8001)
 #   10.0.2.100的7号端口是回显服务 (QEMU对每个连接运行一次cat), 供test_22使用, 不需要宿主机能上网
 NET ?= 1
 SHARE ?= $(SYSROOT)/home/demo
 ifneq ($(NET),0)
 NETDEV = user,id=net0,tftp=$(SHARE),guestfwd=tcp:10.0.2.100:7-cmd:cat
-ifneq ($(FWD),)
-NETDEV := $(NETDEV),hostfwd=tcp:127.0.0.1:$(FWD)-:80,hostfwd=tcp:127.0.0.1:$(shell expr $(FWD) + 1)-:81
-endif
+# 自动测试可覆盖整组规则, 避免与交互实例争用端口
+HOST_RULES ?= $(foreach p,$(shell seq 8000 8079),hostfwd=tcp:127.0.0.1:$(p)-:$(p))
+comma := ,
+empty :=
+space := $(empty) $(empty)
+NETDEV := $(NETDEV)$(if $(strip $(HOST_RULES)),$(comma)$(subst $(space),$(comma),$(strip $(HOST_RULES))))
 QEMUOPTS += -netdev $(NETDEV) -device virtio-net-device,netdev=net0,bus=virtio-mmio-bus.1
 ifeq ($(PCAP),1)
 QEMUOPTS += -object filter-dump,id=dump0,netdev=net0,file=target/net.pcap

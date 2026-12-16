@@ -30,15 +30,15 @@ head -c 5000000 /dev/urandom > "$tmp/www/big"
 server=$!
 for _ in $(seq 50); do grep -q "port" "$tmp/server.log" && break; sleep 0.1; done
 port=$(sed -n 's/.* port \([0-9]*\) .*/\1/p' "$tmp/server.log" | head -1)
-fwd=$(free_ports)
+fwd=$(free_port)
 url=http://127.0.0.1:$fwd
 
-qemu_start $log run PROG=sh FWD="$fwd" "$@"
+qemu_start $log run PROG=sh HOST_RULES="hostfwd=tcp:127.0.0.1:$fwd-:8000" "$@"
 qemu_wait '/home \$ ' 60 || { echo "[FAIL] no shell prompt"; qemu_stop; exit 1; }
 
 check "wget downloads 5 MB from the host" guest "wget -O /big http://10.0.2.2:$port/big" '/big: 5000000 bytes' 60
 check "wget reports 404" guest "wget http://10.0.2.2:$port/none" 'the server answered 404'
-check "httpd starts in the background" guest "httpd / &" 'listening on port 80'
+check "httpd starts in the background" guest "httpd / &" 'listening on port 8000'
 check "httpd returns the same 5 MB" sh -c "curl -s -m 60 $url/big | cmp - $tmp/www/big"
 check "httpd returns a source file" sh -c "curl -s -m 20 $url/home/demo/bench.c | cmp - src/user/sysroot/home/demo/bench.c"
 check "httpd returns the welcome page" sh -c "curl -s -m 20 $url/home/Astra.html | cmp - src/user/sysroot/home/Astra.html"

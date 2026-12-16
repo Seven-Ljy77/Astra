@@ -15,7 +15,7 @@ make clean && make run PROG=test_8 SCHED=rr
 | 类别 | 参数 | 改变之后 |
 | --- | --- | --- |
 | 编译参数 | `PROG` `TEST` `RUST` `FSLOG` `SCHED` `EAGER_FORK` `NO_SHOOTDOWN` `NO_BORROW` `CRASH` `PANIC_TEST` | **必须先 `make clean`** |
-| 启动参数 | `NET` `FWD` `SHARE` `PCAP` | 直接生效 |
+| 启动参数 | `NET` `SHARE` `PCAP` | 直接生效 |
 
 编译参数会变成编译器的 `-D` 选项，而 make 只看源文件有没有改过，不知道选项变了。不先 `clean` 也不会报错，只是继续使用旧的程序：例如构建过默认版本后直接运行 `make run PROG=test_2`，启动的仍然是 shell。去掉参数、回到默认值时同样要 `clean`。
 
@@ -50,7 +50,7 @@ make clean && make run PROG=test_8 SCHED=rr
 | 参数 | 默认值 | 可以取的值 | 作用 |
 | --- | --- | --- | --- |
 | `NET` | `1` | `0` | `0` 表示没有网卡，只能用 `127.0.0.1`；这时下面三个参数不起作用 |
-| `FWD` | 不设置（不转发） | 端口号，如 `8080` | 宿主机的这个端口转给 Astra 的 80 端口。在 Astra 里运行 `httpd / &`，再用浏览器打开 `http://localhost:8080/`（欢迎页在 `/home/Astra.html`）。下一个端口（`8081`）转给 81 端口：在 Astra 里运行 `code &`，打开 `http://localhost:8081/` 就能编辑文件、使用终端 |
+| `HOST_RULES` | TCP 8000–8079 同号转发 | 留空关闭转发 | 默认只监听宿主机的 `127.0.0.1`。在 Astra 运行 `httpd / &` 或 `code &`，分别访问 `http://localhost:8000/` 或 `http://localhost:8001/`。任一端口被占用都会导致 QEMU 启动失败，可用 `make run HOST_RULES=` 启动无转发实例 |
 | `SHARE` | `src/user/sysroot/home/demo` | 宿主机上的目录 | Astra 里可以用 `tftp 10.0.2.2 文件名` 下载这个目录中的文件 |
 | `PCAP` | 不设置（不记录） | `1` | 把收发的每一帧记录到 `target/net.pcap`，可以用 Wireshark 打开 |
 
@@ -92,7 +92,7 @@ make clean && make run PROG=test_8 SCHED=rr
 | 想做什么 | 命令 |
 | --- | --- |
 | 日常使用 | `make run` |
-| 从宿主机的浏览器访问 Astra | `make run FWD=8080` |
+| 从宿主机的浏览器访问 Astra | `make run` |
 | 保留上次的文件再启动，同时抓包 | `make run-keep PCAP=1` |
 | 运行一个测试程序 | `make clean && make run PROG=test_18` |
 | 比较两种调度器 | `make clean && make run PROG=test_8`，再 `make clean && make run PROG=test_8 SCHED=rr` |

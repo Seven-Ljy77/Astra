@@ -145,7 +145,7 @@ QEMU 的第二个 virtio-mmio 设备（`0x1000_2000`，中断号 2）是网卡�
 
 - `NET=0`：没有网卡；
 - `SHARE=目录`：`tftp 10.0.2.2 文件名` 能下载的目录，默认是 `src/user/sysroot/home/demo`；
-- `FWD=8080`：宿主机的 8080 端口转给 Astra 的 80 端口。在 Astra 里运行 `httpd / &`，就可以用宿主机的浏览器打开 `http://localhost:8080/`；磁盘上有一个介绍 Astra 的欢迎页，地址是 `http://localhost:8080/home/Astra.html`（在 `/home` 里用 `httpd &` 启动时是 `http://localhost:8080/Astra.html`），见下面的说明；
+- 默认将宿主机 127.0.0.1 的 TCP 8000–8079 转到 Astra 同号端口。在 Astra 里运行 `httpd / &`，就可以用宿主机的浏览器打开 `http://localhost:8000/`；磁盘上有一个介绍 Astra 的欢迎页，地址是 `http://localhost:8000/home/Astra.html`（在 `/home` 里用 `httpd &` 启动时是 `http://localhost:8000/Astra.html`），见下面的说明；
 - `PCAP=1`：把收发的每一帧记录到 `target/net.pcap`，可以用 Wireshark 或 `tcpdump` 打开。
 
 **欢迎页**。`httpd` 有两个地址不对应文件，供欢迎页使用，也可以直接用 `curl` 访问：
@@ -212,7 +212,7 @@ PING www.baidu.com (153.3.238.127): 56 data bytes
 
 最后一行与宿主机上 `wc docs/design.md` 的结果相同。
 
-TCP。`make run FWD=8087`，宿主机用 `python3 -m http.server` 提供文件：
+TCP。以下为旧版转发规则的实测记录，当时使用 `make run FWD=8087`，宿主机用 `python3 -m http.server` 提供文件：
 
 ```
 / $ wget http://10.0.2.2:8123/d.md

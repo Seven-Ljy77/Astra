@@ -3,8 +3,8 @@
  */
 /*
  * code: 在浏览器里编辑Astra的文件, 使用它的终端
- *   code [-p 端口]      默认端口81; 用 & 放到后台运行
- * 用 make run FWD=8080 启动时, 宿主机的浏览器打开 http://localhost:8081/
+ *   code [-p 端口]      默认端口8001; 用 & 放到后台运行
+ * 用 make run 启动时, 宿主机的浏览器打开 http://localhost:8001/
  *
  * 编辑页面是 /lib/code/index.html, 它通过下面的请求操作文件; "路径"是从根目录开始的完整路径:
  *   GET    /fs路径       目录: 用JSON返回内容; 文件: 返回内容, ETag头是内容的校验和
@@ -324,7 +324,7 @@ static void serve(netaddr_t *from)
 
 void main(int argc, char *argv[])
 {
-	int port = 81;
+	int port = 8001;
 	if (argc == 3 && strcmp(argv[1], "-p") == 0)
 		port = atoi(argv[2]);
 	if ((argc != 1 && argc != 3) || port <= 0 || port > 65535) {

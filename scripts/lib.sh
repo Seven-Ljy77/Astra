@@ -18,7 +18,7 @@ qemu_start() {
     QEMU_FIFO=$(mktemp -u "${TMPDIR:-/tmp}/astra-qemu.XXXXXX")
     mkfifo "$QEMU_FIFO"
     : > "$QEMU_LOG"
-    make -s "$@" < "$QEMU_FIFO" > "$QEMU_LOG" 2>&1 &
+    make -s HOST_RULES= "$@" < "$QEMU_FIFO" > "$QEMU_LOG" 2>&1 &
     QEMU_PID=$!
     exec 9>"$QEMU_FIFO"   # 保持管道的写端打开, 否则 QEMU 会读到文件结束
 }
@@ -51,17 +51,11 @@ qemu_stop() {
     rm -f "$QEMU_FIFO"
 }
 
-# 找两个相邻的空闲端口, 输出第一个: make run FWD=端口 会占用它和下一个
-free_ports() {
+# 测试实例仅转发被测服务
+free_port() {
     python3 -I -c '
 import socket
-while True:
-    a, b = socket.socket(), socket.socket()
-    a.bind(("127.0.0.1", 0))
-    try:
-        b.bind(("127.0.0.1", a.getsockname()[1] + 1))
-    except OSError:
-        continue
-    print(a.getsockname()[1])
-    break'
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])'
 }
