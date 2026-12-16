@@ -13,12 +13,14 @@
  *   POST   /mkdir路径    新建目录
  *   POST   /rename路径   改名, 正文是新的路径; 不会覆盖已有的文件
  *   POST   /run路径      编译并运行, 正文第一行是参数, 其余是标准输入; 断开连接就终止程序
+ *   GET    /term         升级为WebSocket, 打开一个终端 (见wsterm.c)
  *
- * 安全: 只能修改/home里的内容。浏览器里的其他网站也能向localhost发请求, 用两个办法拒绝它们:
+ * 安全: 文件请求只能修改/home里的内容 (终端里的sh没有这个限制, 打开终端等于完整的控制权)。浏览器里的其他网站也能向localhost发请求, 用两个办法拒绝它们:
  *   - 修改和运行的请求必须带 X-Astra 头: 别的网站加上自定义的头时, 浏览器会先来询问, 这里不同意
  *   - Host头必须是localhost或者IP地址: 防止别的网站把自己的域名解析成127.0.0.1来冒充同一个网站
  */
 #include "http.h"
+#include "wsterm.h"
 
 #define FILE_MAX (4 * 1024 * 1024)  // 能保存的最大文件
 #define RUN_TICKS 600               // 编译和运行各自最多60秒 (网页上可以随时停止)
@@ -26,6 +28,7 @@
 #define PAGE "/lib/code/index.html"
 
 static char new_path[MAXLEN_STR + 1];
+static int server_pid;
 
 static void done(char *status)
 {
@@ -332,6 +335,8 @@ static void serve(netaddr_t *from)
 	if (head || strcmp(m, "GET") == 0) {
 		if (strcmp(http_url, "/") == 0)
 			show_page(head);
+		if (!head && strcmp(http_url, "/term") == 0)
+			term_serve(server_pid, from);
 		if ((p = under("/fs")) != NULL)
 			get(p, head);
 		http_error("404 Not Found");
@@ -379,5 +384,6 @@ void main(int argc, char *argv[])
 		fprintf(STDERR, "usage: code [-p port]\n");
 		sys_exit(2);
 	}
+	server_pid = (int)sys_getpid();
 	http_server("code", port, serve);
 }

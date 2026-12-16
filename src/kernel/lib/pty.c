@@ -9,7 +9,7 @@
  * 写主端相当于敲键盘 (经过console.c的行编辑), 读主端得到屏幕上应当显示的内容 (程序的输出和回显)。
  *
  * 挂断: 主端关闭, 或者会话首进程退出时发生。终端里的进程收到SIGHUP, 之后读终端得到文件结束、写失败,
- * 主端读完剩下的输出后也得到文件结束。忽略SIGHUP的进程可以用TTY_KILL强制结束。
+ * 主端读完剩下的输出后也得到文件结束。忽略SIGHUP的进程可以用TTY_SIGNAL强制结束。
  * 释放: 主端和从端的文件都关闭之后。代数加1, 还把它当作控制终端的进程从此看到的是一个已挂断的终端,
  * 不会读到重新分配给别人的内容。
  */
@@ -125,10 +125,18 @@ uint32 pty_master_read(int tty, uint32 len, uint64 dst)
 	return total;
 }
 
+/* 这个字节要等读者腾出空间吗 */
+static bool must_wait(tty_t *t, int c)
+{
+	if (t->edit_idx - t->read_idx < t->size)
+		return false;
+	return t->raw || (t->writ_idx != t->read_idx && c != 3 && c != 26); // Ctrl-C, Ctrl-Z
+}
+
 /*
 	写主端 (敲键盘), 返回处理了的字节数; 终端已经挂断返回-1
-	行模式下从不等待: 放不下的字符丢掉, 这样Ctrl-C总能处理到
-	原始模式下缓冲区满时最多等一个滴答, 仍然没有空间就返回已经写入的数目 (可能是0), 由调用者决定是否再试
+	缓冲区满并且里面有读者可以取走的内容时最多等一个滴答, 仍然没有空间就返回已经写入的数目 (可能是0),
+	由调用者决定是否再试, 这样大段粘贴不丢字符。行模式下的Ctrl-C、Ctrl-Z不需要空间, 总能立即处理
 */
 uint32 pty_master_write(int tty, uint32 len, uint64 src)
 {
@@ -144,7 +152,10 @@ uint32 pty_master_write(int tty, uint32 len, uint64 src)
 	}
 	uint64 deadline = timer_get_ticks() + 1;
 	while (total < len && !tty_dead(t, gen)) {
-		if (t->raw && t->edit_idx - t->read_idx >= t->size) {
+		uint8 next;
+		if (uvm_copyin(myproc()->mm->pgtbl, (uint64)&next, src + total, 1) < 0)
+			break;
+		if (must_wait(t, next)) {
 			if (total > 0 || timer_get_ticks() >= deadline || proc_signal_pending(myproc()))
 				break;
 			t->timed_waiters++;
@@ -156,7 +167,7 @@ uint32 pty_master_write(int tty, uint32 len, uint64 src)
 		if (uvm_copyin(myproc()->mm->pgtbl, (uint64)tmp, src + total, n) < 0)
 			break;
 		int sig = 0;
-		while (done < n && sig == 0 && !(t->raw && t->edit_idx - t->read_idx >= t->size))
+		while (done < n && sig == 0 && !must_wait(t, (uint8)tmp[done]))
 			sig = tty_input(t, (uint8)tmp[done++]);
 		total += done;
 		if (sig != 0 && t->fg_pgid > 0) {
@@ -176,8 +187,14 @@ int tty_ctl(int tty, uint32 gen, bool master, bool slave, int cmd, uint32 arg)
 	tty_t *t = &tty_table[tty];
 	int pid = myproc()->leader->pid, pgid = 0, ret = -1;
 
-	if (cmd == TTY_KILL)
-		return master ? proc_tty_signal(tty, gen, SIGKILL) : -1;
+	if (cmd == TTY_SIGNAL) {
+		if (!master || (arg != 0 && arg != SIGHUP && arg != SIGKILL))
+			return -1;
+		if (arg != SIGHUP)
+			return proc_tty_signal(tty, gen, (int)arg);
+		hang_up(tty, gen);
+		return 0;
+	}
 
 	spinlock_acquire(&t->lk);
 	if (tty != 0 && t->gen != gen) {

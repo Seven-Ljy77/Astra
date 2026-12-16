@@ -1,6 +1,7 @@
 #!/bin/bash
 # 来源: 本项目原创。GPL v2。
-# 浏览器编辑器 code 的服务端测试: 用 curl 代替网页, 检查读写文件、改名、运行程序和各种应当拒绝的请求
+# 浏览器编辑器 code 的服务端测试: 用 curl 代替网页, 检查读写文件、改名、运行程序和各种应当拒绝的请求;
+# 网页终端用 wsterm.py (WebSocket客户端), 最后检查结束后没有留下进程
 # 只使用本机的 127.0.0.1。用法: scripts/codetest.sh [make 参数...]; 需要 python3 和 curl
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib.sh
@@ -92,6 +93,38 @@ sleep 1
 check "leaving stops the program and its children" "$(tr -d '\r' < $log | sed -n '/PID  *PPID/,$p' | grep -c 'loop\|\.http-')" 0
 check "no temporary files are left" "$(req "$url/fs/" | grep -c '"home"'; req "$url/fs/" | grep -c '\.http-')" $'1\n0'
 check "the editor still works" "$(run /home/demo/hello.c | head -1)" "hello, world!"
+
+# 网页终端
+python3 -I scripts/wsterm.py $((fwd + 1)) test | tee test-logs/codetest.term.log
+fails=$((fails + $(grep -c '^\[FAIL\]' test-logs/codetest.term.log)))
+grep -q 'a fifth one is refused' test-logs/codetest.term.log || { echo "[FAIL] the terminal tests did not finish"; fails=$((fails + 1)); }
+# 串口上运行ps, 数出名字匹配$2的进程 (NAME列在最后)
+processes() { # $1 = 标记, $2 = 名字
+    qemu_send $'ps\r'
+    sleep 1
+    qemu_send "echo ps-$1"$'\r'
+    qemu_wait "^ps-$1" 30
+    tr -d '\r' < $log | awk -v mark="ps-$1" -v re=" ($2)\$" \
+        '/PID +PPID/ { n = 0; on = 1 } on && $0 ~ re { n++ } index($0, mark) == 1 { print n + 0; exit }'
+}
+sleep 4   # 挂断后最多2秒强制结束
+check "closed terminals leave no process" "$(processes closed 'sh|sleep|python|cat')" 1     # 只剩串口上的sh
+
+# 关掉网页: 连同后台任务一起结束
+python3 -I scripts/wsterm.py $((fwd + 1)) hold 1 > /dev/null
+sleep 4
+check "closing the page ends everything in the terminal" "$(processes page 'sh|sleep')" 1
+
+# code退出: 打开着的终端随之结束
+python3 -I scripts/wsterm.py $((fwd + 1)) hold 60 > "$tmp/hold" &
+holder=$!
+for i in $(seq 60); do grep -q holding "$tmp/hold" && break; sleep 0.5; done
+codepid=$(tr -d '\r' < $log | sed -n 's/^\[1\] \([0-9]*\)$/\1/p' | head -1)
+qemu_send "kill $codepid"$'\r'
+wait $holder
+check "killing code closes the open terminal" "$(tail -1 "$tmp/hold")" closed
+sleep 4
+check "and leaves no process" "$(processes code 'sh|sleep|code')" 1
 qemu_stop
 
 if [ $fails = 0 ]; then echo "codetest: all passed"; else echo "codetest: $fails failed, log in $log"; exit 1; fi

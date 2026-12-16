@@ -345,8 +345,8 @@ static void test_hangup(void)
 
 	t = start(stubborn);
 	expect(&t, "ready.");
-	check(sys_ttyctl(t.m, TTY_KILL, 0) == 1 && wait_exit(&t) == 128 + SIGKILL,
-	      "TTY_KILL ends processes that ignore SIGHUP");
+	check(sys_ttyctl(t.m, TTY_SIGNAL, 0) == 1 && sys_ttyctl(t.m, TTY_SIGNAL, SIGKILL) == 1 && wait_exit(&t) == 128 + SIGKILL,
+	      "TTY_SIGNAL counts and kills processes that ignore SIGHUP");
 	hang_up(&t);
 
 	t = start(leaves_child);
@@ -356,7 +356,7 @@ static void test_hangup(void)
 	check(sys_uptime() - before < 15, "leader exit ends the terminal although a child holds it");
 	wait_exit(&t);
 	check(sys_write(t.m, 1, "x") == (uint32)-1, "writing to a finished terminal fails");
-	sys_ttyctl(t.m, TTY_KILL, 0);
+	sys_ttyctl(t.m, TTY_SIGNAL, SIGKILL);
 	hang_up(&t);
 }
 
@@ -470,7 +470,7 @@ static void test_resources(void)
 	for (int i = 0; i < 20; i++)
 		bad += sys_openpty((uint32 *)0x3ffffff000ul) != -1;
 	check(bad == 0 && sys_openpty(fds) == 0, "openpty with a bad address fails without leaking");
-	check(sys_ttyctl(fds[0], TTY_SETCTTY, 0) == -1 && sys_ttyctl(fds[1], TTY_KILL, 0) == -1 &&
+	check(sys_ttyctl(fds[0], TTY_SETCTTY, 0) == -1 && sys_ttyctl(fds[1], TTY_SIGNAL, 0) == -1 &&
 	      sys_ttyctl(99, TTY_GWINSZ, 0) == -1 && sys_ttyctl(fds[1], 1234, 0) == -1 &&
 	      sys_ttyctl(fds[0], TTY_SWINSZ, 0) == -1, "invalid ttyctl requests fail");
 	sys_close(fds[0]);

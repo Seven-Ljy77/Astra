@@ -67,7 +67,10 @@ USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c $(UserPath)/thread.c $(Us
 USER_HTTP_C = $(UserPath)/http.c
 USER_HTTP_OBJ = $(TARGET)/user/http.o
 USER_HTTP_ELF = $(TARGET)/user/httpd.elf $(TARGET)/user/code.elf
-USER_TEST_C = $(filter-out $(USER_INIT_C) $(USER_LIB_C) $(USER_HTTP_C), $(wildcard $(UserPath)/*.c))
+# wsterm.c是code的网页终端, 只链接进code
+USER_WSTERM_C = $(UserPath)/wsterm.c
+USER_WSTERM_OBJ = $(TARGET)/user/wsterm.o
+USER_TEST_C = $(filter-out $(USER_INIT_C) $(USER_LIB_C) $(USER_HTTP_C) $(USER_WSTERM_C), $(wildcard $(UserPath)/*.c))
 
 # 生成目标文件（.o）路径列表
 KernelOBJ = $(patsubst $(KernelPath)/%.S, $(TARGET)/kernel/%.o, $(filter %.S, $(KernelSourceFile)))
@@ -237,7 +240,7 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 # 引入编译器生成的依赖文件(.d)
 # CFLAGS中的-MD会为每个.o生成同名的.d文件, 里面记录了该目标文件依赖的所有头文件
 # 不引入它们的话, 修改头文件(例如timer/type.h中的INTERVAL)不会触发重新编译
--include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_HTTP_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d) $(GCC_OBJ:.o=.d) $(PY_OBJ:.o=.d)
+-include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_HTTP_OBJ:.o=.d) $(USER_WSTERM_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d) $(GCC_OBJ:.o=.d) $(PY_OBJ:.o=.d)
 
 .PHONY: cr
 cr:
@@ -328,6 +331,8 @@ $(TARGET)/user/%.elf: $(TARGET)/user/%.o $(USER_LIB_OBJ) $(USER_TEST_LD)
 	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $< $(EXTRA_OBJ) $(USER_LIB_OBJ) -o $@
 $(USER_HTTP_ELF): $(USER_HTTP_OBJ)
 $(USER_HTTP_ELF): EXTRA_OBJ = $(USER_HTTP_OBJ)
+$(TARGET)/user/code.elf: $(USER_WSTERM_OBJ)
+$(TARGET)/user/code.elf: EXTRA_OBJ = $(USER_HTTP_OBJ) $(USER_WSTERM_OBJ)
 
 # 链接gcc: 多个目标文件 + 用户库 (同样使用user_test.ld)
 $(GCC_ELF): $(GCC_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)

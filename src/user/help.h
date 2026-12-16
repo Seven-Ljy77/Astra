@@ -231,7 +231,7 @@ int sys_ttyctl(int fd, int cmd, uint32 arg);
 #define TTY_SETCTTY 1                    // fd是从端: 成为本进程的控制终端, 本进程是它的会话首进程
 #define TTY_GWINSZ  2                    // 返回 行数<<16 | 列数
 #define TTY_SWINSZ  3                    // arg是 行数<<16 | 列数; 前台进程组收到SIGWINCH
-#define TTY_KILL    4                    // fd是主端: 强制结束终端里的进程, 返回结束了几个
+#define TTY_SIGNAL  4                    // fd是主端: arg为0返回终端里的进程数; SIGHUP挂断; SIGKILL强制结束
 
 #define WAIT_NOHANG 1
 #define WAIT_UNTRACED 2                                   // 也报告被停止的子进程 (作业控制)

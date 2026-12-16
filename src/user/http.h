@@ -17,6 +17,7 @@ extern int http_conn;
 
 /* 监听port, 对每个连接fork一个子进程, 读入请求后调用handler; 不返回 */
 void http_server(char *name, int port, void (*handler)(netaddr_t *from));
+void http_close_all(void);                   // 子进程里关掉连接和服务器内部用的文件 (执行别的程序之前)
 char *http_header(char *name);               // 请求头部里的一项, 没有返回NULL (结果在下次调用前有效)
 int http_body_length(void);                  // 请求正文的长度, 没有或不合法返回-1
 int http_body_read(void *dst, uint32 len);   // 读正文, 返回读到的字节数; 正文结束返回0, 出错返回-1

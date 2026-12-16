@@ -475,7 +475,7 @@ int proc_tty_signal(int tty, uint32 gen, int sig)
 			bool first = p->leader == p || p->leader->state == ZOMBIE;
 			if (first)
 				found++;
-			if (sig == SIGKILL || first)
+			if (sig == SIGKILL || (sig != 0 && first))
 				signal_send_locked(p, sig);
 			if (sig == SIGHUP)
 				signal_send_locked(p, SIGCONT);

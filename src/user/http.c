@@ -19,6 +19,13 @@ static int body_left;            // 还没有交给调用者的正文长度
 #define RUN_MAX 2
 static uint32 gate[2];
 
+void http_close_all(void)
+{
+	sys_close(gate[0]);
+	sys_close(gate[1]);
+	sys_close(http_conn);
+}
+
 void http_flush(void)
 {
 	if (page_len > 0 && sys_write(http_conn, page_len, page) != page_len)

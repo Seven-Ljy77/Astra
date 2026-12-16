@@ -96,7 +96,7 @@
 #define TTY_SETCTTY 1           // sys_ttyctl的操作 (用户态help.h中有同样的定义)
 #define TTY_GWINSZ 2
 #define TTY_SWINSZ 3
-#define TTY_KILL 4
+#define TTY_SIGNAL 4
 
 #define WAIT_NOHANG 1           // sys_waitpid的选项: 没有已退出的子进程时立即返回0
 #define WAIT_UNTRACED 2         // sys_waitpid的选项: 也报告被停止的子进程 (作业控制)
