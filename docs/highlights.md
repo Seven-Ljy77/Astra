@@ -6,7 +6,7 @@
 
 ## 1 设计思路
 
-Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)）出发，做了 16 项拓展（[第 14 章](extensions/14-references.md)是引用说明，不计在内）。选题和做法遵循三条原则：
+Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)）出发，做了 17 项拓展（[第 14 章](extensions/14-references.md)是引用说明，不计在内）。选题和做法遵循三条原则：
 
 1. **从基础版本的具体问题出发**。每一章都先写"基础版本怎么做、问题在哪里"，再写"现在怎么做"。例如：
    - fork 要复制全部数据页（拓展一）；

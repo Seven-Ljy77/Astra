@@ -35,7 +35,7 @@ make run
 | 文件 | 行数 | 内容 |
 | --- | --- | --- |
 | `src/user/code.c` | 355 | 服务端：读写文件、目录操作，以及权限检查 |
-| `src/user/http.c` `http.h` | 413 + 49 | 网页服务器的公用部分：解析请求、发送回答；从 `httpd` 提取出来，两者共用。其中编译并运行程序的部分现在只有 `httpd` 使用 |
+| `src/user/http.c` `http.h` | 420 + 50 | 网页服务器的公用部分：解析请求、发送回答；从 `httpd` 提取出来，两者共用。其中编译并运行程序的部分现在只有 `httpd` 使用 |
 | `src/user/sysroot/lib/code/index.html` | 1128 | 编辑页面，在磁盘的 `/lib/code` |
 | `src/user/wsterm.c`、`lib/code/term.js` | 316、439 | 网页终端的服务端与页面部分，见[第 18 章](18-pty-terminal.md) |
 | `scripts/codetest.sh` | — | 服务端的自动测试 |
