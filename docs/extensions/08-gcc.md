@@ -152,7 +152,7 @@ asmcheck: identical (3540 bytes of .text, 917 source lines)
 ```
 /
 ├── bin/     sh ls cat vim ... gcc
-├── test/    test_1 ~ test_23
+├── test/    test_1 ~ test_24
 │   ├── gcctest/  编译器测试用例 (c_*.c、err_*.c、multi_*.c、asm_*.s、check.h)
 │   └── pytest/   Python 解释器的测试程序与预期输出 (第 16 章)
 ├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h

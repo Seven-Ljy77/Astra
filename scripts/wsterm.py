@@ -2,6 +2,7 @@
 # 网页终端服务端的测试客户端 (由 codetest.sh 运行): 用标准库按 RFC 6455 连接 code, 代替浏览器里的终端
 # 用法: python3 -I scripts/wsterm.py 端口 test       依次检查各项, 返回失败项数
 #       python3 -I scripts/wsterm.py 端口 hold 秒数   打开一个终端, 在里面起后台任务, 保持连接 (测试code退出时的清理)
+#       python3 -I scripts/wsterm.py 端口 cwd 目录    检查新终端的起始目录
 import base64, hashlib, os, re, socket, struct, sys, time, urllib.request
 
 port = int(sys.argv[1])

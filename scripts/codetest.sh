@@ -19,8 +19,10 @@ make -j"$(nproc)" build "$@" > test-logs/codetest.build.log 2>&1 || { echo "BUIL
 fwd=$(free_port)
 root_port=$(free_port)
 while [ "$root_port" = "$fwd" ]; do root_port=$(free_port); done
+sub_port=$(free_port)
+while [ "$sub_port" = "$fwd" ] || [ "$sub_port" = "$root_port" ]; do sub_port=$(free_port); done
 url=http://127.0.0.1:$fwd
-qemu_start $log run PROG=sh HOST_RULES="hostfwd=tcp:127.0.0.1:$fwd-:8001 hostfwd=tcp:127.0.0.1:$root_port-:8002" "$@"
+qemu_start $log run PROG=sh HOST_RULES="hostfwd=tcp:127.0.0.1:$fwd-:8001 hostfwd=tcp:127.0.0.1:$root_port-:8002 hostfwd=tcp:127.0.0.1:$sub_port-:8003" "$@"
 qemu_wait '/home \$ ' 60 || { echo "[FAIL] no shell prompt"; qemu_stop; exit 1; }
 qemu_send $'code &\r'
 qemu_wait 'code: listening on port 8001' 20 || { echo "[FAIL] code does not start"; qemu_stop; exit 1; }
@@ -117,6 +119,15 @@ check "read at root" "$(req "$url/fs/workspace.txt")" hello
 check "rename across directories" "$(code -d /home/moved.txt "$url/rename/workspace.txt")" 204
 check "cannot delete workspace itself" "$(code -X DELETE "$url/fs/")" 403
 check "terminal starts at root" "$(python3 -I scripts/wsterm.py "$root_port" cwd /)" ok
+# 串口 shell 位于 /home, 目录参数应相对于它解析
+qemu_send $'code -p 8003 demo &\r'
+qemu_wait 'code: listening on port 8003' 8 || { echo "[FAIL] relative workspace"; qemu_stop; exit 1; }
+url=http://127.0.0.1:$sub_port
+check "relative workspace" "$(req "$url/workspace")" /home/demo
+check "create in workspace" "$(save hello /home/demo/local.txt)" 201
+check "parent and sibling with same prefix are outside" "$(save x /home/out.txt) $(save x /home/demo2.txt)" "403 403"
+check "rename cannot escape workspace" "$(code -d /home/out.txt "$url/rename/home/demo/local.txt")" 403
+check "terminal inherits relative workspace" "$(python3 -I scripts/wsterm.py "$sub_port" cwd /home/demo)" ok
 qemu_stop
 
 if [ $fails = 0 ]; then echo "codetest: all passed"; else echo "codetest: $fails failed, log in $log"; exit 1; fi
