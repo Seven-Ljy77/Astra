@@ -88,7 +88,7 @@
 | [十六 Python 解释器](extensions/16-python.md) | 从零编写的 `/usr/bin/python`：语法分析、字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数、用 Python 写的标准库；同一份源码可以在宿主机上与 CPython 对比 | `test_23`、`make python-check` |
 | [十七 浏览器编辑器](extensions/17-code.md) | `/usr/bin/code` 和它的编辑页面：在浏览器里编辑 Astra 的文件，启动时可以指定工作目录，只能修改目录内的内容；活动栏、深浅主题、可调宽度的布局与图标都是自己编写的；保存使用原子改名与校验和；与 `httpd` 共用 `http.c` | `make codetest` |
 | [十八 伪终端与网页终端](extensions/18-pty-terminal.md) | 终端状态改为每个终端一份，增加伪终端与控制终端，挂断时发 `SIGHUP`；`code` 增加 WebSocket 终端，页面里的终端模拟器自己编写；`vim` 按窗口大小显示 | `test_24`、`make codetest` |
-| [十九 编程助手](extensions/19-astracode.md) | `/usr/bin/astracode`：终端里的 AI 编程助手，对话循环、文件与命令工具、JSON 处理和支持中文的输入界面都是自己编写的；修改文件和运行命令前征求同意；`sh -s` 非交互模式；宿主机代理负责 HTTPS | `make agenttest` |
+| [十九 编程助手](extensions/19-astracode.md) | `/usr/bin/astracode`：终端里的 AI 编程助手，对话循环、文件与命令工具、JSON 处理和支持中文的输入界面都是自己编写的；修改文件和运行命令前征求同意，也可以切换为自动同意；`sh -s` 非交互模式；宿主机代理负责 HTTPS | `make agenttest` |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest / jobtest` 一条命令完成回归、lab 测试的标准输出比对、断电实验与按键测试；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
 各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~13、15~19 章，汇总见 [highlights.md](highlights.md)。
@@ -282,7 +282,7 @@
   - 第四轮审查中 AI 通读内核代码，找出 3 项进程管理的缺陷并在 QEMU 中复现；作者决定先修这 3 项，AI 实现修正与测试并更新文档（第 2.1 节）。
   - 作者确定磁盘目录布局与演示的场景、命令和形式，AI 据此整理目录、拆分 Makefile、编写演示脚本 `scripts/demo.py` 与 [demo.md](demo.md) 初稿，截图由作者完成。
 - **编程助手阶段**（拓展十九，使用 Claude Code）：
-  - 作者提出增加 AI 编程助手，确定程序名、文件位置、配置文件的形式（仿照 `.env` 与 `.env.example`）、对话记录不做压缩、保留运行命令的工具，以及界面参考 Claude Code；
+  - 作者提出增加 AI 编程助手，确定程序名、文件位置、配置文件的形式（仿照 `.env` 与 `.env.example`）、对话记录不做压缩、保留运行命令的工具，以及界面参考 Claude Code；试用后提出增加自动同意的模式，并完成截图；
   - AI 核实可行性并提出由宿主机代理转为 HTTPS 的方案，作者确认后，AI 实现程序、代理、自动测试与第 19 章初稿。
 
 ### 4.3 如何保证结果可信

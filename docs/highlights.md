@@ -46,7 +46,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | 用户态 | 从零编写的 Python 解释器 `/usr/bin/python`：字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数；11 个测试程序的输出与 CPython 3.10 逐字节相同 | [第 16 章](extensions/16-python.md) |
 | 用户态 | 浏览器里的代码编辑器 `code`：语法高亮、自动补全、自动缩进，保存到 Astra 的磁盘，在页面下方的终端里编译运行；页面与服务端都是自己编写的。保存使用原子改名，用校验和发现冲突，并拒绝其他网站发来的请求 | [第 17 章](extensions/17-code.md) |
 | 终端 | 伪终端：每个终端一份行编辑与前台进程组，进程记录控制终端，挂断时发 `SIGHUP`；浏览器里的终端可以运行 `sh`、`vim`、Python，WebSocket 服务端与终端模拟器都是自己编写的 | [第 18 章](extensions/18-pty-terminal.md) |
-| 用户态 | 终端里的 AI 编程助手 `astracode`：AI 用 Astra 自己的 gcc、shell 和文件系统写程序并运行；修改和运行之前征求同意，不可信内容中的控制字符不会改写屏幕；支持中文输入 | [第 19 章](extensions/19-astracode.md) |
+| 用户态 | 终端里的 AI 编程助手 `astracode`：AI 用 Astra 自己的 gcc、shell 和文件系统写程序并运行；修改和运行之前征求同意（也可以切换为自动同意），不可信内容中的控制字符不会改写屏幕；支持中文输入 | [第 19 章](extensions/19-astracode.md) |
 | 用户态 | 管道、重定向、带行编辑与 Tab 补全的 shell、`ps` `kill` `free` `df` 等工具 | [第 2 章](extensions/02-pipe-shell.md)、[第 4 章](extensions/04-proc-mgmt.md) |
 | 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本、可以自动检查输出的功能演示（[demo.md](demo.md)）；GitHub Actions 12 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
 
@@ -86,7 +86,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 - `make panictest`：四种内核 panic，16 项。
 - `make nettest`：宿主机与 Astra 用 HTTP 互传文件，18 项。
 - `make codetest`：浏览器编辑器的服务端与网页终端，69 项。
-- `make agenttest`：编程助手，使用假的模型服务，47 项。
+- `make agenttest`：编程助手，使用假的模型服务，56 项。
 - `make gcc-asmcheck`：汇编器与 GNU as 逐字节对比。
 - `make libm-check`：C 库的浮点输入输出与 glibc 逐字节对比，数学函数误差小于 1 ulp。
 - `make demo`：按场景演示主要功能并检查输出，40 项。

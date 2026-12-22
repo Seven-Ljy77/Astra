@@ -5,12 +5,12 @@
 /*
  * astracode: 在终端里与AI对话的编程助手。AI可以读写Astra磁盘上的文件, 运行命令
  *
- *   astracode      进入对话; /help 查看用法, /clear 清空上下文, Ctrl-D 退出
+ *   astracode      进入对话; /help 查看用法, /clear 清空上下文, /mode 切换是否逐项确认, Ctrl-D 退出
  *
  * 结构:
  *   - 对话记录就是请求里的messages数组, 直接保存为JSON文本, 每次只在末尾追加; 太长时请用户/clear, 不做压缩
  *   - 一轮对话 (turn): 发送全部记录 -> 收到回答 -> 回答里要求调用工具就执行, 把结果追加进去再发送, 直到不再调用工具
- *   - 修改文件和运行命令之前要用户同意
+ *   - 修改文件和运行命令之前要用户同意; /mode auto 之后自动同意, 仍然显示内容, 按Esc可以停下
  *   - Astra没有TLS: 请求用HTTP发给宿主机上的代理 (tools/astracode_proxy.py), 由它转成HTTPS
  *   - 整个程序运行期间终端处于原始模式 (中文输入、随时按Esc中断都由这里处理), 只有运行命令时恢复行模式
  */
@@ -44,6 +44,7 @@ static int tokens;               // 最近一次请求的token数
 static int cols = 80;            // 可以使用的列数 (留出最后一列, 避免终端自动换行)
 static volatile int resized;
 static int cancelled;            // 用户中断了这一轮
+static int auto_mode;            // /mode auto: 不逐项询问, 全部同意
 
 /* ---------------- 输出 ---------------- */
 
@@ -426,7 +427,9 @@ static void box_draw(char *hint)
 		put(model);
 		put(" · ");
 		put_int(tokens);
-		put(" tokens · /help");
+		put(" tokens · ");
+		put(auto_mode ? ORANGE "auto mode" RESET DIM : "ask mode");
+		put(" · /help");
 	}
 	put(RESET);
 	/* 现在在第row+2行, 移到编辑位置 */
@@ -642,7 +645,7 @@ static char *system_prompt =
 	"(Unix-like, its own kernel, not Linux). You talk to the user in a terminal: be brief, and answer in the user's language. "
 	"Use plain text or light Markdown (no tables).\n"
 	"Use the tools to look at files, change them and run commands. Do the work instead of telling the user to do it, "
-	"and check the result by running it. The user is asked before files are changed and before commands run. "
+	"and check the result by running it. The user may be asked before files are changed and before commands run. "
 	"Prefer edit_file for small changes to existing files; read a file before editing it.\n"
 	"About Astra:\n"
 	"- Users keep their files in /home; examples are in /home/demo. There is no /tmp.\n"
@@ -913,6 +916,12 @@ static void title(char *name, char *arg)
 /* 用户是否同意; Esc表示不同意并且停下这一轮。more: 还有没显示的内容, 按v时返回2 */
 static int allow(char *what, int more)
 {
+	int answer = -1;
+	if (auto_mode) { // 不询问, 但是动手之前看一眼用户有没有按Esc
+		cancelled = pressed_cancel();
+		answer = !cancelled;
+		goto done;
+	}
 	put(ORANGE "  ");
 	put(what);
 	put(RESET " " BOLD "y" RESET " yes  " BOLD "n" RESET " no  " BOLD "esc" RESET " stop");
@@ -920,7 +929,6 @@ static int allow(char *what, int more)
 		put("  " BOLD "v" RESET " view all");
 	put(" ");
 	flush();
-	int answer = -1;
 	while (answer < 0) {
 		int c = getkey();
 		if (resized)
@@ -938,6 +946,7 @@ static int allow(char *what, int more)
 	}
 	put("\r\033[K");
 	flush();
+done:
 	if (answer == 0) {
 		note(cancelled ? "stopped" : "declined");
 		res(cancelled ? "The user declined and stopped here." : "The user declined this. Ask what they want instead, or try another way.");
@@ -1400,12 +1409,34 @@ static void help(void)
 {
 	put("  Ask in any language, for example: write a program that prints primes, and run it\r\n\r\n"
 	    "  /clear     forget the conversation and start again\r\n"
+	    "  /mode      show the mode; /mode ask, /mode auto change it\r\n"
 	    "  /exit      exit (or Ctrl-D)\r\n"
 	    "  Esc        interrupt the answer; Ctrl-C interrupts a running command\r\n"
 	    "  Up, Down   earlier questions\r\n\r\n"
-	    "  Files are changed and commands run only after you press y.\r\n"
+	    "  ask mode:  files are changed and commands run only after you press y\r\n"
+	    "  auto mode: they are shown and done at once, without asking\r\n\r\n"
 	    "  What you type and what the assistant reads is sent to the service in\r\n"
 	    "  " CONF_PATH ".\r\n\r\n");
+	flush();
+}
+
+/* /mode [ask|auto]: 每次启动都是ask, 不保存 */
+static void set_mode(char *arg)
+{
+	while (*arg == ' ')
+		arg++;
+	if (strcmp(arg, "auto") == 0)
+		auto_mode = 1;
+	else if (strcmp(arg, "ask") == 0)
+		auto_mode = 0;
+	else if (*arg) {
+		error_line("usage: /mode ask  or  /mode auto", "");
+		put("\r\n");
+		return;
+	}
+	note(auto_mode ? "auto mode: files are changed and commands run without asking, Esc stops"
+	               : "ask mode: press y before each change and command");
+	put("\r\n");
 	flush();
 }
 
@@ -1440,7 +1471,9 @@ void main(int argc, char *argv[])
 			tokens = 0;
 			put("\033[H\033[2J\033[3J");
 			banner();
-		} else if (strcmp(input, "/help") == 0)
+		} else if (strncmp(input, "/mode", 5) == 0 && (input[5] == 0 || input[5] == ' '))
+			set_mode(input + 5);
+		else if (strcmp(input, "/help") == 0)
 			help();
 		else if (strcmp(input, "/exit") == 0)
 			break;

@@ -18,7 +18,7 @@ Astra 的内核与用户程序测试运行在 QEMU 里，另有宿主机上的�
 | `make panictest` | 用 `PANIC_TEST=1` 构建，触发四种内核 panic（普通、内核非法访问、持有 `printf` 锁、另一个核正在等锁） | 打印原因与调用栈，没有递归，之后没有任何输出 | 14 秒 |
 | `make nettest` | 宿主机与 Astra 用 HTTP 互传文件（拓展十五）；需要 `python3` 和 `curl` | 18 项都通过，文件内容一致 | 8 秒 |
 | `make codetest` | 浏览器编辑器 `code` 的服务端与网页终端（拓展十七、十八）；需要 `python3` 和 `curl` | 69 项都通过 | 33 秒 |
-| `make agenttest` | 编程助手 `astracode`（拓展十九），使用假的模型服务，不需要密钥和联网；需要 `python3` | 47 项都通过 | 17 秒（2026-12-22） |
+| `make agenttest` | 编程助手 `astracode`（拓展十九），使用假的模型服务，不需要密钥和联网；需要 `python3` | 56 项都通过 | 约 20 秒（2026-12-22） |
 | `make demo` | 功能演示（[demo.md](demo.md)）：依次输入 9 个场景的命令；需要 `python3` | 每条命令的输出符合预期；连不上公网时跳过公网部分 | 见下 |
 | `make gcc-asmcheck` | 在宿主机上比较 `/usr/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
 | `make libm-check` | 在宿主机上把 C 库的浮点输入输出和数学函数与 glibc 比较（拓展八） | 输出逐字节一致，误差不超过 1 ulp | 8 秒 |
