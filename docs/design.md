@@ -106,7 +106,7 @@
 | --- | --- | --- |
 | ECNU-OSLAB-2026 课程框架（教师提供的实验仓库，lab1~lab9） | 74 个源码文件：目录结构、头文件与数据结构定义、汇编（启动、trampoline、上下文切换）、`virtio.c`、`sdio.c`、`mkfs`、`console.c`、`device.c` 中的读写函数、`exec.c` 中的 `load_segment / prepare_heap / prepare_stack`、用户态 `help.c / syscall.c / test_1~4.c` 与链接脚本；逐个文件见 3.2 节 | **GPL v2**。本项目在其基础上开发，因此整体以 GPL v2 发布（见 `LICENSE`） |
 | MIT xv6 | 整体架构思想（trampoline/trapframe、睡眠锁、buffer cache、inode 层次、管道等，课程框架本身沿用了这些设计）；文件系统日志的基本做法（拓展九：`begin_op/end_op`、`log_write`、"写日志 → 写提交记录 → 写回 → 清空"、启动时重放） | MIT License，与 GPL v2 兼容 |
-| Ailen 的 VisionFive2 SD 卡驱动（`github.com/os-module/visionfive2-sd`） | 课程框架中的 `sdio.c` 参考了它（框架自带的说明） | 见原仓库 |
+| Ailen 的 VisionFive2 SD 卡驱动（`github.com/os-module/visionfive2-sd`） | 课程框架中的 `sdio.c` 参考了它（框架自带的说明）；本项目只在 QEMU 上运行，这个驱动原样保留，没有验证 | 见原仓库 |
 | 《Operating Systems: Three Easy Pieces》第 8 章 | MLFQ 调度的规则（拓展三） | 教材思想，代码自行编写 |
 | Unix/POSIX 与 Linux 公开文档 | 信号、进程组与前台进程组（拓展七）；作业控制（拓展十一）；线程组、`clone`、`futex`、`mm_struct/files_struct` 的拆分思路（拓展十二）；`rename`、`O_TRUNC`、`O_APPEND` 的语义（拓展十三） | 公开文档，代码自行编写 |
 | Ulrich Drepper《Futexes Are Tricky》 | 用户态互斥锁的 mutex2 算法（拓展十二） | 论文中的算法，代码自行编写 |

@@ -23,7 +23,7 @@ docs/
 ├── README.md            本文件
 ├── highlights.md        设计总览：思路、重点与创新点、测试汇总
 ├── demo.md              功能演示 (make demo)
-├── images/              功能演示的截图
+├── images/              架构图与功能演示的截图
 ├── architecture.md      架构总览
 ├── labs.md              lab1 ~ lab9（基础版本 base-lab9）
 ├── design.md            基础版本、增量贡献、引用来源与 AI 工具
