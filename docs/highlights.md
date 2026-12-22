@@ -127,7 +127,7 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 | Python 标准库、测试与示例（`src/user/sysroot` 下的 `.py`） | 2121 |
 | 其他用户程序与测试（`src/user`） | 13603 |
 | 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 988 |
-| 浏览器编辑器与欢迎页的网页（`src/user/sysroot` 下的 `.html`、`.js`） | 1942 |
+| 浏览器编辑器与欢迎页的网页（`src/user/sysroot` 下的 `.html`、`.js`） | 1943 |
 | 测试与演示脚本（`scripts`） | 2093 |
 | 编程助手的宿主机代理（`tools`） | 80 |
 
