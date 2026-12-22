@@ -274,4 +274,5 @@ all cpus halted
 | `scripts/panictest.sh` | 四种内核 panic：打印原因与调用栈，之后所有核停下 | 第 7 节 |
 | `scripts/nettest.sh` | 宿主机与 Astra 用 HTTP 互传文件 | [拓展十五](extensions/15-network.md) |
 | `scripts/codetest.sh` | 浏览器编辑器 `code` 的服务端与网页终端 | [拓展十七](extensions/17-code.md)、[拓展十八](extensions/18-pty-terminal.md) |
+| `scripts/demo.py` | 功能演示：依次输入各场景的命令并检查输出 | [功能演示](demo.md) |
 | `scripts/jobctl.sh` | 作业控制的按键测试：Ctrl-Z、`jobs`、`ps`、`bg`、`fg` | [拓展十一](extensions/11-job-control.md) |

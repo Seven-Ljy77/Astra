@@ -18,12 +18,13 @@ Astra 的内核与用户程序测试运行在 QEMU 里，另有宿主机上的�
 | `make panictest` | 用 `PANIC_TEST=1` 构建，触发四种内核 panic（普通、内核非法访问、持有 `printf` 锁、另一个核正在等锁） | 打印原因与调用栈，没有递归，之后没有任何输出 | 14 秒 |
 | `make nettest` | 宿主机与 Astra 用 HTTP 互传文件（拓展十五）；需要 `python3` 和 `curl` | 18 项都通过，文件内容一致 | 8 秒 |
 | `make codetest` | 浏览器编辑器 `code` 的服务端与网页终端（拓展十七、十八）；需要 `python3` 和 `curl` | 69 项都通过 | 33 秒 |
+| `make demo` | 功能演示（[demo.md](demo.md)）：依次输入 9 个场景的命令；需要 `python3` | 每条命令的输出符合预期；连不上公网时跳过公网部分 | 见下 |
 | `make gcc-asmcheck` | 在宿主机上比较 `/usr/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
 | `make libm-check` | 在宿主机上把 C 库的浮点输入输出和数学函数与 glibc 比较（拓展八） | 输出逐字节一致，误差不超过 1 ulp | 8 秒 |
 | `make python-check` | 在宿主机上运行 Python 解释器的测试程序（拓展十六） | 输出与预期输出、与宿主机的 CPython 3.10 一致 | 4 秒 |
 | `cargo test --target x86_64-unknown-linux-gnu`（在 `src/kernel/rust` 下） | Rust ELF 解析与网络协议栈的单元测试，在宿主机上运行（拓展六、拓展十五） | 全部通过 | 未单独计时 |
 
-- 表中耗时是 2026-12-16 在开发机（32 线程，并行编译）上跑一轮的数据；`make crashtest ALL=1` 一行是 2026-12-15 的数据，之后没有重跑。
+- 表中耗时是 2026-12-16 在开发机（32 线程，并行编译）上跑一轮的数据；`make crashtest ALL=1` 一行是 2026-12-15 的数据，之后没有重跑。`make demo` 在终端里会模拟人的打字速度，约 82 秒（2026-12-22）；输出不是终端时没有这些停顿，快得多。
 - 只跑其中几个：`make test TESTS="9 15"`、`LABS="2 5" scripts/labtest.sh`。
 - 每个测试的完整串口输出保存在 `test-logs/` 下（已加入 `.gitignore`），失败时先看对应的 `.log`；结尾的 `summary.txt` 是汇总。
 - 这些脚本每个测试之前都会 `make clean`（`PROG`、`TEST` 等开关改变的是编译选项，make 不会自动重新编译），所以运行期间不要在同一个目录里另外构建。
@@ -42,6 +43,7 @@ Astra 的内核与用户程序测试运行在 QEMU 里，另有宿主机上的�
 | `scripts/nettest.sh` | 宿主机与 Astra 之间的 TCP 测试，见[第 15 章 15.7 节](extensions/15-network.md) |
 | `scripts/codetest.sh` | 浏览器编辑器的服务端测试，见[第 17 章 17.5 节](extensions/17-code.md) |
 | `scripts/wsterm.py` | 网页终端的测试客户端（WebSocket），由 `codetest.sh` 运行，见[第 18 章 18.7 节](extensions/18-pty-terminal.md) |
+| `scripts/demo.py` | 功能演示，由 `make demo` 运行；它使用单独的 `target/demo*` 目录，不执行 `make clean` |
 | `scripts/fullcheck.sh` | 依次运行上面全部测试（与 CI 相同），每组一行结果 |
 | `scripts/pycheck.sh` | 在宿主机上检查 Python 解释器；`--update` 用 CPython 3.10 重新生成预期输出 |
 | `scripts/backtrace.sh` | 把 panic 打印的地址换成函数名和行号；`regress.sh` 遇到 panic 时自动调用 |
@@ -68,8 +70,8 @@ lab7/lab8 的测试（`TEST=1~7`）是课程框架提供的，它们不打印"�
 `.github/workflows/test.yml`：每次推送 `main` 分支、提交 PR 或手动触发时，在 GitHub 的 Ubuntu 22.04 机器上运行。
 
 - 安装 `gcc-riscv64-linux-gnu`、`qemu-system-misc`（Ubuntu 22.04 中是 QEMU 6.2，本机开发用的是 5.1）、`opensbi`，以及 Rust stable 与 `riscv64gc-unknown-none-elf` 目标；
-- 分成 10 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`、`make nettest`、`make codetest`，以及只在宿主机上运行的 `make gcc-asmcheck`、`make libm-check`、`make python-check` 和 `cargo test`；
-- 每个任务的 `test-logs/` 作为 artifact 上传，失败时可以在 Actions 页面下载查看串口输出。
+- 分成 11 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`、`make nettest`、`make codetest`、`make demo`，以及只在宿主机上运行的 `make gcc-asmcheck`、`make libm-check`、`make python-check` 和 `cargo test`；
+- 每个任务的 `test-logs/`（`make demo` 是它的完整记录）作为 artifact 上传，失败时可以在 Actions 页面下载查看串口输出。
 
 CI 只放在 GitHub 上。比赛平台的 GitLab 用于提交与评测，仓库里没有 `.gitlab-ci.yml`，推送到那里不会触发任何流水线。
 

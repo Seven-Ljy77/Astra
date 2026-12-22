@@ -48,7 +48,7 @@ Astra 里自带 C 编译器 `/usr/bin/gcc`（拓展八），可以在 shell 中�
 ## 目录结构
 
 ```
-src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}   内核 (C 与汇编)
+src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs,net}   内核 (C 与汇编)
 src/kernel/rust                                            内核的 Rust 部分 (no_std 静态库, 与 C 链接进同一个内核)
 src/user/initcode.c                                        用户态的第一个程序, 启动 shell 或 PROG 指定的程序
 src/user/{bin,sbin,usr.bin,test}                           用户程序, 分别装到磁盘的 /bin /sbin /usr/bin /test
@@ -77,4 +77,4 @@ docs/                                                      设计文档
 
 - 源码使用 [GNU GPL v2](LICENSE)。Astra 在 ECNU-OSLAB-2026 课程框架的基础上开发，课程框架以 GPL v2 发布，因此本项目沿用同一许可证。本项目新增部分的版权归 Seven-Ljy77（2026），同样以 GPL v2 发布。
 - 文档（`docs/` 与本 README）使用 CC-BY-SA 4.0。
-- 每个源码文件开头注明了它的来源（课程框架 / 本项目原创）以及参考资料，汇总见 [docs/design.md 第 3 节](docs/design.md#3-引用来源与授权)。
+- 源码文件开头注明了来源（课程框架 / 本项目原创）以及参考资料；`src/user/sysroot` 下的 C 库、头文件、示例与测试用例都是本项目原创，不逐个标注。汇总见 [docs/design.md 第 3 节](docs/design.md#3-引用来源与授权)。

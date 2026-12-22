@@ -119,7 +119,7 @@ make clean && make run PROG=test_8 SCHED=rr
 | `make panictest` | 内核 panic | — |
 | `make nettest` | 宿主机与 Astra 互传文件 | — |
 | `make codetest` | 浏览器编辑器 `code` 的服务端与网页终端 | — |
-| `scripts/fullcheck.sh` | 依次运行以上全部，再加下面三项检查（`gcc-asmcheck`、`libm-check`、`python-check`）、`cargo test` 以及 `RUST=0`、`FSLOG=0` 两轮回归 | — |
+| `scripts/fullcheck.sh` | 依次运行以上全部与 `make demo`，再加下面三项检查（`gcc-asmcheck`、`libm-check`、`python-check`）、`cargo test` 以及 `RUST=0`、`FSLOG=0` 两轮回归 | — |
 
 只在宿主机上运行、不启动 QEMU 的：
 

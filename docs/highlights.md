@@ -27,7 +27,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
    文档里的数据都是实际运行得到的。
 3. **测试与代码一起写**。每个拓展都有自己的测试程序（`test_5` ~ `test_24`），并纳入一条命令的回归测试（`make test`），在 GitHub Actions 上随每次推送运行。修复缺陷时先写能复现问题的测试，在修复前的内核上确认失败，再修复。
 
-模块组织沿用课程框架的目录结构（`src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}`），新增的功能放进对应模块，模块之间的依赖方向保持不变（见 [architecture.md](architecture.md)）。
+模块组织沿用课程框架的目录结构（`src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}`），新增的功能放进对应模块，只为网络和 Rust 部分增加了 `net` 与 `rust` 两个目录，模块之间的依赖方向保持不变（见 [architecture.md](architecture.md)）。
 
 ## 2 重点与创新点
 
@@ -47,7 +47,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | 用户态 | 浏览器里的代码编辑器 `code`：语法高亮、自动补全、自动缩进，保存到 Astra 的磁盘，在页面下方的终端里编译运行；页面与服务端都是自己编写的。保存使用原子改名，用校验和发现冲突，并拒绝其他网站发来的请求 | [第 17 章](extensions/17-code.md) |
 | 终端 | 伪终端：每个终端一份行编辑与前台进程组，进程记录控制终端，挂断时发 `SIGHUP`；浏览器里的终端可以运行 `sh`、`vim`、Python，WebSocket 服务端与终端模拟器都是自己编写的 | [第 18 章](extensions/18-pty-terminal.md) |
 | 用户态 | 管道、重定向、带行编辑与 Tab 补全的 shell、`ps` `kill` `free` `df` 等工具 | [第 2 章](extensions/02-pipe-shell.md)、[第 4 章](extensions/04-proc-mgmt.md) |
-| 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本；GitHub Actions 10 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
+| 工程 | 一条命令的回归测试（含预期失败的判定）、lab 测试的标准输出比对、按键脚本测试、断电实验脚本、可以自动检查输出的功能演示（[demo.md](demo.md)）；GitHub Actions 11 个并行任务；自动化之后的第一轮回归就发现了 virtio 中断处理丢失完成通知的竞争 | [testing.md](testing.md) |
 
 ## 3 功能测试汇总
 
@@ -87,9 +87,10 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 - `make codetest`：浏览器编辑器的服务端与网页终端，69 项。
 - `make gcc-asmcheck`：汇编器与 GNU as 逐字节对比。
 - `make libm-check`：C 库的浮点输入输出与 glibc 逐字节对比，数学函数误差小于 1 ulp。
+- `make demo`：按场景演示主要功能并检查输出，40 项。
 - `cargo test`：Rust ELF 解析与网络协议栈的单元测试，33 项。
 
-这些测试在三种构建下都要通过：默认、`RUST=0`、`FSLOG=0`。
+`make test` 在三种构建下都要通过：默认、`RUST=0`、`FSLOG=0`。
 
 ## 4 性能与对照实验汇总
 
@@ -112,21 +113,22 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 
 ## 5 代码规模
 
-以下按 `git ls-files` 统计源码行数（含注释与空行，统计于 2026-12-16）：
+以下按 `git ls-files` 统计源码行数（含注释与空行，统计于 2026-12-22）：
 
 | 部分 | 行数 |
 | --- | --- |
-| 内核 C 与汇编（`src/kernel`，不含 Rust） | 14273 |
+| 内核 C 与汇编（`src/kernel`，不含 Rust） | 14790 |
 | 内核 Rust（`src/kernel/rust/src`） | 3696 |
 | C 编译器（`src/user/gcc`） | 9549 |
 | 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 6807 |
 | Python 解释器（`src/user/python`） | 12832 |
 | Python 标准库、测试与示例（`src/user/sysroot` 下的 `.py`） | 2121 |
-| 其他用户程序与测试（`src/user`） | 10147 |
+| 其他用户程序与测试（`src/user`） | 11801 |
 | 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 988 |
-| 测试脚本（`scripts`） | 920 |
+| 浏览器编辑器与欢迎页的网页（`src/user/sysroot` 下的 `.html`、`.js`） | 1942 |
+| 测试与演示脚本（`scripts`） | 1796 |
 
-基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 57933 行；截至 2026-12-16（提交 `dc10861`），`base-lab9` 之后有 158 个提交。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
+基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 60104 行；截至 2026-12-22（提交 `ef79436`），`base-lab9` 之后有 190 个提交（含 3 个 lab0 文档提交与 3 个合并提交）。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
 
 ---
 
