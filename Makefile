@@ -157,6 +157,7 @@ $(NakedKernel): $(ELFKernel)
 # 目标目录放在target/下, make clean会一并清理; .cargo/config.toml指定了目标平台和编译参数
 .PHONY: rustlib
 rustlib: | $(TARGET)
+	@command -v $(CARGO) > /dev/null || { echo "cargo not found: install Rust (https://rustup.rs), or build without it: make clean && make run RUST=0"; exit 1; }
 	cd $(RustPath) && $(CARGO) build --release --target $(RUST_TARGET) --target-dir $(abspath $(TARGET)/rust)
 
 $(RustLib): rustlib
