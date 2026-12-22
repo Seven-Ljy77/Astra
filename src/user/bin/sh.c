@@ -18,6 +18,8 @@
  *   - 作业控制 (Astra拓展十一): Ctrl-Z让前台任务停止(SIGTSTP), 它进入任务表; fg把任务放回前台并让它继续,
  *     bg让它在后台继续; 后台任务读控制台时被SIGTTIN停止; jobs显示Running/Stopped, +表示当前任务
  *   - 从标准输入逐行读取命令 (Ctrl-D退出), 所以也可以用 sh < script 批量执行
+ *   - sh -s: 同样从标准输入读取命令, 但是给程序使用 (astracode的run_command): 不显示提示符、不改动终端的模式和
+ *     前台进程组, 所有命令留在调用者安排的进程组里, 退出码是最后一条命令的退出码
  */
 #include "help.h"
 
@@ -58,6 +60,7 @@ static job_t jobs[MAX_JOBS];
 static int cur_job = -1;          // 当前任务 (jobs中标+, fg/bg不带参数时的对象): 最近一个被停止或放到后台的
 static char line_text[JOB_TEXT];  // 正在执行的命令的原文 (save_text设置)
 static void reap_jobs(int notify);
+static int script;                // sh -s: 由程序启动, 不与终端交互
 static int shell_pgid;            // shell自己的进程组 (前台任务结束后把前台交还给它)
 
 static int is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
@@ -375,6 +378,22 @@ static int read_line(void)
 	return 1;
 }
 
+/* sh -s: 读一行, 不回显也不解释控制字符; 返回0表示结束 */
+static int read_script_line(void)
+{
+	int c;
+	len = 0;
+	while ((c = getch()) >= 0 && c != '\n') {
+		if (len == LINE_MAX - 1) { // 执行截断的命令很危险, 直接放弃
+			fprintf(STDERR, "sh: line too long (at most %d bytes)\n", LINE_MAX - 1);
+			sys_exit(2);
+		}
+		line[len++] = (char)c;
+	}
+	line[len] = '\0';
+	return c >= 0 || len > 0;
+}
+
 /* 去掉引号后的各个单词存放在这里 (一个单词最多比原文多一个结尾的\0); 不修改命令行本身 */
 static char words[LINE_MAX * 2];
 
@@ -553,7 +572,8 @@ static void job_free(job_t *job)
 static int wait_fg(job_t *job)
 {
 	int stopped = 0;
-	sys_tcsetpgrp(job->pgid);
+	if (!script)
+		sys_tcsetpgrp(job->pgid);
 	for (int i = 0; i < job->npid && !stopped; i++) {
 		if (job->pids[i] == 0)
 			continue;
@@ -568,7 +588,8 @@ static int wait_fg(job_t *job)
 		if (i == job->npid - 1)
 			job->status = (int)status;
 	}
-	sys_tcsetpgrp(shell_pgid);
+	if (!script)
+		sys_tcsetpgrp(shell_pgid);
 	job->stopped = stopped;
 	return stopped;
 }
@@ -720,7 +741,8 @@ static int run_line(int ncmd)
 				shell忽略SIGINT、SIGTSTP、SIGTTIN, 而忽略会被fork和exec继承, 所以子进程要恢复默认动作,
 				否则Ctrl-C中断不了它、Ctrl-Z停不下它
 			*/
-			sys_setpgid(0, pgid);
+			if (!script)
+				sys_setpgid(0, pgid);
 			signal(SIGINT, SIG_DFL);
 			signal(SIGTSTP, SIG_DFL);
 			signal(SIGTTIN, SIG_DFL);
@@ -746,7 +768,8 @@ static int run_line(int ncmd)
 		pids[started++] = (int)pid;
 		if (pgid == 0)
 			pgid = (int)pid;
-		sys_setpgid((int)pid, pgid);
+		if (!script)
+			sys_setpgid((int)pid, pgid);
 		/* 父进程: 关掉不再需要的管道端, 否则读者永远等不到EOF */
 		if (prev_read != (uint32)-1)
 			sys_close(prev_read);
@@ -893,10 +916,10 @@ static void save_text(char *p)
 	执行一行: 用&&分开的若干条命令, 前一条成功才执行下一条
 	先把每一条都解析一遍, 有语法错误时整行都不执行 (和bash一样)
 */
-static void run_input(void)
+static int run_input(void)
 {
 	char *seg = line;
-	int nseg = 0, bg = 0;
+	int nseg = 0, bg = 0, status = 0;
 	while (1) {
 		char *op = find_and(seg);
 		if (op != NULL)
@@ -908,7 +931,7 @@ static void run_input(void)
 		/* 空行可以; &&两边必须都有命令; 整条&&链放到后台需要子shell, 没有实现 */
 		if (n < 0 || (n == 0 && (nseg > 0 || op != NULL)) || (bg && (nseg > 0 || op != NULL))) {
 			fprintf(STDERR, "sh: syntax error\n");
-			return;
+			return 2;
 		}
 		nseg++;
 		if (op == NULL)
@@ -923,15 +946,23 @@ static void run_input(void)
 			*op = '\0';
 		save_text(seg);
 		int n = parse(seg);
-		if (n == 0 || run_line(n) != 0)
+		if (n == 0 || (status = run_line(n)) != 0)
 			break;
 		if (op != NULL)
 			seg = op + 2;
 	}
+	return status;
 }
 
 void main(int argc, char *argv[])
 {
+	if (argc > 1 && strcmp(argv[1], "-s") == 0) {
+		int status = 0;
+		script = 1;
+		while (read_script_line())
+			status = run_input();
+		sys_exit(status);
+	}
 	/* shell自成一个进程组并占据控制台前台; 自己忽略Ctrl-C (读命令行时Ctrl-C由行编辑器处理) */
 	signal(SIGINT, SIG_IGN);
 	/* 作业控制: shell自己不能被Ctrl-Z或者SIGTTIN停住 (和bash一样), 子进程在exec之前恢复默认动作 */
