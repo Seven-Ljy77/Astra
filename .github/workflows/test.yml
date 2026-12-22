@@ -36,6 +36,8 @@ jobs:
             cmd: make nettest
           - name: browser editor server test
             cmd: make codetest
+          - name: demo (all scenes)
+            cmd: make demo
           - name: host checks (asm + libm + python + cargo test)
             cmd: make gcc-asmcheck && make libm-check && make python-check && cd src/kernel/rust && cargo test --target x86_64-unknown-linux-gnu
     steps:
@@ -62,5 +64,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: logs-${{ strategy.job-index }}
-          path: test-logs/
+          path: |
+            test-logs/
+            target/demo/transcript.txt
           if-no-files-found: ignore

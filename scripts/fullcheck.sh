@@ -26,4 +26,5 @@ run jobtest make jobtest
 run panictest make panictest
 run nettest make nettest
 run codetest make codetest
+run demo make demo
 exit $bad

@@ -199,7 +199,7 @@ class Astra:
         self.type("cat > " + name)
         self.send("\r")
         self.wait(r"\n", start, 10)
-        time.sleep(0.5)                             # 等 cat 成为前台任务, 再开始输入
+        time.sleep(1)                               # 等 cat 成为前台任务, 再开始输入
         for line in content.splitlines():
             before = len(self.text)
             self.send(line + "\r")
@@ -271,7 +271,7 @@ def scene_jobs(vm):
     vm.type("sleep 50")
     vm.send("\r")
     vm.wait(r"\n", start, 10)
-    time.sleep(1.5)                                 # 太早按下时前台还是 shell, 它忽略 Ctrl-Z
+    time.sleep(2)                                   # 太早按下时前台还是 shell, 它忽略 Ctrl-Z
     vm.key(CTRL_Z, r"Stopped +sleep 50")
     vm.run("bg", r"sleep 50 &")
     vm.run("jobs", r"Running +sleep 50")
@@ -279,7 +279,7 @@ def scene_jobs(vm):
     vm.type("fg")
     vm.send("\r")
     vm.wait(r"\n", start, 10)
-    time.sleep(1.5)
+    time.sleep(2)
     vm.key(CTRL_C, r"\^C")
 
 
@@ -464,14 +464,14 @@ def main():
 
     vm = None
     if set(chosen) - {6}:
+        print("正在构建 Astra ...", flush=True)
+        args = ["TARGET=target/demo", f"RUST={options.rust}"]
+        make(f"-j{os.cpu_count()}", "build", *args)
         for port in [p for n, p in ((8, 8000), (9, 8001)) if n in chosen]:     # 只转发用得到的端口
             ports[port] = host_port(port)
             if ports[port] != port:
                 print(f"端口 {port} 已被占用, 改用 {ports[port]}")
         rules = " ".join(f"hostfwd=tcp:127.0.0.1:{host}-:{guest}" for guest, host in ports.items())
-        print("正在构建 Astra ...", flush=True)
-        args = ["TARGET=target/demo", f"RUST={options.rust}"]
-        make(f"-j{os.cpu_count()}", "build", *args)
         vm = Astra("run", *args, "HOST_RULES=" + rules, show=True)
     for n in chosen:
         title(n, SCENES[n][0])
