@@ -444,6 +444,20 @@ def clean(text):
     return "\n".join(lines) + "\n"
 
 
+def astracode_hint():
+    """编程助手需要使用者自己的密钥, 不能自动演示, 只在最后说明怎么试用"""
+    say("还可以试用 Astra 里的 AI 编程助手 astracode (需要自己的模型服务密钥, 所以不在自动演示中):")
+    emit("""    1. 编辑 src/user/sysroot/etc/astracode.conf, 以 DeepSeek 为例:
+           BASE_URL=https://api.deepseek.com
+           API_KEY=自己的密钥
+           MODEL=deepseek-flash
+    2. 在一个终端里运行 make proxy, 保持运行 (Astra 没有 TLS, 由它转成 HTTPS)
+    3. 在另一个终端里运行 make run, 进入 Astra 后输入 astracode
+    然后用中文或英文提要求, 例如: 写一个输出前 20 个素数的 C 程序, 编译并运行
+    对话和 AI 读到的文件会发送给所配置的模型服务。截图见 docs/demo.md 第 11 节, 说明见 docs/extensions/19-astracode.md
+""")
+
+
 def main():
     global options
     p = argparse.ArgumentParser()
@@ -490,6 +504,8 @@ def main():
             input("\n看完后按回车退出 ... ")
     if vm:
         vm.kill()
+    if chosen == list(SCENES):
+        astracode_hint()
     os.makedirs(f"{ROOT}/target/demo", exist_ok=True)
     with open(f"{ROOT}/target/demo/transcript.txt", "w") as f:
         f.write(clean("".join(transcript)))
