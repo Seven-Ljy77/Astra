@@ -49,7 +49,7 @@ cd src/kernel/rust && cargo build --release --target riscv64gc-unknown-none-elf 
 | RUST=1，加 `--gc-sections` | 59675 |
 | RUST=0，加 `--gc-sections` | 55379 |
 
-也就是说，目前的 Rust 部分（含用到的 `core::fmt`）只让内核增大约 4.3KB。对 C 部分，`--gc-sections` 只丢掉了 QEMU 下没有被引用的 `sdio.c`（VisionFive2 的 SD 卡驱动）。
+也就是说，本章完成时的 Rust 部分（含用到的 `core::fmt`）只让内核增大约 4.3KB；之后加入的 ELF 解析和网络协议栈不在这组数据里。对 C 部分，`--gc-sections` 只丢掉了 QEMU 下没有被引用的 `sdio.c`（VisionFive2 的 SD 卡驱动）。
 
 ## 5.3 C 与 Rust 之间的约定
 

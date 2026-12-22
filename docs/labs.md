@@ -1,7 +1,10 @@
 # Astra 各实验阶段说明
 
+> [文档索引](README.md)
+
 Astra 由 9 次循序渐进的实验构成：lab1~3 搭建基础设施，lab4~6 构建进程，lab7~9 构建文件系统并整合全系统。
 本文按实验顺序记录每个阶段的功能、对应源码与验证方式。验证结果只记录真实运行得到的输出。
+文中描述的是各实验完成时的做法，后来被拓展改变的地方见 [architecture.md](architecture.md) 与各拓展章节。
 
 ## 总览
 
@@ -31,14 +34,14 @@ Astra 由 9 次循序渐进的实验构成：lab1~3 搭建基础设施，lab4~6 
 - `mem/pmem.c`：物理页分配器。可分配区域分成内核区（前 `KERN_PAGES = 1024` 页）与用户区两个 region，各自有空闲链表和锁，
   分配返回清零页；`pmem_free` 按地址有序插回并检查重复释放；`pmem_stat` 查询两个区域的剩余页数。
 - `mem/kvm.c`：Sv39 页表基础函数（`vm_getpte` / `vm_mappages` / `vm_unmappages` / `vm_print`），内核页表对等映射内核代码数据、
-  物理页区域、设备 MMIO（UART、PLIC、virtio），并为每个进程准备一页内核栈（`KSTACK(i)`）。
+  物理页区域、设备 MMIO（UART、PLIC、virtio），并为每个进程准备一页内核栈（`KSTACK(i)`，[拓展十五](extensions/15-network.md)改为两页）。
 
 ## lab3 中断与异常
 
 - `trap/trap.S` 的 `kernel_vector` 保存/恢复现场并进入 `trap_kernel.c`；区分中断与异常，打印未预期 trap 的原因后 panic。
 - `trap/plic.c`：PLIC 初始化，使能 UART 与 virtio 外部中断；`external_interrupt_handler` 按中断号分发。
 - `trap/timer.c`：S-mode 不能访问 CLINT，时钟通过 `sbi_set_timer` 设置，每个 hart 各自重设下一次事件；
-  hart 0 负责累加全局 `ticks` 并唤醒睡眠者（`timer_wait`）。
+  启动核（`boot_hartid`）负责累加全局 `ticks` 并唤醒睡眠者（`timer_wait`）。
 
 ## lab4 第一个用户进程
 
@@ -80,7 +83,7 @@ Astra 由 9 次循序渐进的实验构成：lab1~3 搭建基础设施，lab4~6 
   `inode_read_data / inode_write_data` 支持内核/用户缓冲区，写入后持久化 inode，数据流不允许出现空洞。
 - `fs/dentry.c`：64 字节目录项（名字 60 字节 + inode 号），`dentry_search / create / delete`，路径解析 `path_to_inode / path_to_parent_inode`。
 - 验证：`make run TEST=4~7` 为内核态自测（`fs/selftest.c`：inode、数据读写、目录项、路径）。
-  TEST=4、6、7 的输出与参考截图一致；TEST=5（写入约 170MB 的大文件）结果一致但耗时数分钟。
+  TEST=4、6、7 的输出与参考截图一致；TEST=5（写入约 170MB 的大文件）结果一致，当时耗时数分钟（现在的版本连同编译约 30 秒，2026-12-22 实测）。
 
 ## lab9 文件系统(3)：文件、设备、exec
 

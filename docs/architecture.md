@@ -12,7 +12,7 @@ flowchart TB
     subgraph U["用户态 (U-mode)"]
         direction LR
         SH["sh / vim / ls cat grep ...<br/>src/user"]
-        GCC["gcc 编译器<br/>src/user/gcc"]
+        GCC["gcc 编译器、python 解释器<br/>src/user/gcc、src/user/python"]
         LIBC["系统调用封装 syscall.c<br/>磁盘上的 libc.c"]
         TEST["test_1 ~ test_24"]
     end
@@ -51,7 +51,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `src/kernel/boot` | 入口、清 BSS、每核初始栈 | `entry.S` `start.c` | lab1 |
 | `src/kernel/arch` | CSR 读写、SBI 调用（HSM、TIME、IPI、SRST） | `method.h` `sbi.c` | lab1 |
-| `src/kernel/lib` | 串口、终端（控制台与伪终端：行模式/原始模式、前台进程组，`pty.c`）、`printf`、panic 与调用栈 | `uart.c` `console.c` `pty.c` `print.c` `panic.c` | lab1、lab9、拓展二/七 |
+| `src/kernel/lib` | 串口、终端（控制台与伪终端：行模式/原始模式、前台进程组，`pty.c`）、`printf`、panic 与调用栈 | `uart.c` `console.c` `pty.c` `print.c` `panic.c` | lab1、lab9、拓展二/七/十八 |
 | `src/kernel/lock` | 自旋锁（中断嵌套计数）、睡眠锁 | `spinlock.c` `sleeplock.c` | lab2 |
 | `src/kernel/mem` | 物理页与引用计数、内核页表、用户页表、缺页处理、mmap 区域、可共享的地址空间对象与跨核 TLB 刷新 | `pmem.c` `kvm.c` `uvm.c` `mmap.c` `mm.c` | lab2、lab5、拓展一/十/十二 |
 | `src/kernel/trap` | trampoline、用户/内核 trap 处理、PLIC、时钟 | `trampoline.S` `trap.S` `trap_user.c` `trap_kernel.c` `plic.c` `timer.c` | lab3、lab4 |
@@ -60,9 +60,10 @@ flowchart TB
 | `src/kernel/fs` | 磁盘驱动、块缓冲、日志、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `log.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二/九/十/十三 |
 | `src/kernel/net` | 网卡驱动、套接字与内核其他部分的连接 | `virtio_net.c` `net.c` | 拓展十五 |
 | `src/kernel/rust` | Rust 部分：ELF 解析、网络协议栈、输出与 panic 桥接 | `src/elf.rs` `src/net/` `src/console.rs` | 拓展五/六/十五 |
-| `src/user` | initcode、公共代码（`lib/`）、装到磁盘 `/bin` `/sbin` `/usr/bin` `/test` 的程序（`bin/` `sbin/` `usr.bin/` `test/`） | `initcode.c` `lib/syscall.c` `lib/thread.c` `bin/sh.c` `usr.bin/vim.c` `test/test_*.c` | lab4 起、拓展二/四/七/九/十一/十二 |
+| `src/user` | initcode、公共代码（`lib/`）、装到磁盘 `/bin` `/sbin` `/usr/bin` `/test` 的程序（`bin/` `sbin/` `usr.bin/` `test/`） | `initcode.c` `lib/syscall.c` `lib/thread.c` `bin/sh.c` `usr.bin/vim.c` `test/test_*.c` | lab4 起、拓展二/四/七/九/十一/十二/十五/十七/十八 |
 | `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `float.c` `asm.c` `elf.c` | 拓展八 |
-| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、编译器与解释器的测试 | `usr/include/` `usr/lib/libc.c` `usr/lib/libm.c` `usr/lib/python/` `usr/share/code/` `home/demo/` `test/gcctest/` `test/pytest/` | 拓展八 |
+| `src/user/python` | Python 解释器：语法分析、字节码虚拟机、对象与内置函数、垃圾回收 | `parse.c` `compile.c` `vm.c` `object.c` `gc.c` | 拓展十六 |
+| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、网页编辑器的页面、编译器与解释器的测试 | `usr/include/` `usr/lib/libc.c` `usr/lib/libm.c` `usr/lib/python/` `usr/share/code/` `home/demo/` `test/gcctest/` `test/pytest/` | 拓展八/十六/十七/十八 |
 | `src/mkfs` | 在宿主机上生成磁盘映像；检查磁盘一致性 | `mkfs.c` `fsck.c` | lab7 起、拓展二/八/九 |
 
 ## 2 启动流程
@@ -143,7 +144,7 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 ```
 
 内核读写用户内存一律通过 `uvm_copyin / uvm_copyout / uvm_copyin_str`：它们逐页检查用户页表的权限，遇到懒分配页或 COW 页时先调用 `uvm_fault()`，地址非法时返回 -1，而不是让内核出错。
-系统调用号的完整列表见 `src/user/lib/syscall_num.h`（1~61；其中 23~34 是 lab7 测试用的块/缓冲区接口，只在 `make run TEST=1~7` 时提供）。
+系统调用号的完整列表见 `src/user/lib/syscall_num.h`（1~73；其中 23~34 是 lab7 测试用的块/缓冲区接口，只在 `make run TEST=1~7` 时提供）。
 会修改磁盘的系统调用在分发处包在一个文件系统操作（`begin_op / end_op`）里，见[拓展九 9.5 节](extensions/09-fs-log.md)。
 
 ## 5 进程与调度
@@ -151,7 +152,7 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 - 进程表是静态数组 `proc_list[N_PROC]`（`N_PROC = 32`），状态为 `UNUSED → RUNNABLE ⇄ RUNNING → SLEEPING / ZOMBIE`，以及作业控制的 `STOPPED`（[拓展十一](extensions/11-job-control.md)）。每个表项是一个线程：同一进程的线程共用引用计数的 `mm_t`（地址空间）与 `files_t`（打开文件表、工作目录），线程组信息记在组长上（[拓展十二](extensions/12-threads.md)）。
 - 每个核运行一个 `proc_scheduler()` 循环：从 MLFQ 中取出进程，用 `swtch` 切换到它的内核上下文；进程通过 `proc_sched()` 切回调度器。
 - 调度策略（`proc/sched.c`，[拓展三](extensions/03-mlfq.md)）：4 级队列，用完时间片降级（同一级内累计用时，睡眠不刷新），睡眠后保持级别并放到队头，被抢占的也回到队头，周期性提升；唤醒高优先级进程时用 IPI 通知正在运行低优先级进程的核；没有进程可运行时执行 `wfi`。编译时加 `SCHED=rr` 可换回基础版本的轮转调度。
-- 时钟中断每 `INTERVAL = 1e6` 个周期一次（约 0.1 秒，一个"滴答"），只有 0 号核累加全局滴答数。
+- 时钟中断每 `INTERVAL = 1e6` 个周期一次（约 0.1 秒，一个"滴答"），只有启动核（`boot_hartid`）累加全局滴答数。
 - 睡眠与唤醒使用 xv6 风格的 `proc_sleep(chan, lock) / proc_wakeup(chan)`；信号（[拓展七](extensions/07-signal.md)）可以打断可中断的等待，这些等待使用 `proc_sleep_intr`，在进程锁内检查信号再睡下，不会漏掉同时到来的信号（[7.12 节](extensions/07-signal.md)）。
 
 ### 5.1 浮点现场

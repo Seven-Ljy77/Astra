@@ -57,7 +57,7 @@ typedef struct sigframe {
 } sigframe_t;
 ```
 
-控制台 `console_t` 新增 `fg_pgid`，记录前台进程组。
+控制台 `console_t` 新增 `fg_pgid`，记录前台进程组（[第 18 章](18-pty-terminal.md)起改为每个终端一份的 `tty_t`）。
 
 （[第 12 章](12-threads.md)加入线程后，这些字段仍在每个线程的 `proc_t` 上；处理方式与进程组由整个进程一起改，见 12.8 节。）
 
@@ -279,7 +279,7 @@ while (条件不满足) {
 
 原来进程切换和信号投递都不保存浮点寄存器。内核自己不用浮点，用户程序却可以用，多个使用浮点的进程会互相改写，也能看到别的进程留下的值。`test_11` 在修改前的内核上，4 个进程的浮点寄存器全部被改写。
 
-现在浮点现场保存在 `proc_t` 中，进程离开 CPU 时按需保存，返回用户态之前按需装入，做法见 [architecture.md 第 5.1 节](../architecture.md#51-浮点现场)。与信号有关的是：投递时把 f0~f31 和 fcsr 一起压进 sigframe，`sigreturn` 时恢复，所以处理函数可以随意使用浮点。sigframe 从 264 字节增加到 528 字节；它在 4KB 的内核栈上临时存放，`signal_deliver` 的栈帧是 672 字节（`-fstack-usage`）。
+现在浮点现场保存在 `proc_t` 中，进程离开 CPU 时按需保存，返回用户态之前按需装入，做法见 [architecture.md 第 5.1 节](../architecture.md#51-浮点现场)。与信号有关的是：投递时把 f0~f31 和 fcsr 一起压进 sigframe，`sigreturn` 时恢复，所以处理函数可以随意使用浮点。sigframe 从 264 字节增加到 528 字节；它在内核栈（当时为 4KB，[第 15 章](15-network.md)起为 8KB）上临时存放，`signal_deliver` 的栈帧是 672 字节（`-fstack-usage`）。
 
 ---
 
