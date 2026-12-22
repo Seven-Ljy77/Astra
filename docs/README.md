@@ -14,6 +14,7 @@
 | make 有哪些命令和参数、默认值是什么、什么时候要 `make clean` | [make.md](make.md)：参数速查表与常用组合 |
 | 怎么运行测试、CI 做了什么 | [testing.md](testing.md)：`make test / labtest / crashtest / jobtest`、预期失败、GitHub Actions |
 | 用 Astra 讲课或布置练习 | [teaching.md](teaching.md)：按主题的阅读路线、对照开关的课堂实验、练习题 |
+| 从课程实验到现在的开发过程 | [history.md](history.md)：各阶段的时间与内容 |
 | 比赛要求披露的内容 | [design.md](design.md)：基础版本、增量贡献、回归测试、引用来源、AI 工具使用说明 |
 
 ## 文件一览
@@ -30,6 +31,7 @@ docs/
 ├── make.md              make 命令与参数速查
 ├── testing.md           自动化测试与持续集成
 ├── teaching.md          教学使用指南
+├── history.md           开发历程
 └── extensions/          拓展改造，每章一个文件
     ├── 01-cow-lazy.md
     ├── 02-pipe-shell.md
@@ -48,7 +50,8 @@ docs/
     ├── 15-network.md
     ├── 16-python.md
     ├── 17-code.md
-    └── 18-pty-terminal.md
+    ├── 18-pty-terminal.md
+    └── 19-astracode.md
 ```
 
 ## 拓展改造

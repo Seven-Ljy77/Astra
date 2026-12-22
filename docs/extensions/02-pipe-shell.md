@@ -167,7 +167,7 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 | `mv` | `mv 源 目标`、`mv 源... 目录` | 用 `rename` 系统调用（[第 13 章](13-fs-semantics.md)），只改目录项，数据不移动；目标是已有普通文件时原子地替换；不支持移动目录 |
 | `clear` | `clear` | 输出 `ESC[2J ESC[H` 清屏 |
 | `vim` | `vim 文件` | 类 vim 文本编辑器（见 2.7） |
-| `sh` | `sh` | shell，可以嵌套运行，也可以 `sh < 脚本` 批量执行；`sh -s` 供程序调用，不显示提示符（[第 19 章](19-astracode.md)） |
+| `sh` | `sh` | shell，可以嵌套运行，也可以 `sh < 脚本` 批量执行，此时不显示提示符，也不做作业控制；`sh -s` 相同，供程序调用（[第 19 章](19-astracode.md)） |
 
 用户库 `help.c` 也做了相应改动：新增 `strcmp/strcpy/strchr/atoi/rdtime`；`fprintf` 改为先写入缓冲区、每次调用只 `write` 一次（否则一条消息会拆成很多次 `write`，写到 `/dev/stderr` 时每次都会带上 `ERROR: ` 前缀）。
 

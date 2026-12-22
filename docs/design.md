@@ -65,6 +65,17 @@
     每读写一个磁盘块都要获取、释放 inode 和 buffer 的睡眠锁，而原来每次释放都给 32 个进程逐个加锁检查。编译一项的时间主要花在用户态，没有明显变化。
   - panic 停下所有核并打印调用栈，修正持有 `printf` 锁时 panic 会无限递归的问题（[architecture.md 第 7 节](architecture.md#7-出错时panic-与调用栈)，`make panictest`）。
   - 写入新代码后执行 `fence.i`（[architecture.md 第 5.2 节](architecture.md#52-指令缓存)）。
+- **第五轮审查**（2026-12-22，提交前）修正了 7 项缺陷。`test_5` 增加到 54 项，`make agenttest` 增加到 67 项，新增的检查都在修正前的代码上确认失败：
+
+  | 问题 | 修正前实测 | 修正 |
+  | --- | --- | --- |
+  | 工作目录和它的父目录都被删除后，`getcwd`（显示提示符就会调用）沿 `..` 走到已经释放的 inode | `panic! dentry_search_2: not dir!`，在 shell 里用 `mkdir`、`cd`、`rm` 就能触发 | 已删除的目录没有路径，`getcwd` 返回 -1 |
+  | 同样的状态下打开 `..` 再关闭，inode 被释放第二次 | `panic! bitmap_clear: bit not allocated` | 已删除的目录里不再能打开 `..` |
+  | 硬链接数是 16 位，建 65535 个链接后溢出成 0，文件在还有名字时被删除 | 同上 | 一个文件最多 1000 个硬链接 |
+  | 写文件时用户地址不可读，已经分配的数据块没有归还 | 20 次后 `fsck` 报告泄漏 20 块 | 先确认地址可读，再分配 |
+  | `astracode` 运行命令时多按了一次 `y`，下一条命令按 `n` 仍会执行 | 命令被执行 | 只认询问之后的最后一个按键 |
+  | `run_command` 的命令被 Ctrl-Z 停止后当作成功；其中的 `sh < 文件` 超时后不会结束 | 返回退出码 0；`ps` 中仍有 `sh` 和 `sleep` | 批量执行时忽略 Ctrl-Z；标准输入是文件时 `sh` 不再自成进程组 |
+  | `BASE_URL` 漏写 `https://` 时，代理没有读完请求就关闭连接 | 只显示连接断开 | 读完再回答，显示原因 |
 - **清理**：去掉遗留的调试输出和过时的注释。
 
 ### 2.2 拓展改造
@@ -201,12 +212,12 @@
 | `src/kernel/fs/method.h` | lab7 | 94 | 69% |
 | `src/kernel/fs/mod.h` | lab7 | 4 | 100% |
 | `src/kernel/fs/sdio.c` | lab7 | 355 | 100% |
-| `src/kernel/fs/type.h` | lab7 | 451 | 81% |
+| `src/kernel/fs/type.h` | lab7 | 452 | 81% |
 | `src/kernel/fs/virtio.c` | lab7 | 206 | 81% |
 | `src/mkfs/mkfs.c` | lab7 | 347 | 51% |
 | `src/mkfs/mkfs.h` | lab7 | 111 | 69% |
-| `src/kernel/fs/dentry.c` | lab8 | 518 | 20% |
-| `src/kernel/fs/inode.c` | lab8 | 332 | 30% |
+| `src/kernel/fs/dentry.c` | lab8 | 523 | 19% |
+| `src/kernel/fs/inode.c` | lab8 | 338 | 29% |
 | `src/kernel/fs/device.c` | lab9 | 123 | 47% |
 | `src/kernel/lib/console.c` | lab9 | 253 | 20% |
 | `src/kernel/proc/exec.c` | lab9 | 237 | 34% |
@@ -284,6 +295,7 @@
 - **编程助手阶段**（拓展十九，使用 Claude Code）：
   - 作者提出增加 AI 编程助手，确定程序名、文件位置、配置文件的形式（仿照 `.env` 与 `.env.example`）、对话记录不做压缩、保留运行命令的工具，以及界面参考 Claude Code；试用后提出增加自动同意的模式，并完成截图；
   - AI 核实可行性并提出由宿主机代理转为 HTTPS 的方案，作者确认后，AI 实现程序、代理、自动测试与第 19 章初稿。
+- **第五轮审查**（使用 Claude Code）：提交前作者要求整体收尾审查，由另一个 AI 代理独立阅读代码并复现缺陷，再逐项核实；作者决定全部修正，AI 实现修正与测试（第 2.1 节），并整理了 [history.md](history.md)。
 
 ### 4.3 如何保证结果可信
 

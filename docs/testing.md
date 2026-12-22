@@ -18,7 +18,7 @@ Astra 的内核与用户程序测试运行在 QEMU 里，另有宿主机上的�
 | `make panictest` | 用 `PANIC_TEST=1` 构建，触发四种内核 panic（普通、内核非法访问、持有 `printf` 锁、另一个核正在等锁） | 打印原因与调用栈，没有递归，之后没有任何输出 | 14 秒 |
 | `make nettest` | 宿主机与 Astra 用 HTTP 互传文件（拓展十五）；需要 `python3` 和 `curl` | 18 项都通过，文件内容一致 | 8 秒 |
 | `make codetest` | 浏览器编辑器 `code` 的服务端与网页终端（拓展十七、十八）；需要 `python3` 和 `curl` | 69 项都通过 | 33 秒 |
-| `make agenttest` | 编程助手 `astracode`（拓展十九），使用假的模型服务，不需要密钥和联网；需要 `python3` | 56 项都通过 | 约 20 秒（2026-12-22） |
+| `make agenttest` | 编程助手 `astracode`（拓展十九），使用假的模型服务，不需要密钥和联网；需要 `python3` | 67 项都通过 | 约 26 秒（2026-12-22） |
 | `make demo` | 功能演示（[demo.md](demo.md)）：依次输入 9 个场景的命令；需要 `python3` | 每条命令的输出符合预期；连不上公网时跳过公网部分 | 见下 |
 | `make gcc-asmcheck` | 在宿主机上比较 `/usr/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
 | `make libm-check` | 在宿主机上把 C 库的浮点输入输出和数学函数与 glibc 比较（拓展八） | 输出逐字节一致，误差不超过 1 ulp | 8 秒 |
@@ -26,7 +26,7 @@ Astra 的内核与用户程序测试运行在 QEMU 里，另有宿主机上的�
 | `cargo test --target x86_64-unknown-linux-gnu`（在 `src/kernel/rust` 下） | Rust ELF 解析与网络协议栈的单元测试，在宿主机上运行（拓展六、拓展十五） | 全部通过 | 未单独计时 |
 
 - 表中耗时是 2026-12-16 在开发机（32 线程，并行编译）上跑一轮的数据；`make crashtest ALL=1` 一行是 2026-12-15 的数据，之后没有重跑。`make demo` 在终端里会模拟人的打字速度，约 82 秒（2026-12-22）；输出不是终端时没有这些停顿，快得多。
-- 2026-12-22 初赛提交前，又把表中的测试（除 `make crashtest ALL=1`）完整跑了一遍，全部通过，其中 `RUST=0` 时 `test_10` 的失败项与预期一致。
+- 2026-12-22 至 23 日初赛提交前，又把表中的测试（除 `make crashtest ALL=1`）完整跑了一遍，全部通过，其中 `RUST=0` 时 `test_10` 的失败项与预期一致。
 - 只跑其中几个：`make test TESTS="9 15"`、`LABS="2 5" scripts/labtest.sh`。
 - 每个测试的完整串口输出保存在 `test-logs/` 下（已加入 `.gitignore`），失败时先看对应的 `.log`；结尾的 `summary.txt` 是汇总。
 - 这些脚本每个测试之前都会 `make clean`（`PROG`、`TEST` 等开关改变的是编译选项，make 不会自动重新编译），所以运行期间不要在同一个目录里另外构建。

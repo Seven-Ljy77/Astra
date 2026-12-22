@@ -49,6 +49,7 @@ make clean    # 切换编译选项之前先执行
 | [课程实验](docs/labs.md) | 基础版本 lab1 ~ lab9 的功能与验证结果 |
 | [测试说明](docs/testing.md) | 自动化测试与持续集成 |
 | [教学使用指南](docs/teaching.md) | 阅读路线、课堂对照实验、练习题 |
+| [开发历程](docs/history.md) | 从课程实验到参赛版本，各阶段的时间与内容 |
 | [披露说明](docs/design.md) | 基础版本与增量贡献、引用来源、AI 工具使用说明 |
 
 ## 目录结构

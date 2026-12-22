@@ -86,7 +86,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 - `make panictest`：四种内核 panic，16 项。
 - `make nettest`：宿主机与 Astra 用 HTTP 互传文件，18 项。
 - `make codetest`：浏览器编辑器的服务端与网页终端，69 项。
-- `make agenttest`：编程助手，使用假的模型服务，56 项。
+- `make agenttest`：编程助手，使用假的模型服务，67 项。
 - `make gcc-asmcheck`：汇编器与 GNU as 逐字节对比。
 - `make libm-check`：C 库的浮点输入输出与 glibc 逐字节对比，数学函数误差小于 1 ulp。
 - `make demo`：按场景演示主要功能并检查输出，40 项。
@@ -115,23 +115,23 @@ QEMU 的时钟是模拟时钟，耗时类数据只用于同一环境下的相对
 
 ## 5 代码规模
 
-以下按 `git ls-files` 统计源码行数（含注释与空行，统计于 2026-12-22）：
+以下按 `git ls-files` 统计源码行数（含注释与空行，统计于 2026-12-23）：
 
 | 部分 | 行数 |
 | --- | --- |
-| 内核 C 与汇编（`src/kernel`，不含 Rust） | 14790 |
+| 内核 C 与汇编（`src/kernel`，不含 Rust） | 14803 |
 | 内核 Rust（`src/kernel/rust/src`） | 3696 |
 | C 编译器（`src/user/gcc`） | 9549 |
 | 编译器使用的 C 库、头文件与示例（`src/user/sysroot`） | 6807 |
 | Python 解释器（`src/user/python`） | 12832 |
 | Python 标准库、测试与示例（`src/user/sysroot` 下的 `.py`） | 2121 |
-| 其他用户程序与测试（`src/user`） | 13603 |
+| 其他用户程序与测试（`src/user`） | 13656 |
 | 宿主机工具 `mkfs`、`fsck`（`src/mkfs`） | 988 |
 | 浏览器编辑器与欢迎页的网页（`src/user/sysroot` 下的 `.html`、`.js`） | 1943 |
-| 测试与演示脚本（`scripts`） | 2093 |
-| 编程助手的宿主机代理（`tools`） | 80 |
+| 测试与演示脚本（`scripts`） | 2124 |
+| 编程助手的宿主机代理（`tools`） | 81 |
 
-基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 61906 行；截至 2026-12-22（提交 `89e9004`），`base-lab9` 之后有 203 个提交（含 3 个 lab0 文档提交与 3 个合并提交）。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
+基础版本 `base-lab9` 的 `.c/.h/.S/.rs` 共 9881 行，现在共 61972 行；截至 2026-12-22（提交 `e0b71c4`），`base-lab9` 之后有 207 个提交（含 3 个 lab0 文档提交与 3 个合并提交）。各文件与课程框架的对应关系见 [design.md 第 3 节](design.md#3-引用来源与授权)。
 
 ---
 
