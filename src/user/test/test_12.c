@@ -3,7 +3,7 @@
  */
 /*
 	测试十二 (Astra拓展) gcc的汇编器与ELF输出
-	用/bin/gcc汇编/test/gcctest下的汇编程序 (gcc -nostdlib x.s -o /t12), 再运行生成的程序, 检查输出和退出码:
+	用/usr/bin/gcc汇编/test/gcctest下的汇编程序 (gcc -nostdlib x.s -o /t12), 再运行生成的程序, 检查输出和退出码:
 	  - asm_hello.s    ecall输出一行
 	  - asm_calc.s     函数调用、递归、栈、乘除法
 	  - asm_data.s     .data/.bss/.rodata、各种宽度的数据、.equ、标签地址、64位li
