@@ -7,6 +7,7 @@
 | 想了解 | 先读 |
 | --- | --- |
 | 整体思路、重点与创新点、测试与性能数据汇总 | [highlights.md](highlights.md)：一页总览，各项都链接到详细章节 |
+| Astra 能做什么，实际运行起来是什么样 | [demo.md](demo.md)：按场景的功能演示，`make demo` 可以自动重现 |
 | 内核由哪些模块组成、它们怎么配合 | [architecture.md](architecture.md)：分层结构、启动流程、地址空间、系统调用路径、文件系统格式、测试一览 |
 | 课程实验（基础版本）各阶段做了什么 | [labs.md](labs.md)：lab1 ~ lab9 的功能、源码与验证结果 |
 | 在基础版本之上做了哪些拓展 | 下面的[拓展改造](#拓展改造)表，每一章一个文件 |
@@ -21,6 +22,8 @@
 docs/
 ├── README.md            本文件
 ├── highlights.md        设计总览：思路、重点与创新点、测试汇总
+├── demo.md              功能演示 (make demo)
+├── images/              功能演示的截图
 ├── architecture.md      架构总览
 ├── labs.md              lab1 ~ lab9（基础版本 base-lab9）
 ├── design.md            基础版本、增量贡献、引用来源与 AI 工具

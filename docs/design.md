@@ -132,7 +132,7 @@
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
 | 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 116 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`pty.c`、`thread.c`、`fpu.S`、`panic.c`、`net/`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`python/`、`test_5` ~ `test_24` |
 
-设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标。`scripts/`、`asmcheck.sh`、`floatcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
+设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标，并按内容拆分到 `mk/` 下的几个文件。`scripts/`、`asmcheck.sh`、`floatcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
 
 ### 3.2 课程框架文件逐个对照
 
@@ -276,6 +276,7 @@
   - 拓展十三：目录改为多块、`O_TRUNC` / `O_APPEND`、原子的 `rename`，各自先写测试、在修改前的实现上确认失败。
   - 拓展十五：virtio 网卡驱动、Rust 协议栈与单元测试、套接字系统调用、域名查询、`ping`、`nslookup`、`tftp`、`wget`、`httpd`、`nc`、`ifconfig`。
   - 第四轮审查中 AI 通读内核代码，找出 3 项进程管理的缺陷并在 QEMU 中复现；作者决定先修这 3 项，AI 实现修正与测试并更新文档（第 2.1 节）。
+  - 作者确定磁盘目录布局与演示的场景、命令和形式，AI 据此整理目录、拆分 Makefile、编写演示脚本 `scripts/demo.py` 与 [demo.md](demo.md) 初稿，截图由作者完成。
 
 ### 4.3 如何保证结果可信
 

@@ -2,6 +2,8 @@
 
 > [返回文档索引](README.md)
 
+这些命令和参数定义在 `Makefile` 与它引入的四个文件里：`mk/options.mk`（编译参数）、`mk/user.mk`（用户程序与磁盘内容）、`mk/qemu.mk`（QEMU 与启动参数）、`mk/test.mk`（测试与演示）。
+
 所有参数都有默认值，什么都不加的 `make run` 就是完整的 Astra。参数写在命令后面，可以同时用几个：
 
 ```bash
@@ -27,7 +29,7 @@ make clean && make run PROG=test_8 SCHED=rr
 
 | 参数 | 默认值 | 可以取的值 | 作用 |
 | --- | --- | --- | --- |
-| `PROG` | `sh` | 磁盘上的程序名 | 启动后运行的程序。所在的目录由 `Makefile` 根据源码位置决定，例如 `PROG=test_2` 启动 `/test/test_2`；没有这个程序时 `make` 报错 |
+| `PROG` | `sh` | 磁盘上的程序名 | 启动后运行的程序。所在的目录由 `mk/options.mk` 根据源码位置决定，例如 `PROG=test_2` 启动 `/test/test_2`；没有这个程序时 `make` 报错 |
 | `TEST` | `0` | `0` ~ `7` | `0` 是完整的系统。`1` ~ `7` 是 lab7/lab8 的自测：磁盘里没有 `/bin`，不使用日志，`PROG` 不起作用。见 [labs.md](labs.md) |
 
 ### 功能开关与对照实验
@@ -86,6 +88,8 @@ make clean && make run PROG=test_8 SCHED=rr
 | `make clean` | 删除 `target/`，包括磁盘映像和抓包文件 | 删除 |
 
 `run`、`run-keep`、`debug`、`build`、`disk` 都接受第 2 节的编译参数。`run`、`run-keep`、`debug` 还接受启动参数。
+
+`make demo` 自动启动 Astra 并演示主要功能，见 [demo.md](demo.md)。`SCENE=4` 或 `SCENE="1 3 7"` 只演示指定的场景（默认全部），也可以加 `RUST=0`。它使用单独的 `target/demo*` 目录，不影响上面这些命令的磁盘，也不需要先 `make clean`；但 `make clean` 会一并删除这些目录。
 
 ## 4 常用组合
 

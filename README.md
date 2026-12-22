@@ -24,6 +24,7 @@ make run NET=0            # 没有网卡 (默认有一块virtio网卡, 在shell�
 make run-keep             # 用上一次的磁盘映像启动 (make run 每次都会重新生成磁盘)
 make fsck                 # 在宿主机上检查磁盘映像的一致性
 make test                 # 回归: 依次运行全部 test_N (另有 make labtest、make crashtest、make jobtest、make panictest、make nettest、make codetest, 见 docs/testing.md)
+make demo                 # 自动演示主要功能, 约一分半钟 (见 docs/demo.md)
 make clean                # 切换 TEST / PROG 之前必须先 clean
 ```
 
@@ -55,7 +56,8 @@ src/user/lib                                               用户程序的公共
 src/user/{gcc,python}                                      C 编译器与 Python 解释器 (装到 /usr/bin)
 src/user/sysroot                                           直接复制到磁盘的文件, 目录结构与磁盘相同: /usr/include /usr/lib /usr/share /home /test
 src/mkfs                                                   磁盘映像生成工具与一致性检查工具 fsck (运行在宿主机上)
-scripts/                                                   自动化测试脚本 (回归、lab 测试比对、断电实验、按键)
+mk/                                                        Makefile 的各部分: 构建选项、用户程序与磁盘、QEMU、测试
+scripts/                                                   自动化测试脚本 (回归、lab 测试比对、断电实验、按键) 与演示脚本
 kernel.ld / user.ld / user_test.ld                          链接脚本
 docs/                                                      设计文档
 ```
@@ -63,6 +65,7 @@ docs/                                                      设计文档
 ## 文档
 
 - [docs/README.md](docs/README.md)：文档索引与阅读顺序
+- [docs/demo.md](docs/demo.md)：功能演示——按场景展示主要功能，可以用 `make demo` 自己运行一遍
 - [docs/highlights.md](docs/highlights.md)：设计总览——整体思路、重点与创新点、功能测试与性能数据汇总
 - [docs/teaching.md](docs/teaching.md)：教学使用指南——按主题的阅读路线、课堂对照实验、练习题
 - [docs/architecture.md](docs/architecture.md)：架构总览（模块分层、启动流程、地址空间、系统调用路径、文件系统格式、测试一览）
