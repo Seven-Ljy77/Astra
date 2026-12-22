@@ -31,6 +31,8 @@ make demo RUST=0           # 没有安装 Rust 时使用, 跳过需要网络的�
 | [8 网页服务器](#9-网页服务器) | httpd 与欢迎页 | [拓展十五](extensions/15-network.md) |
 | [9 网页编辑器](#10-网页编辑器) | 浏览器中的编辑器与终端 | [拓展十七](extensions/17-code.md)、[拓展十八](extensions/18-pty-terminal.md) |
 
+编程助手 `astracode` 需要使用者自己的模型服务密钥，不包含在 `make demo` 里，见[第 11 节](#11-编程助手)的截图。
+
 ## 2 系统概览
 
 ```
@@ -373,3 +375,27 @@ PING www.baidu.com (153.3.238.127): 56 data bytes
 ![输入时的自动补全](images/14-code-completion.png)
 
 *输入时的自动补全*
+
+## 11 编程助手
+
+`astracode` 是 Astra 里的 AI 编程助手，配置与启动方法见[拓展十九](extensions/19-astracode.md)。下面是一次真实的使用过程，模型是 DeepSeek 的 `deepseek-flash`：让它用 C 写一个推箱子游戏。截图时还没有 `/mode` 命令，所以输入框下面没有显示当前模式。
+
+![用中文提出要求，AI 先查看目录和头文件，每条命令运行前都要按 y 同意](images/15-astracode-ask.png)
+
+*用中文提出要求，AI 先查看目录和头文件，每条命令运行前都要按 y 同意*
+
+![AI 修改自己写的程序并编译；发现 Astra 没有 printf 命令，改用文件提供输入](images/16-astracode-edit.png)
+
+*AI 修改自己写的程序并编译；发现 Astra 没有 printf 命令，改用文件提供输入*
+
+![AI 清理临时文件，说明玩法与实现要点](images/17-astracode-done.png)
+
+*AI 清理临时文件，说明玩法与实现要点*
+
+![退出 astracode，运行刚写好的推箱子游戏](images/18-astracode-game.png)
+
+*退出 astracode，运行刚写好的推箱子游戏*
+
+![宿主机上的代理，每行是一次转发给模型服务的请求](images/19-astracode-proxy.png)
+
+*宿主机上的代理，每行是一次转发给模型服务的请求*
