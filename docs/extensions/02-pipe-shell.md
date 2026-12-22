@@ -268,7 +268,7 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 
 （这是本章完成时的布局；之后各章加入了新的工具和测试，[第 8 章](08-gcc.md)又加入头文件、C 库与 `/home` 等目录，`-d` 也改为支持多级目录；程序多了之后 `/bin` 再分为 `/bin`、`/sbin`、`/usr/bin`，最终的布局见 [8.8](08-gcc.md)。）
 
-`initcode` 启动的程序也随之改变：`Makefile` 根据 `$(PROG)` 的源码在哪个目录算出磁盘目录 `INIT_DIR`，传给 `initcode.c`（本章完成时只区分 `/test` 与 `/bin`）。默认 `make run` 启动 `/bin/sh`。
+`initcode` 启动的程序也随之改变：`mk/options.mk` 根据 `$(PROG)` 的源码在哪个目录算出磁盘目录 `INIT_DIR`，传给 `initcode.c`（本章完成时只区分 `/test` 与 `/bin`）。默认 `make run` 启动 `/bin/sh`。
 本章完成时的验证：`ls /` 只显示 `bin`、`test`、`dev`；`ls /bin` 列出当时的 12 个工具（之后又加入 `head`、`touch`）；`ls /test | wc` 输出 8 行；shell 中直接输入 `test_7 | grep passed` 输出 `all checks passed`；`/bin/echo full path` 正常执行；`vi`+Tab 补全为 `vim `；`make run PROG=test_1` ~ `test_8` 启动 `/test/test_N` 并全部通过。
 
 ## 2.10 限制
@@ -286,7 +286,7 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 | 系统调用 35~39、42 | `src/kernel/syscall/sysfunc.c` |
 | shell | `src/user/bin/sh.c` |
 | 用户工具与编辑器 | `src/user/bin/{ls,cat,echo,grep,wc,head,touch,mkdir,rm,cp,mv,clear}.c`、`src/user/usr.bin/vim.c`；公共函数在 `src/user/lib/help.c` |
-| 磁盘布局 | `src/mkfs/mkfs.c`、`Makefile` |
+| 磁盘布局 | `src/mkfs/mkfs.c`、`mk/user.mk` |
 | 测试 | `src/user/test/test_7.c` |
 
 ---

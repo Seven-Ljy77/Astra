@@ -80,7 +80,7 @@ cd src/kernel/rust && cargo build --release --target riscv64gc-unknown-none-elf 
 | `src/kernel/rust/mod.h` | C 侧对 Rust 导出函数的声明 |
 | `src/kernel/main.c` | 启动时调用 `rust_init()` |
 | `src/kernel/lib/utils.c` | `memset` / `memmove` 改为标准签名 |
-| `Makefile` | cargo 构建、`RUST` 开关、`CARGO` 路径、内核链接加 `--gc-sections` |
+| `Makefile`、`mk/options.mk` | cargo 构建、内核链接加 `--gc-sections`；`RUST` 开关、`CARGO` 路径 |
 
 ## 5.6 测试
 

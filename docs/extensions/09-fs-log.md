@@ -205,7 +205,7 @@ recover():                                    (启动时, 在读位图和创建 
 | `src/user/initcode.c`、`src/user/sbin/update.c` | 启动 `update`，每 0.5 秒 `sync` |
 | `src/user/test/fsbench.c`、`src/user/test/crash.c`、`src/user/test/test_15.c` | 性能对比、断电实验的工作负载、功能测试 |
 | `src/mkfs/mkfs.c`、`src/mkfs/fsck.c` | 日志区；一致性检查工具（新增） |
-| `scripts/crashtest.sh`、`Makefile` | 断电实验脚本；`FSLOG`、`CRASH` 开关，`run-keep`、`disk`、`fsck` 目标 |
+| `scripts/crashtest.sh`、`mk/options.mk`、`Makefile` | 断电实验脚本；`FSLOG`、`CRASH` 开关，`run-keep`、`disk`、`fsck` 目标 |
 
 顺带修复：lab7 用来测试缓冲和位图的 12 个系统调用（23~34）原来对所有程序开放，用户程序可以用 `free_block(0)` 让内核 panic、释放正在使用的块破坏文件系统，或者拿到内核 buffer 的地址；它们还会绕过日志直接写盘。现在只在 `make run TEST=1~7` 时注册，正常系统中调用它们返回 -1。
 

@@ -275,7 +275,7 @@ all checks passed
 | `src/kernel/trap/trap_user.c` | 把线程自己的 `tf_va` 交给 trampoline |
 | `src/user/lib/thread.c` | `thread_create/join/self`、`mutex_t`、`cond_t` |
 | `src/user/test/test_18.c` | 测试 |
-| `Makefile` | 用户库加入 `thread.c`；对照开关 `NO_SHOOTDOWN=1` |
+| `mk/user.mk`、`mk/options.mk` | 用户库加入 `thread.c`；对照开关 `NO_SHOOTDOWN=1` |
 
 ## 12.11 限制
 
