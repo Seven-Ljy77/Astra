@@ -54,11 +54,58 @@ make clean    # 切换编译选项之前先执行
 ## 目录结构
 
 ```
-src/kernel/     内核: C 与汇编按模块分目录, rust/ 是 Rust 部分
-src/user/       用户程序、用户库、C 编译器、Python 解释器; sysroot/ 原样复制到磁盘
-src/mkfs/       在宿主机上生成和检查磁盘映像的工具
-mk/  scripts/   Makefile 的各部分; 测试与演示脚本
-docs/           设计文档
+Astra/
+├── README.md                本文件
+├── LICENSE                  源码许可证 (GNU GPL v2)
+├── CLAUDE.md                AI 编程工具在本仓库中遵守的协作说明
+├── Makefile                 构建入口：编译、链接、生成磁盘映像
+├── common.mk                工具链与编译选项
+├── mk/                      Makefile 的各部分
+│   ├── options.mk           构建选项 (PROG、TEST、RUST、FSLOG 等)
+│   ├── user.mk              用户程序与磁盘布局
+│   ├── qemu.mk              QEMU 的启动参数
+│   └── test.mk              测试与演示命令
+├── kernel.ld                内核的链接脚本
+├── user.ld、user_test.ld    用户程序的链接脚本
+├── registers.xml、.gdbinit.tmpl-riscv    gdb 调试配置
+├── .github/workflows/       GitHub Actions 持续集成
+├── docs/                    设计文档
+│   ├── README.md            文档索引与阅读顺序
+│   ├── *.md                 设计总览、架构、课程实验、测试、教学、披露说明等
+│   ├── extensions/          拓展改造，每章一个文件
+│   └── images/              架构图与功能演示的截图
+├── scripts/                 回归测试、断电实验、按键测试与功能演示脚本
+│   └── expected/            lab7、lab8 自测的标准输出
+└── src/
+    ├── kernel/              内核
+    │   ├── main.c           各模块的初始化
+    │   ├── boot/            启动代码
+    │   ├── arch/            寄存器访问、SBI 调用
+    │   ├── lock/            自旋锁、睡眠锁
+    │   ├── lib/             串口、控制台、伪终端、printf、panic
+    │   ├── mem/             物理页、页表、写时复制与缺页处理、mmap
+    │   ├── trap/            trampoline、中断与异常处理、PLIC、时钟
+    │   ├── proc/            进程、线程、调度、信号、exec
+    │   ├── syscall/         系统调用的参数检查与分发
+    │   ├── fs/              磁盘驱动、块缓冲、日志、inode、目录、文件、管道
+    │   ├── net/             网卡驱动、套接字与内核其他部分的连接
+    │   └── rust/            全部 Rust 代码：ELF 解析、网络协议栈 (RUST=0 时不编译)
+    ├── user/                用户态
+    │   ├── initcode.c       第一个用户程序，启动 shell
+    │   ├── lib/             用户库：系统调用封装、线程、域名查询、HTTP、网页终端
+    │   ├── bin/             基本命令，装到 /bin：sh、ls、cat、ps 等
+    │   ├── sbin/            系统管理程序，装到 /sbin：ifconfig、update
+    │   ├── usr.bin/         应用程序，装到 /usr/bin：vim、ping、wget、httpd、code 等
+    │   ├── gcc/             C 编译器，装到 /usr/bin/gcc
+    │   ├── python/          Python 解释器，装到 /usr/bin/python
+    │   ├── test/            测试程序，装到 /test：test_1 ~ test_24 等
+    │   └── sysroot/         原样复制到磁盘的文件，目录结构与磁盘相同
+    │       ├── home/demo/   C 与 Python 示例程序
+    │       ├── usr/include/ C 头文件
+    │       ├── usr/lib/     C 库、数学库、Python 标准库
+    │       ├── usr/share/   网页编辑器的页面
+    │       └── test/        C 编译器与 Python 解释器的测试用例
+    └── mkfs/                宿主机工具：生成磁盘映像 (mkfs)、检查一致性 (fsck)
 ```
 
 ## 许可

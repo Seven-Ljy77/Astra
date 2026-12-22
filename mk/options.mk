@@ -58,10 +58,11 @@ ifneq ($(filter 4 5 6 7,$(TEST)),)
 CFLAGS += -DFS_SELFTEST
 endif
 
-# Rust模块 (Astra拓展, 源码在src/kernel/rust)
+# RUST: 是否编译内核中的全部Rust代码 (Astra拓展, 源码在src/kernel/rust: ELF解析和网络协议栈)
 # cargo把它编译成no_std静态库libastra_rs.a, 与C的目标文件一起链接进kernel.elf
 #   make run           默认RUST=1, 需要Rust工具链和riscv64gc-unknown-none-elf目标
-#   make run RUST=0    不编译Rust, 内核完全由C构成 (没有Rust工具链的环境可以用它)
+#   make run RUST=0    不编译任何Rust代码 (没有Rust工具链的环境可以用它):
+#                      ELF解析改用C版本; 网络协议栈没有C版本, 所以没有网络
 RUST ?= 1
 # rustup默认把cargo装在~/.cargo/bin, 非交互shell的PATH里可能没有它
 CARGO ?= $(shell command -v cargo 2>/dev/null || echo $(HOME)/.cargo/bin/cargo)

@@ -40,7 +40,7 @@ make clean && make run PROG=test_8 SCHED=rr
 
 | 参数 | 默认值 | 改成 | 改后的效果 | 说明 |
 | --- | --- | --- | --- | --- |
-| `RUST` | `1` | `0` | 不编译 Rust 模块：ELF 解析改用 C 版本，没有网络 | [第 5 章](extensions/05-rust-build.md)、[第 6 章](extensions/06-rust-elf.md) |
+| `RUST` | `1` | `0` | 不编译任何 Rust 代码：ELF 解析改用 C 版本；网络协议栈没有 C 版本，所以没有网络 | [第 5 章](extensions/05-rust-build.md)、[第 6 章](extensions/06-rust-elf.md) |
 | `FSLOG` | `1` | `0` | 文件系统不用日志，每次修改直接写盘 | [第 9 章](extensions/09-fs-log.md) |
 | `SCHED` | 不设置（MLFQ） | `rr` | 使用轮转调度 | [第 3 章](extensions/03-mlfq.md) |
 | `EAGER_FORK` | 不设置（写时复制） | `1` | `fork` 立即复制全部页面 | [第 1 章](extensions/01-cow-lazy.md) |
@@ -49,7 +49,7 @@ make clean && make run PROG=test_8 SCHED=rr
 
 ### 网络（启动参数）
 
-详见[第 15 章](extensions/15-network.md)。
+详见[第 15 章](extensions/15-network.md)。只想去掉网卡、保留 Rust 的 ELF 解析时用 `NET=0`，不要用 `RUST=0`。
 
 | 参数 | 默认值 | 可以取的值 | 作用 |
 | --- | --- | --- | --- |

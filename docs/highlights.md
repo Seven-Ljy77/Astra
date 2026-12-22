@@ -19,7 +19,7 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
    | --- | --- |
    | `EAGER_FORK=1` | fork 立即复制 |
    | `SCHED=rr` | 轮转调度 |
-   | `RUST=0` | C 版 ELF 解析 |
+   | `RUST=0` | 不编译任何 Rust 代码：ELF 解析改用 C 版，没有网络 |
    | `FSLOG=0` | 不写日志、直接写盘 |
    | `NO_SHOOTDOWN=1` | 不刷新其他核的 TLB |
    | `NO_BORROW=1` | 磁盘缓冲区不向用户区借页 |

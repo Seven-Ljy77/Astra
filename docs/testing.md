@@ -9,7 +9,7 @@ Astra 的内核与用户程序测试运行在 QEMU 里，另有宿主机上的�
 | 命令 | 内容 | 判断标准 | 本机耗时（参考） |
 | --- | --- | --- | --- |
 | `make test` | 依次构建并运行 `/test/test_1` ~ `test_24`（自动包含 `src/user/test` 下全部的 `test_N.c`） | initcode 打印 `test sucess` | 165 秒 |
-| `make test RUST=0` | 同上，内核不含 Rust 模块 | 同上；`test_10` 的预期失败见下文 | 152 秒 |
+| `make test RUST=0` | 同上，内核不含任何 Rust 代码（ELF 解析用 C 版，没有网络，跳过 `test_22`） | 同上；`test_10` 的预期失败见下文 | 152 秒 |
 | `make test FSLOG=0` | 同上，文件系统不使用日志 | 同上 | 165 秒 |
 | `make labtest` | lab7/lab8 的测试 `make run TEST=1~7` | 输出与 `scripts/expected/lab_N.txt` 一致 | 57 秒 |
 | `make crashtest` | 断电实验（拓展九），每隔 5 次写盘取一个断电点 | 每个断电点重启后都处于完整状态，两次 `fsck` 都是 `CLEAN` | 55 秒 |

@@ -50,7 +50,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 | 日志的写盘次数 | `make run`，在 shell 中运行 `fsbench`；再加 `FSLOG=0` | 每项工作负载的写盘次数与耗时 | 写 1MB 文件：日志 550 次、直接写盘 1276 次（[第 9 章](extensions/09-fs-log.md)） |
 | 磁盘缓冲区借用户页 | `make run`，在 shell 中运行 `fsbench`；再加 `NO_BORROW=1` | 最后一项 `read an 8MB file twice` | 不借页要读盘约 4100 次，借页后 0 次（[第 10 章](extensions/10-oom.md)） |
 | TLB 一致性 | `make run PROG=test_18`，再加 `NO_SHOOTDOWN=1`，多运行几次 | 第 7 项检查与内核输出 | 刷新时总能通过；不刷新时会出现写入已释放页面（第 7 项失败），甚至内核空闲链表被破坏而 panic（[第 12 章](extensions/12-threads.md)） |
-| 输入校验 | `make run PROG=test_10`，再加 `RUST=0` | 18 个畸形 ELF 用例 | Rust 版全部拒绝；C 版有 6 个用例处理不当（[第 6 章](extensions/06-rust-elf.md)） |
+| 输入校验 | `make run PROG=test_10`，再加 `RUST=0` | 18 个畸形 ELF 用例 | Rust 版全部拒绝；C 版有 6 个用例处理不当（[第 6 章](extensions/06-rust-elf.md)）。`RUST=0` 会去掉全部 Rust 代码，所以同时没有网络 |
 | 竞争条件 | `make run PROG=test_18` | "without a mutex" 一行 | 4 个线程各加 100 万次，不加锁只保留约一半，且每次不同（[第 12 章](extensions/12-threads.md)） |
 | 并行 | `make run PROG=test_18` | "one thread / two threads" 一行 | 两个线程约用一半时间：QEMU 的两个核由宿主机的两个线程模拟 |
 
