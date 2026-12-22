@@ -17,8 +17,8 @@
  *     把控制台的前台进程组设为它, Ctrl-C的SIGINT只发给这个组; shell自己忽略SIGINT, 后台任务不在前台组里
  *   - 作业控制 (Astra拓展十一): Ctrl-Z让前台任务停止(SIGTSTP), 它进入任务表; fg把任务放回前台并让它继续,
  *     bg让它在后台继续; 后台任务读控制台时被SIGTTIN停止; jobs显示Running/Stopped, +表示当前任务
- *   - 从标准输入逐行读取命令 (Ctrl-D退出), 所以也可以用 sh < script 批量执行
- *   - sh -s: 同样从标准输入读取命令, 但是给程序使用 (astracode的run_command): 不显示提示符、不改动终端的模式和
+ *   - 从标准输入逐行读取命令 (Ctrl-D退出)
+ *   - sh < script (标准输入是文件) 或 sh -s: 批量执行, 也供程序使用 (astracode的run_command): 不显示提示符、不改动终端的模式和
  *     前台进程组, 所有命令留在调用者安排的进程组里, 退出码是最后一条命令的退出码
  */
 #include "help.h"
@@ -744,7 +744,8 @@ static int run_line(int ncmd)
 			if (!script)
 				sys_setpgid(0, pgid);
 			signal(SIGINT, SIG_DFL);
-			signal(SIGTSTP, SIG_DFL);
+			if (!script) // 没有人能恢复被停止的命令, 保持调用者的设置
+				signal(SIGTSTP, SIG_DFL);
 			signal(SIGTTIN, SIG_DFL);
 			/* 后台任务不能和shell抢键盘输入: 第一个阶段的标准输入改为/dev/null */
 			if (background && i == 0 && cmds[0].in_file == NULL) {
@@ -956,7 +957,8 @@ static int run_input(void)
 
 void main(int argc, char *argv[])
 {
-	if (argc > 1 && strcmp(argv[1], "-s") == 0) {
+	file_stat_t st;
+	if ((argc > 1 && strcmp(argv[1], "-s") == 0) || (sys_fstat(STDIN, &st) == 0 && st.type == TYPE_DATA)) {
 		int status = 0;
 		script = 1;
 		while (read_script_line())

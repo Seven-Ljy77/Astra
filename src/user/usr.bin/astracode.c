@@ -922,6 +922,8 @@ static int allow(char *what, int more)
 		answer = !cancelled;
 		goto done;
 	}
+	while (sys_cons_wait(0) > 0 && getch() >= 0) // 询问之前按下的键不算
+		;
 	put(ORANGE "  ");
 	put(what);
 	put(RESET " " BOLD "y" RESET " yes  " BOLD "n" RESET " no  " BOLD "esc" RESET " stop");
@@ -933,6 +935,9 @@ static int allow(char *what, int more)
 		int c = getkey();
 		if (resized)
 			query_size();
+		/* 命令运行时终端是行模式, 那时按下的键现在才和这个键一起到达: 只认最后一个 */
+		if (sys_cons_wait(0) > 0)
+			continue;
 		if (c == 'y' || c == 'Y')
 			answer = 1;
 		else if (c == 'n' || c == 'N')

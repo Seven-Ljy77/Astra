@@ -49,10 +49,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         if not 0 < length <= MAX_BODY:
             raise ValueError("bad Content-Length")
+        data = self.rfile.read(length)              # 先读完再检查: 没有读完就关闭连接, 对方可能收不到错误说明
         base = self.headers.get("X-Base-URL", "")
         if not base.startswith(("https://", "http://")):
             raise ValueError("BASE_URL must start with https:// or http://")
-        request = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=self.rfile.read(length), headers={
+        request = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=data, headers={
             "Content-Type": "application/json",
             "Authorization": self.headers.get("Authorization", ""),
             "User-Agent": "astracode",

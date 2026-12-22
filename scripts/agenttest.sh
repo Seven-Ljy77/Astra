@@ -108,6 +108,26 @@ ask 'limit'
 expect "a command with a time limit" 'Run this command\?'
 type_text y
 expect "the time limit ends it" 'LIMIT<\[timed out\]>'
+ask 'late'
+expect "ask before the first command" 'Run this command\?'
+type_text y
+expect "it is running" 'Running'
+qemu_send y     # 运行期间多按了一次 y, 不能算作同意下一条
+expect "ask before the second command" 'echo ran.*Run this command\?'
+type_text n
+expect "an early y does not approve the next command" 'declined.*LATE<'
+ask 'ctrlz'
+expect "two commands" 'Run this command\?'
+type_text y
+expect "the first is running" 'Running'
+type_text $'\x1a'; sleep 1
+absent "Ctrl-Z does not stop it" 'Stopped|next'
+type_text $'\x03'
+expect "Ctrl-C does" 'interrupted by the user.*tokens'
+ask 'nested'
+expect "a script run by sh" 'Run this command\?'
+type_text y
+expect "the time limit also ends the script" 'NESTED<\[timed out\]>'
 ask 'back'
 expect "a background process" 'Run this command\?'
 type_text y
@@ -135,6 +155,14 @@ ask '/clear'
 expect "/clear" 'coding assistant.* 0 tokens'
 ask 'fresh'
 expect "the old conversation is gone" 'ECHO<fresh> users=1'
+# BASE_URL 写错时要说明原因; 正文较长, 代理必须读完再回答
+if python3 -I - "$proxy" <<'P'
+import http.client, sys
+c = http.client.HTTPConnection("127.0.0.1", int(sys.argv[1]), timeout=10)
+c.request("POST", "/chat/completions", b"x" * 3000000, {"X-Base-URL": "api.example.com"})
+sys.exit(b"BASE_URL must start with" not in c.getresponse().read())
+P
+then echo "[ ok ] a wrong BASE_URL is explained"; else echo "[FAIL] a wrong BASE_URL is explained"; fails=$((fails + 1)); fi
 kill "${pids[1]}"; wait "${pids[1]}" 2>/dev/null
 ask 'anyone'
 expect "without the proxy: how to start it" 'cannot reach the proxy.*make proxy'
@@ -147,7 +175,7 @@ expect "no process is left behind" 'PID.*sh.*ps.*/home \$ '
 absent "no sleep is left" 'sleep'
 ask 'ls /home'
 expect "no temporary file is left" 't\.c'
-absent "really none" 'astracode\.tmp|no\.txt'
+absent "really none" 'astracode\.tmp|no\.txt|late\.txt'
 ask 'echo -n > /etc/astracode.conf'
 ask 'astracode'
 expect "an empty configuration says what is missing" 'missing: BASE_URL API_KEY MODEL.*vim /etc/astracode.conf'
