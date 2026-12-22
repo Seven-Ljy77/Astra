@@ -1,4 +1,4 @@
-> [← 上一章](17-code.md) · [文档索引](../README.md)
+> [← 上一章](17-code.md) · [文档索引](../README.md) · [下一章 →](19-astracode.md)
 
 # 18 伪终端与网页终端
 
@@ -159,4 +159,4 @@ code (监听)
 
 ---
 
-> [← 上一章](17-code.md) · [文档索引](../README.md)
+> [← 上一章](17-code.md) · [文档索引](../README.md) · [下一章 →](19-astracode.md)

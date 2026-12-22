@@ -3,7 +3,7 @@
 > [文档索引](README.md)
 
 本文集中说明比赛要求披露的内容：哪些是基础版本、哪些是本项目的增量贡献、借鉴了哪些来源、如何使用了 AI 工具。
-各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions/](README.md#拓展改造)（拓展一~拓展十三、拓展十五~拓展十八，每章一个文件）；模块之间的整体关系见 [architecture.md](architecture.md)；整体思路、重点与创新点、功能与性能测试的汇总见 [highlights.md](highlights.md)；教学用法见 [teaching.md](teaching.md)。
+各部分的设计细节与测试数据分别见 [labs.md](labs.md)（lab1~lab9）与 [extensions/](README.md#拓展改造)（拓展一~拓展十三、拓展十五~拓展十九，每章一个文件）；模块之间的整体关系见 [architecture.md](architecture.md)；整体思路、重点与创新点、功能与性能测试的汇总见 [highlights.md](highlights.md)；教学用法见 [teaching.md](teaching.md)。
 
 ## 1 基础版本
 
@@ -88,13 +88,14 @@
 | [十六 Python 解释器](extensions/16-python.md) | 从零编写的 `/usr/bin/python`：语法分析、字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数、用 Python 写的标准库；同一份源码可以在宿主机上与 CPython 对比 | `test_23`、`make python-check` |
 | [十七 浏览器编辑器](extensions/17-code.md) | `/usr/bin/code` 和它的编辑页面：在浏览器里编辑 Astra 的文件，启动时可以指定工作目录，只能修改目录内的内容；活动栏、深浅主题、可调宽度的布局与图标都是自己编写的；保存使用原子改名与校验和；与 `httpd` 共用 `http.c` | `make codetest` |
 | [十八 伪终端与网页终端](extensions/18-pty-terminal.md) | 终端状态改为每个终端一份，增加伪终端与控制终端，挂断时发 `SIGHUP`；`code` 增加 WebSocket 终端，页面里的终端模拟器自己编写；`vim` 按窗口大小显示 | `test_24`、`make codetest` |
+| [十九 编程助手](extensions/19-astracode.md) | `/usr/bin/astracode`：终端里的 AI 编程助手，对话循环、文件与命令工具、JSON 处理和支持中文的输入界面都是自己编写的；修改文件和运行命令前征求同意；`sh -s` 非交互模式；宿主机代理负责 HTTPS | `make agenttest` |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest / jobtest` 一条命令完成回归、lab 测试的标准输出比对、断电实验与按键测试；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
-各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~13、15~18 章，汇总见 [highlights.md](highlights.md)。
+各拓展的设计与测试数据见 [extensions/](README.md#拓展改造) 下的第 1~13、15~19 章，汇总见 [highlights.md](highlights.md)。
 
 ### 2.3 回归测试
 
-每次较大的改动之后跑一轮完整回归。现在这些步骤都由脚本完成（`make test`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`、`make nettest`、`make codetest`，见 [testing.md](testing.md)），并在 GitHub Actions 上随每次推送自动运行：
+每次较大的改动之后跑一轮完整回归。现在这些步骤都由脚本完成（`make test`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`、`make nettest`、`make codetest`、`make agenttest`，见 [testing.md](testing.md)），并在 GitHub Actions 上随每次推送自动运行：
 
 - `test_1` ~ `test_24` 在默认、`RUST=0`、`FSLOG=0` 三种构建下全部通过。例外有两个：`RUST=0` 没有网络协议栈，跳过 `test_22`；`RUST=0` 下的 `test_10`：有 6 个 FAIL，这是 C 解析器不做的格式检查，属于预期结果，见[第 6 章](extensions/06-rust-elf.md)。
 - lab7/lab8 的测试 `TEST=1~7` 的输出与保存的标准输出一致，标准输出与加日志之前的版本一致。
@@ -121,18 +122,19 @@
 | Python 3.10 语言与标准库文档 | Python 解释器的行为（拓展十六），以 CPython 3.10 的输出为准 | 公开文档，代码自行编写 |
 | RFC 9110、VS Code 的 Dark Modern 外观 | `ETag`/`If-Match` 的用法；编辑页面的配色与布局风格（拓展十七） | 只参考外观与语义，没有使用其代码或图标 |
 | RFC 6455、RFC 3174、ECMA-48 与 xterm 控制序列、pty(7) | WebSocket、SHA-1、转义序列与伪终端语义（拓展十八） | 公开规范，代码自行编写 |
+| DeepSeek 与 OpenAI 的 Chat Completions 文档、RFC 8259、Claude Code 的命令行界面 | 模型接口、JSON 语法；编程助手的界面风格（拓展十九） | 公开文档；只参考外观，没有使用其代码 |
 
 - 每一项具体借鉴了什么，见[第 14 章"引用说明"](extensions/14-references.md)。
 
 ### 3.1 源码中的标注
 
-每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 190 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
+每个源码文件（`.c`、`.h`、`.S`、`.rs`、链接脚本，共 193 个；不含 `src/user/sysroot/` 中给 Astra 自带编译器使用的 C 库与示例）开头都有一段"来源"说明，分三种：
 
 | 种类 | 文件头写法 | 文件 |
 | --- | --- | --- |
 | 课程框架，基本保持原样 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。本项目基本保持原样。` | 下表中与框架相同的行 ≥ 90% 的文件；`test_1~4.c` 注明"教师提供的测试程序，原样保留" |
 | 课程框架，由本项目完成与拓展 | `来源: ECNU-OSLAB-2026 课程框架（labN 引入），GPL v2。框架给出了接口、数据结构与部分实现；标为 TODO 的部分由本项目在完成实验时实现，之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。` | 其余框架文件 |
-| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 116 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`pty.c`、`thread.c`、`fpu.S`、`panic.c`、`net/`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`python/`、`test_5` ~ `test_24` |
+| 本项目原创 | `来源: 本项目原创，<所属拓展>。GPL v2。参考: <借鉴的资料>。` | 框架中没有的 119 个文件：新增的内核文件（`log.c`、`pipe.c`、`selftest.c`、`mm.c`、`sched.c`、`signal.c`、`pty.c`、`thread.c`、`fpu.S`、`panic.c`、`net/`）、`rust/`、`fsck.c`、用户态工具、`gcc/`、`python/`、`test_5` ~ `test_24` |
 
 设计上沿用 MIT xv6 的文件（`trampoline.S`、`swtch.S`、`spinlock.c`、`sleeplock.c`、`virtio.c`）以及 `sdio.c`，在文件头另外注明。`src/user/sysroot/` 下的头文件、C 库与示例程序全部为本项目原创（拓展八）。`Makefile`、`common.mk`、`registers.xml` 来自课程框架，文件头已注明；`Makefile` 增加了 Rust 链接、回归测试、对照开关等目标，并按内容拆分到 `mk/` 下的几个文件。`scripts/`、`asmcheck.sh`、`floatcheck.sh`、CI 配置与 Rust 的三个配置文件为本项目原创，同样在文件头注明。
 
@@ -279,6 +281,9 @@
   - 拓展十五：virtio 网卡驱动、Rust 协议栈与单元测试、套接字系统调用、域名查询、`ping`、`nslookup`、`tftp`、`wget`、`httpd`、`nc`、`ifconfig`。
   - 第四轮审查中 AI 通读内核代码，找出 3 项进程管理的缺陷并在 QEMU 中复现；作者决定先修这 3 项，AI 实现修正与测试并更新文档（第 2.1 节）。
   - 作者确定磁盘目录布局与演示的场景、命令和形式，AI 据此整理目录、拆分 Makefile、编写演示脚本 `scripts/demo.py` 与 [demo.md](demo.md) 初稿，截图由作者完成。
+- **编程助手阶段**（拓展十九，使用 Claude Code）：
+  - 作者提出增加 AI 编程助手，确定程序名、文件位置、配置文件的形式（仿照 `.env` 与 `.env.example`）、对话记录不做压缩、保留运行命令的工具，以及界面参考 Claude Code；
+  - AI 核实可行性并提出由宿主机代理转为 HTTPS 的方案，作者确认后，AI 实现程序、代理、自动测试与第 19 章初稿。
 
 ### 4.3 如何保证结果可信
 

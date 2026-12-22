@@ -18,6 +18,7 @@ Astra 的内核与用户程序测试运行在 QEMU 里，另有宿主机上的�
 | `make panictest` | 用 `PANIC_TEST=1` 构建，触发四种内核 panic（普通、内核非法访问、持有 `printf` 锁、另一个核正在等锁） | 打印原因与调用栈，没有递归，之后没有任何输出 | 14 秒 |
 | `make nettest` | 宿主机与 Astra 用 HTTP 互传文件（拓展十五）；需要 `python3` 和 `curl` | 18 项都通过，文件内容一致 | 8 秒 |
 | `make codetest` | 浏览器编辑器 `code` 的服务端与网页终端（拓展十七、十八）；需要 `python3` 和 `curl` | 69 项都通过 | 33 秒 |
+| `make agenttest` | 编程助手 `astracode`（拓展十九），使用假的模型服务，不需要密钥和联网；需要 `python3` | 47 项都通过 | 17 秒（2026-12-22） |
 | `make demo` | 功能演示（[demo.md](demo.md)）：依次输入 9 个场景的命令；需要 `python3` | 每条命令的输出符合预期；连不上公网时跳过公网部分 | 见下 |
 | `make gcc-asmcheck` | 在宿主机上比较 `/usr/bin/gcc` 的汇编器与 GNU as 生成的代码段（拓展八） | 逐字节一致 | 未单独计时 |
 | `make libm-check` | 在宿主机上把 C 库的浮点输入输出和数学函数与 glibc 比较（拓展八） | 输出逐字节一致，误差不超过 1 ulp | 8 秒 |
@@ -43,6 +44,7 @@ Astra 的内核与用户程序测试运行在 QEMU 里，另有宿主机上的�
 | `scripts/nettest.sh` | 宿主机与 Astra 之间的 TCP 测试，见[第 15 章 15.7 节](extensions/15-network.md) |
 | `scripts/codetest.sh` | 浏览器编辑器的服务端测试，见[第 17 章 17.5 节](extensions/17-code.md) |
 | `scripts/wsterm.py` | 网页终端的测试客户端（WebSocket），由 `codetest.sh` 运行，见[第 18 章 18.7 节](extensions/18-pty-terminal.md) |
+| `scripts/agenttest.sh`、`scripts/agent_mock.py` | 编程助手的测试与假的模型服务，见[第 19 章 19.6 节](extensions/19-astracode.md) |
 | `scripts/demo.py` | 功能演示，由 `make demo` 运行；它使用单独的 `target/demo*` 目录，不执行 `make clean` |
 | `scripts/fullcheck.sh` | 依次运行上面全部测试（与 CI 相同），每组一行结果 |
 | `scripts/pycheck.sh` | 在宿主机上检查 Python 解释器；`--update` 用 CPython 3.10 重新生成预期输出 |
@@ -70,7 +72,7 @@ lab7/lab8 的测试（`TEST=1~7`）是课程框架提供的，它们不打印"�
 `.github/workflows/test.yml`：每次推送 `main` 分支、提交 PR 或手动触发时，在 GitHub 的 Ubuntu 22.04 机器上运行。
 
 - 安装 `gcc-riscv64-linux-gnu`、`qemu-system-misc`（Ubuntu 22.04 中是 QEMU 6.2，本机开发用的是 5.1）、`opensbi`，以及 Rust stable 与 `riscv64gc-unknown-none-elf` 目标；
-- 分成 11 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`、`make nettest`、`make codetest`、`make demo`，以及只在宿主机上运行的 `make gcc-asmcheck`、`make libm-check`、`make python-check` 和 `cargo test`；
+- 分成 12 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`、`make nettest`、`make codetest`、`make agenttest`、`make demo`，以及只在宿主机上运行的 `make gcc-asmcheck`、`make libm-check`、`make python-check` 和 `cargo test`；
 - 每个任务的 `test-logs/`（`make demo` 是它的完整记录）作为 artifact 上传，失败时可以在 Actions 页面下载查看串口输出。
 
 CI 只放在 GitHub 上。比赛平台的 GitLab 用于提交与评测，仓库里没有 `.gitlab-ci.yml`，推送到那里不会触发任何流水线。

@@ -60,11 +60,12 @@ flowchart TB
 | `src/kernel/fs` | 磁盘驱动、块缓冲、日志、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `log.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二/九/十/十三 |
 | `src/kernel/net` | 网卡驱动、套接字与内核其他部分的连接 | `virtio_net.c` `net.c` | 拓展十五 |
 | `src/kernel/rust` | Rust 部分：ELF 解析、网络协议栈、输出与 panic 桥接 | `src/elf.rs` `src/net/` `src/console.rs` | 拓展五/六/十五 |
-| `src/user` | initcode、公共代码（`lib/`）、装到磁盘 `/bin` `/sbin` `/usr/bin` `/test` 的程序（`bin/` `sbin/` `usr.bin/` `test/`） | `initcode.c` `lib/syscall.c` `lib/thread.c` `bin/sh.c` `usr.bin/vim.c` `test/test_*.c` | lab4 起、拓展二/四/七/九/十一/十二/十五/十七/十八 |
+| `src/user` | initcode、公共代码（`lib/`）、装到磁盘 `/bin` `/sbin` `/usr/bin` `/test` 的程序（`bin/` `sbin/` `usr.bin/` `test/`） | `initcode.c` `lib/syscall.c` `lib/thread.c` `bin/sh.c` `usr.bin/vim.c` `test/test_*.c` | lab4 起、拓展二/四/七/九/十一/十二/十五/十七/十八/十九 |
 | `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `float.c` `asm.c` `elf.c` | 拓展八 |
 | `src/user/python` | Python 解释器：语法分析、字节码虚拟机、对象与内置函数、垃圾回收 | `parse.c` `compile.c` `vm.c` `object.c` `gc.c` | 拓展十六 |
-| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、网页编辑器的页面、编译器与解释器的测试 | `usr/include/` `usr/lib/libc.c` `usr/lib/libm.c` `usr/lib/python/` `usr/share/code/` `home/demo/` `test/gcctest/` `test/pytest/` | 拓展八/十六/十七/十八 |
+| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、网页编辑器的页面、`astracode` 的配置模板、编译器与解释器的测试 | `usr/include/` `usr/lib/libc.c` `usr/lib/libm.c` `usr/lib/python/` `usr/share/code/` `etc/` `home/demo/` `test/gcctest/` `test/pytest/` | 拓展八/十六/十七/十八/十九 |
 | `src/mkfs` | 在宿主机上生成磁盘映像；检查磁盘一致性 | `mkfs.c` `fsck.c` | lab7 起、拓展二/八/九 |
+| `tools` | 宿主机上的代理，把 `astracode` 的 HTTP 请求转成 HTTPS；不放进磁盘映像 | `astracode_proxy.py` | 拓展十九 |
 
 ## 2 启动流程
 

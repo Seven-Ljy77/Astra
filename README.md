@@ -2,7 +2,7 @@
 
 Astra 是一个面向 RISC-V（RV64GC，Sv39）的教学操作系统内核，使用 C、RISC-V 汇编与 Rust 编写，在 QEMU `virt` 机器上以 2 核运行。
 
-它起源于华东师范大学操作系统课程（ECNU-OSLAB-2026）的 9 次实验，设计参考 MIT xv6。完成实验后的内核是基础版本（git tag `base-lab9`），在此之上又做了 17 项拓展：内存、调度、文件系统、进程与线程、网络，以及能在系统里直接编写和运行程序的用户环境。
+它起源于华东师范大学操作系统课程（ECNU-OSLAB-2026）的 9 次实验，设计参考 MIT xv6。完成实验后的内核是基础版本（git tag `base-lab9`），在此之上又做了 18 项拓展：内存、调度、文件系统、进程与线程、网络，以及能在系统里直接编写和运行程序的用户环境。
 
 本项目参加「2026 全国大学生计算机系统能力大赛·操作系统设计赛（华东区域赛）」OS 原理赛道，内核实现方向。
 
@@ -21,7 +21,7 @@ Astra 是一个面向 RISC-V（RV64GC，Sv39）的教学操作系统内核，使
 | 文件系统 | 日志与断电恢复、多块目录、原子改名 | [第 9 章](docs/extensions/09-fs-log.md)、[第 13 章](docs/extensions/13-fs-semantics.md) |
 | 网络 | virtio 网卡驱动，用 Rust 编写的 TCP/IP 协议栈，套接字 | [第 15 章](docs/extensions/15-network.md) |
 | Rust | 与 C 链接进同一个内核，用于 ELF 解析和网络协议栈 | [第 5 章](docs/extensions/05-rust-build.md)、[第 6 章](docs/extensions/06-rust-elf.md) |
-| 用户环境 | shell 与常用工具、进程管理命令、C 编译器、Python 解释器、浏览器里的代码编辑器与终端 | [第 2 章](docs/extensions/02-pipe-shell.md)、[第 4 章](docs/extensions/04-proc-mgmt.md)、[第 8 章](docs/extensions/08-gcc.md)、[第 16 章](docs/extensions/16-python.md)、[第 17 章](docs/extensions/17-code.md) |
+| 用户环境 | shell 与常用工具、进程管理命令、C 编译器、Python 解释器、浏览器里的代码编辑器与终端、AI 编程助手 | [第 2 章](docs/extensions/02-pipe-shell.md)、[第 4 章](docs/extensions/04-proc-mgmt.md)、[第 8 章](docs/extensions/08-gcc.md)、[第 16 章](docs/extensions/16-python.md)、[第 17 章](docs/extensions/17-code.md)、[第 19 章](docs/extensions/19-astracode.md) |
 
 实际运行的效果与截图见 [功能演示](docs/demo.md)。
 
@@ -76,6 +76,7 @@ Astra/
 │   └── images/              架构图与功能演示的截图
 ├── scripts/                 回归测试、断电实验、按键测试与功能演示脚本
 │   └── expected/            lab7、lab8 自测的标准输出
+├── tools/                   astracode 在宿主机上的代理 (没有 TLS 时的临时策略)
 └── src/
     ├── kernel/              内核
     │   ├── main.c           各模块的初始化
@@ -92,14 +93,15 @@ Astra/
     │   └── rust/            全部 Rust 代码：ELF 解析、网络协议栈 (RUST=0 时不编译)
     ├── user/                用户态
     │   ├── initcode.c       第一个用户程序，启动 shell
-    │   ├── lib/             用户库：系统调用封装、线程、域名查询、HTTP、网页终端
+    │   ├── lib/             用户库：系统调用封装、线程、域名查询、HTTP、JSON、网页终端
     │   ├── bin/             基本命令，装到 /bin：sh、ls、cat、ps 等
     │   ├── sbin/            系统管理程序，装到 /sbin：ifconfig、update
-    │   ├── usr.bin/         应用程序，装到 /usr/bin：vim、ping、wget、httpd、code 等
+    │   ├── usr.bin/         应用程序，装到 /usr/bin：vim、ping、wget、httpd、code、astracode 等
     │   ├── gcc/             C 编译器，装到 /usr/bin/gcc
     │   ├── python/          Python 解释器，装到 /usr/bin/python
     │   ├── test/            测试程序，装到 /test：test_1 ~ test_24 等
     │   └── sysroot/         原样复制到磁盘的文件，目录结构与磁盘相同
+    │       ├── etc/         astracode 的配置模板
     │       ├── home/demo/   C 与 Python 示例程序
     │       ├── usr/include/ C 头文件
     │       ├── usr/lib/     C 库、数学库、Python 标准库

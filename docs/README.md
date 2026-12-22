@@ -76,6 +76,7 @@ docs/
 | [16 Python 解释器](extensions/16-python.md) | 从零编写的 `/usr/bin/python`：字节码虚拟机、垃圾回收、任意精度整数、正确舍入的浮点数；用 Python 写的标准库 | `src/user/python/` `src/user/sysroot/usr/lib/python/` | — | `test_23`、`make python-check`（与 CPython 逐字节对比） | — |
 | [17 浏览器编辑器](extensions/17-code.md) | `/usr/bin/code`：用宿主机的浏览器编辑 Astra 里的程序；语法高亮、自动补全、自动缩进 | `src/user/usr.bin/code.c` `src/user/lib/http.c` `src/user/sysroot/usr/share/code/` | — | `make codetest` | — |
 | [18 伪终端与网页终端](extensions/18-pty-terminal.md) | 每个终端一份状态、伪终端主从两端、控制终端与挂断；WebSocket 服务端；自己编写的网页终端模拟器 | `lib/console.c` `lib/pty.c` `src/user/lib/wsterm.c` `src/user/sysroot/usr/share/code/term.js` | 72 `openpty` 73 `ttyctl` | `test_24`、`make codetest` | — |
+| [19 编程助手](extensions/19-astracode.md) | `/usr/bin/astracode`：在终端里与 AI 对话，AI 可以读写文件、运行命令，操作前征求同意；宿主机上的 HTTPS 代理是没有 TLS 时的临时策略 | `src/user/usr.bin/astracode.c` `src/user/lib/json.c` `tools/astracode_proxy.py` | — | `make agenttest` | — |
 
 章号按开发的先后排列。按主题查阅：
 
@@ -85,7 +86,7 @@ docs/
 | 进程、线程与调度 | [3 调度器](extensions/03-mlfq.md)、[4 进程管理](extensions/04-proc-mgmt.md)、[7 信号](extensions/07-signal.md)、[11 作业控制](extensions/11-job-control.md)、[12 线程](extensions/12-threads.md)、[18 伪终端](extensions/18-pty-terminal.md) |
 | 文件系统 | [9 日志](extensions/09-fs-log.md)、[13 语义补全](extensions/13-fs-semantics.md)（缓冲区借页见 [10.5 节](extensions/10-oom.md)） |
 | 网络 | [15 网络](extensions/15-network.md) |
-| 用户态环境 | [2 管道与 shell](extensions/02-pipe-shell.md)、[8 C 编译器](extensions/08-gcc.md)、[16 Python 解释器](extensions/16-python.md)、[17 浏览器编辑器](extensions/17-code.md)、[18 网页终端](extensions/18-pty-terminal.md) |
+| 用户态环境 | [2 管道与 shell](extensions/02-pipe-shell.md)、[8 C 编译器](extensions/08-gcc.md)、[16 Python 解释器](extensions/16-python.md)、[17 浏览器编辑器](extensions/17-code.md)、[18 网页终端](extensions/18-pty-terminal.md)、[19 编程助手](extensions/19-astracode.md) |
 | Rust | [5 构建接入](extensions/05-rust-build.md)、[6 ELF 解析](extensions/06-rust-elf.md)、[15 网络协议栈](extensions/15-network.md) |
 
 对照开关是编译选项（全部参数与默认值见 [make.md](make.md)），切换前需要 `make clean`，例如 `make clean && make run PROG=test_8 SCHED=rr`。

@@ -93,6 +93,8 @@ make clean && make run PROG=test_8 SCHED=rr
 
 `make demo` 自动启动 Astra 并演示主要功能，见 [demo.md](demo.md)。`SCENE=4` 或 `SCENE="1 3 7"` 只演示指定的场景（默认全部），也可以加 `RUST=0`。它使用单独的 `target/demo*` 目录，不影响上面这些命令的磁盘，也不需要先 `make clean`；但 `make clean` 会一并删除这些目录。
 
+`make proxy` 启动 `astracode` 在宿主机上的代理，监听 127.0.0.1:8100，Ctrl-C 退出，见[第 19 章](extensions/19-astracode.md)。`make run`、`make disk` 等命令加上 `ASTRACODE_CONF=目录/astracode.conf` 可以换用另一份配置（默认 `src/user/sysroot/etc/astracode.conf`）。
+
 ## 4 常用组合
 
 | 想做什么 | 命令 |
@@ -121,6 +123,7 @@ make clean && make run PROG=test_8 SCHED=rr
 | `make panictest` | 内核 panic | — |
 | `make nettest` | 宿主机与 Astra 互传文件 | — |
 | `make codetest` | 浏览器编辑器 `code` 的服务端与网页终端 | — |
+| `make agenttest` | 编程助手 `astracode`，使用假的模型服务 | — |
 | `scripts/fullcheck.sh` | 依次运行以上全部与 `make demo`，再加下面三项检查（`gcc-asmcheck`、`libm-check`、`python-check`）、`cargo test` 以及 `RUST=0`、`FSLOG=0` 两轮回归 | — |
 
 只在宿主机上运行、不启动 QEMU 的：
