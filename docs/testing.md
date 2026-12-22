@@ -26,6 +26,7 @@ Astra 的内核与用户程序测试运行在 QEMU 里，另有宿主机上的�
 | `cargo test --target x86_64-unknown-linux-gnu`（在 `src/kernel/rust` 下） | Rust ELF 解析与网络协议栈的单元测试，在宿主机上运行（拓展六、拓展十五） | 全部通过 | 未单独计时 |
 
 - 表中耗时是 2026-12-16 在开发机（32 线程，并行编译）上跑一轮的数据；`make crashtest ALL=1` 一行是 2026-12-15 的数据，之后没有重跑。`make demo` 在终端里会模拟人的打字速度，约 82 秒（2026-12-22）；输出不是终端时没有这些停顿，快得多。
+- 2026-12-22 初赛提交前，又把表中的测试（除 `make crashtest ALL=1`）完整跑了一遍，全部通过，其中 `RUST=0` 时 `test_10` 的失败项与预期一致。
 - 只跑其中几个：`make test TESTS="9 15"`、`LABS="2 5" scripts/labtest.sh`。
 - 每个测试的完整串口输出保存在 `test-logs/` 下（已加入 `.gitignore`），失败时先看对应的 `.log`；结尾的 `summary.txt` 是汇总。
 - 这些脚本每个测试之前都会 `make clean`（`PROG`、`TEST` 等开关改变的是编译选项，make 不会自动重新编译），所以运行期间不要在同一个目录里另外构建。

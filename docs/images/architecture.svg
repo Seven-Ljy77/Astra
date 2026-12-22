@@ -11,7 +11,7 @@
 <text x="149.0" y="130" font-size="13" fill="#4a5b76" font-weight="400" text-anchor="middle">ps  kill  free  df</text>
 <rect x="274" y="60" width="218" height="84" rx="6" fill="#ffffff" stroke="#8fa3c0" stroke-width="1"/>
 <text x="383.0" y="85" font-size="15" fill="#24324a" font-weight="600" text-anchor="middle">开发工具</text>
-<text x="383.0" y="109" font-size="13" fill="#4a5b76" font-weight="400" text-anchor="middle">vim 编辑器</text>
+<text x="383.0" y="109" font-size="13" fill="#4a5b76" font-weight="400" text-anchor="middle">vim 编辑器  astracode 编程助手</text>
 <text x="383.0" y="130" font-size="13" fill="#4a5b76" font-weight="400" text-anchor="middle">gcc 编译器  python 解释器</text>
 <rect x="508" y="60" width="218" height="84" rx="6" fill="#ffffff" stroke="#8fa3c0" stroke-width="1"/>
 <text x="617.0" y="85" font-size="15" fill="#24324a" font-weight="600" text-anchor="middle">网络工具</text>
