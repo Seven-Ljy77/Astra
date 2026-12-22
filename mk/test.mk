@@ -7,7 +7,8 @@
 #   make panictest                               内核panic: 停下所有核、打印调用栈
 #   make nettest                                 宿主机与Astra之间的TCP: wget、httpd (需要python3与curl)
 #   make codetest                                浏览器编辑器code的服务端与网页终端 (同上)
-.PHONY: test labtest crashtest jobtest panictest nettest codetest
+#   make agenttest                               对话式编程助手astracode, 使用假的模型服务 (需要python3)
+.PHONY: test labtest crashtest jobtest panictest nettest codetest agenttest
 test:
 	scripts/regress.sh $(if $(filter command line,$(origin RUST)),RUST=$(RUST)) $(if $(filter command line,$(origin FSLOG)),FSLOG=$(FSLOG))
 labtest:
@@ -22,6 +23,13 @@ nettest:
 	scripts/nettest.sh
 codetest:
 	scripts/codetest.sh
+agenttest:
+	scripts/agenttest.sh
+
+# astracode的宿主机代理 (HTTP -> HTTPS): Astra还没有TLS时的临时策略, 在另一个终端里运行, Ctrl-C退出
+.PHONY: proxy
+proxy:
+	@python3 -I tools/astracode_proxy.py
 
 # 演示: 自动输入命令, 依次展示各项功能 (docs/demo.md); 使用单独的 target/demo*, 不影响 make run 的磁盘
 #   make demo [SCENE=4] [SCENE="1 3 7"]

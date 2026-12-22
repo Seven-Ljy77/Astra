@@ -103,7 +103,7 @@ run-keep: build
 	$(QEMU) $(QEMUOPTS)
 
 # 调试目标：启动带GDB调试的QEMU
-debug: $(ELFKernel) $(MKFS) $(USER_PROG_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF) .gdbinit
+debug: $(ELFKernel) $(MKFS) $(USER_PROG_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF) $(ASTRACODE_CONF) .gdbinit
 	$(MKFS) $(DISKIMG) $(MKFS_FILES)
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
 else
@@ -113,7 +113,7 @@ run run-keep debug:
 endif
 
 # 构建目标：创建输出目录并编译内核
-build: $(TARGET) $(ELFKernel) $(MKFS) $(FSCK) $(USER_PROG_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF)
+build: $(TARGET) $(ELFKernel) $(MKFS) $(FSCK) $(USER_PROG_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF) $(ASTRACODE_CONF)
 ifeq ($(PLATFORM),vf2)
 build: $(NakedKernel)
 endif

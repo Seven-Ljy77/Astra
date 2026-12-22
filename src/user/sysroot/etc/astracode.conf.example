@@ -1,0 +1,17 @@
+# astracode 的配置 (在 Astra 里是 /etc/astracode.conf), 每行一项: 键=值
+#
+# 仓库里的 astracode.conf.example 是模板; 构建磁盘时如果没有 astracode.conf, 由它复制得到。
+# 填在仓库的 src/user/sysroot/etc/astracode.conf 里, 每次 make run 都有效 (这个文件不提交到 git);
+# 在 Astra 里用 vim /etc/astracode.conf 修改, 只在这一次生成的磁盘中有效。
+#
+# 可以使用任何兼容 OpenAI Chat Completions 接口、支持工具调用的服务。以 DeepSeek 为例:
+#   BASE_URL=https://api.deepseek.com
+#   MODEL=deepseek-flash
+# 实际请求的地址是 BASE_URL 加上 /chat/completions
+
+BASE_URL=
+API_KEY=
+MODEL=
+
+# 宿主机上的代理 (make proxy), 留空时使用 http://10.0.2.2:8100
+PROXY=

@@ -14,6 +14,8 @@ USER_HTTP_OBJ = $(TARGET)/user/lib/http.o
 USER_HTTP_ELF = $(TARGET)/user/usr.bin/httpd.elf $(TARGET)/user/usr.bin/code.elf
 # wsterm.c是code的网页终端, 只链接进code
 USER_WSTERM_OBJ = $(TARGET)/user/lib/wsterm.o
+# json.c只供astracode使用
+USER_JSON_OBJ = $(TARGET)/user/lib/json.o
 USER_PROG_C = $(foreach d, bin sbin usr.bin test, $(wildcard $(UserPath)/$(d)/*.c))
 
 UserOBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_INIT_C))
@@ -47,6 +49,9 @@ DISK_GCCTEST  = $(wildcard $(SYSROOT)/test/gcctest/*)
 DISK_PYLIB   = $(wildcard $(SYSROOT)/usr/lib/python/*.py)
 # 浏览器编辑器code的网页
 DISK_CODE    = $(wildcard $(SYSROOT)/usr/share/code/*)
+# 对话式编程助手astracode的配置, 放在/etc。没有astracode.conf时由模板(只有键, 没有值)复制得到;
+# 它含有密钥, 不提交到git, make clean也不删除。测试可以用 ASTRACODE_CONF=其他目录/astracode.conf 指定另一份
+ASTRACODE_CONF ?= $(SYSROOT)/etc/astracode.conf
 DISK_PYTEST  = $(wildcard $(SYSROOT)/test/pytest/*)
 # 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
 HOST_GCC = $(TARGET)/host/gcc
@@ -74,7 +79,11 @@ MKFS_FILES += -d usr/include $(DISK_INCLUDE) -d usr/lib $(DISK_LIB)
 MKFS_FILES += $(if $(DISK_HOME),-d home $(DISK_HOME)) $(if $(DISK_DEMO),-d home/demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
 MKFS_FILES += -d test/ref $(DEMO_REF)
 MKFS_FILES += -d usr/lib/python $(DISK_PYLIB) -d usr/share/code $(DISK_CODE) -d test/pytest $(DISK_PYTEST)
+MKFS_FILES += -d etc $(ASTRACODE_CONF)
 endif
+
+$(ASTRACODE_CONF):
+	cp $(SYSROOT)/etc/astracode.conf.example $@
 
 # 编译用户态程序 (公共头文件在src/user/lib)
 $(TARGET)/user/%.o: CFLAGS += -I$(UserPath)/lib
@@ -100,6 +109,9 @@ $(USER_HTTP_ELF): $(USER_HTTP_OBJ)
 $(USER_HTTP_ELF): EXTRA_OBJ = $(USER_HTTP_OBJ)
 $(TARGET)/user/usr.bin/code.elf: $(USER_WSTERM_OBJ)
 $(TARGET)/user/usr.bin/code.elf: EXTRA_OBJ = $(USER_HTTP_OBJ) $(USER_WSTERM_OBJ)
+
+$(TARGET)/user/usr.bin/astracode.elf: $(USER_JSON_OBJ)
+$(TARGET)/user/usr.bin/astracode.elf: EXTRA_OBJ = $(USER_JSON_OBJ)
 
 # 链接gcc: 多个目标文件 + 用户库 (同样使用user_test.ld)
 $(GCC_ELF): $(GCC_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)

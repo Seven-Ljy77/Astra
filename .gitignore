@@ -5,3 +5,5 @@ src/user/initcode.h
 test-logs
 # make debug 生成的gdb配置
 .gdbinit
+# astracode的配置, 含有API密钥; 模板是同目录下的 astracode.conf.example
+src/user/sysroot/etc/astracode.conf
