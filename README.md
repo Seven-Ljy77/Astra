@@ -1,7 +1,7 @@
 # Astra
 
 Astra 是一个面向 RISC-V（RV64GC，Sv39）的小型教学操作系统内核，使用 C、RISC-V 汇编与 Rust 编写，设计参考 MIT xv6，
-起源于华东师范大学操作系统课程（ECNU-OSLAB-2026）的 9 次实验。本分支 `contest` 用于参加
+起源于华东师范大学操作系统课程（ECNU-OSLAB-2026）的 9 次实验。`main` 分支用于参加
 「2026 全国大学生计算机系统能力大赛·操作系统设计赛（华东区域赛）·OS 原理赛道·内核实现方向」。
 
 - 平台：QEMU `virt` 机器，2 核，OpenSBI 引导（`-bios default`）；VisionFive2 相关驱动（`src/kernel/fs/sdio.c`）原样保留，未验证。

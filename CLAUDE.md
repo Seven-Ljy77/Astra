@@ -1,17 +1,17 @@
-# Astra（contest 分支）协作说明
+# Astra（main 分支）协作说明
 
 ## 项目背景
 
 - Astra 是华东师范大学操作系统课程作业的 RISC-V 小型内核（C + RISC-V 汇编，参考 MIT xv6，但与 xv6 不完全相同）。
-- 本分支 `contest` 用于参加「2026 全国大学生计算机系统能力大赛·操作系统设计赛华东区域赛」，赛道为「OS 原理」，方向为内核实现。
+- `main` 分支用于参加「2026 全国大学生计算机系统能力大赛·操作系统设计赛华东区域赛」，赛道为「OS 原理」，方向为内核实现。
 - 作品提交截止：2026-12-24。通过 GitLab（`gitlab` 远程）提交评测。
 - 教师的课程要求仓库在 `../ecnu-oslab-2026-task`（分支 lab1 ~ lab9，每个分支的 `README.md` 是该次作业的要求）。该仓库只读，不要修改。
 
 ## 分支纪律
 
-- 所有代码审查、编辑、提交都只在 `contest` 分支进行。
-- **禁止修改 `lab1` ~ `lab9`、`main` 分支**。用户之后会在 lab 分支上自己重做作业并交给老师。
-- 在 `contest` 上拥有完全的修改权：模块、架构、语言（C、Rust 等）都可以自行设计，不必逐项征求同意。
+- 所有代码审查、编辑、提交都只在 `main` 分支进行（原来的 `contest` 分支已于 2026-12-22 并入 `main`，不再使用）。
+- **禁止修改 `lab1` ~ `lab9` 分支**。用户之后会在 lab 分支上自己重做作业并交给老师。
+- 在 `main` 上拥有完全的修改权：模块、架构、语言（C、Rust 等）都可以自行设计，不必逐项征求同意。
 
 ## 工作阶段
 
@@ -36,14 +36,14 @@
 - 每完成一小部分就 commit；每个阶段结束后 push 一次。
 - commit message 用中文，格式「模块: 做了什么」，例如 `fs: 实现 buffer 缓存与 bitmap 分配`。
 - commit 末尾**不加** Co-Authored-By 行；AI 工具使用情况在文档的「AI 工具使用说明」一节说明。
-- push 时同时推送两个远程：`origin`（GitHub）和 `gitlab`（比赛平台），且只推送 `contest` 分支：
+- push 时同时推送两个远程：`origin`（GitHub）和 `gitlab`（比赛平台），且只推送 `main` 分支：
 
   ```bash
-  git push origin contest
-  git push gitlab contest
+  git push origin main
+  git push gitlab main
   ```
 
-- 全部完成后，由用户决定将 `contest` 强制合并进 GitLab 的 `main`。这是不可逆操作，执行前必须再次向用户确认；其间不要自行强推任何远程分支。
+- 每次推送前先征得用户同意；不要强推任何远程分支。
 - 如果 push 需要凭据，停下来问用户，不要自行绕过。
 
 ## 比赛要求摘要（来自章程与技术方案）

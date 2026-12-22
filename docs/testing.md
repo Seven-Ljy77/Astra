@@ -65,7 +65,7 @@ lab7/lab8 的测试（`TEST=1~7`）是课程框架提供的，它们不打印"�
 
 ## 3 持续集成（GitHub Actions）
 
-`.github/workflows/test.yml`：每次推送 `contest` 分支、提交 PR 或手动触发时，在 GitHub 的 Ubuntu 22.04 机器上运行。
+`.github/workflows/test.yml`：每次推送 `main` 分支、提交 PR 或手动触发时，在 GitHub 的 Ubuntu 22.04 机器上运行。
 
 - 安装 `gcc-riscv64-linux-gnu`、`qemu-system-misc`（Ubuntu 22.04 中是 QEMU 6.2，本机开发用的是 5.1）、`opensbi`，以及 Rust stable 与 `riscv64gc-unknown-none-elf` 目标；
 - 分成 10 个并行的任务：`make test`、`make test RUST=0`、`make test FSLOG=0`、`make labtest`、`make crashtest`、`make jobtest`、`make panictest`、`make nettest`、`make codetest`，以及只在宿主机上运行的 `make gcc-asmcheck`、`make libm-check`、`make python-check` 和 `cargo test`；
