@@ -177,15 +177,15 @@ const $ = id => document.getElementById(id);
 
 /* 星图: 名字, 坐标, 代码行数, 说明, 可以在Astra的shell里试的命令 */
 const stars = {
-	shell:   ["Shell", 150, 100, 987, "支持管道、重定向、行编辑、Tab 补全和作业控制，Ctrl-Z 停下的任务可以用 fg 和 bg 恢复。", "cat /home/demo/hello.c | grep main"],
+	shell:   ["Shell", 150, 100, 989, "支持管道、重定向、行编辑、Tab 补全和作业控制，Ctrl-Z 停下的任务可以用 fg 和 bg 恢复。", "cat /home/demo/hello.c | grep main"],
 	gcc:     ["C 编译器", 335, 52, 9549, "在 Astra 里直接编译 C 程序，从预处理、代码生成到汇编都由自己完成，支持浮点数和数学库。", "gcc /home/demo/orbit.c -o orbit -lm"],
 	python:  ["Python", 505, 92, 12832, "从零编写的 Python 解释器，有字节码虚拟机、垃圾回收和任意精度整数。", "python /home/demo/mandel.py"],
 	code:    ["网页编辑器", 552, 172, 2238, "在宿主机的浏览器里编辑 Astra 的文件。页面下方是真正的终端，经内核的伪终端运行 sh、vim 和 Python。启动后打开 http://localhost:8001/ 。", "code . &"],
-	astracode: ["编程助手", 240, 66, 1771, "在终端里与 AI 对话，让它读写文件、编译和运行程序，操作前先征求同意。需要在 /etc/astracode.conf 填入自己的模型服务密钥，并在宿主机上运行 make proxy。", "astracode"],
+	astracode: ["编程助手", 240, 66, 1776, "在终端里与 AI 对话，让它读写文件、编译和运行程序，操作前先征求同意。需要在 /etc/astracode.conf 填入自己的模型服务密钥，并在宿主机上运行 make proxy。", "astracode"],
 	syscall: ["系统调用", 325, 236, 2674, "用户程序进入内核的唯一入口。传来的参数都要检查，错误的指针不会让内核崩溃。", "uname"],
 	proc:    ["进程", 160, 318, 2982, "多级反馈队列调度，支持线程、信号和进程组，交互程序能及时得到处理器。", "ps"],
 	mem:     ["内存", 270, 428, 1849, "写时复制与懒分配：fork 时不复制数据，页面到真正用到时才分配。", "free"],
-	fs:      ["文件系统", 435, 366, 4706, "带日志的文件系统。写到一半突然断电，重启后仍处于完整的状态。", "df"],
+	fs:      ["文件系统", 435, 366, 4719, "带日志的文件系统。写到一半突然断电，重启后仍处于完整的状态。", "df"],
 	net:     ["网络", 560, 286, 3678, "virtio 网卡驱动，加上用 Rust 编写的 ARP、IP、ICMP、UDP 和 TCP。你正在使用它。", "ping 10.0.2.2"],
 };
 const links = ["shell-syscall", "astracode-syscall", "gcc-syscall", "python-syscall", "code-syscall", "syscall-proc", "syscall-fs", "syscall-net", "proc-mem", "fs-mem"];
