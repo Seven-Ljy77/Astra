@@ -376,7 +376,11 @@ static inode_t* __path_to_inode(char *path, char *name, bool find_parent_inode)
 			return ip;
 		}
 
-		inode_num = dentry_search(ip, name);
+		/* 已删除的目录(仍被当作工作目录)的'..'可能指向已经释放甚至挪作他用的inode, 不能再跟随 */
+		if (ip->disk_info.nlink == 0 && strncmp(name, "..", MAXLEN_FILENAME) == 0)
+			inode_num = INVALID_INODE_NUM;
+		else
+			inode_num = dentry_search(ip, name);
 		if (inode_num == INVALID_INODE_NUM) {
 			inode_unlock(ip);
 			inode_put(ip);
@@ -436,8 +440,8 @@ uint32 inode_to_path(inode_t *ip, char *path, uint32 len)
 	while (cur->inode_num != ROOT_INODE) {
 		/* 1. 通过".."找到父目录 */
 		inode_lock(cur);
-		uint32 parent_num = INVALID_INODE_NUM;
-		if (cur->disk_info.type == INODE_TYPE_DIR)
+		uint32 parent_num = INVALID_INODE_NUM; // 已删除的目录没有路径: 它的".."可能已经失效
+		if (cur->disk_info.type == INODE_TYPE_DIR && cur->disk_info.nlink != 0)
 			parent_num = dentry_search(cur, "..");
 		inode_unlock(cur);
 		if (parent_num == INVALID_INODE_NUM) {
@@ -448,7 +452,8 @@ uint32 inode_to_path(inode_t *ip, char *path, uint32 len)
 
 		/* 2. 在父目录里反查cur的名字 */
 		inode_lock(parent);
-		uint32 name_len = dentry_search_2(parent, cur->inode_num, name);
+		uint32 name_len = parent->disk_info.type == INODE_TYPE_DIR ?
+			dentry_search_2(parent, cur->inode_num, name) : (uint32)-1;
 		inode_unlock(parent);
 
 		/* 3. 把"/名字"放在已有部分的前面 */
@@ -544,9 +549,9 @@ uint32 path_link(char *old_path, char *new_path)
 	if (ip == NULL)
 		return (uint32)-1;
 
-	/* step-1: nlink++ */
+	/* step-1: nlink++ (它在磁盘上只有16位, 溢出后会被当成没有名字的文件删掉) */
 	inode_lock(ip);
-	if (ip->disk_info.type == INODE_TYPE_DIR) {
+	if (ip->disk_info.type == INODE_TYPE_DIR || ip->disk_info.nlink >= MAX_NLINK) {
 		inode_unlock(ip);
 		inode_put(ip);
 		return (uint32)-1;

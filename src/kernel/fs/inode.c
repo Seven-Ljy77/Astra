@@ -450,6 +450,13 @@ uint32 inode_write_data(inode_t *ip, uint32 offset, uint32 len, void *src, bool 
 		uint32 block_off = cur % BLOCK_SIZE;
 		uint32 cut_len = MIN(len - total, BLOCK_SIZE - block_off);
 
+		/* 先确认用户地址可读, 再分配数据块; 一段不超过一页, 只需检查首尾两个字节 */
+		uint8 probe;
+		if (is_user_src &&
+			(uvm_copyin(myproc()->mm->pgtbl, (uint64)&probe, (uint64)src + total, 1) < 0 ||
+			 uvm_copyin(myproc()->mm->pgtbl, (uint64)&probe, (uint64)src + total + cut_len - 1, 1) < 0))
+			break;
+
 		uint32 block_num = locate_or_add_block(ip->disk_info.index, cur / BLOCK_SIZE);
 		if (block_num == (uint32)-1)
 			break; /* 磁盘已满或者文件达到了上限 */

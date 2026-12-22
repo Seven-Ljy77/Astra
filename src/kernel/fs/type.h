@@ -255,6 +255,7 @@ typedef struct inode {
     sleeplock_t slk;                  // 睡眠锁
 } inode_t;
 
+#define MAX_NLINK 1000                // 一个文件最多的硬链接数 (磁盘上的nlink是16位有符号数, 不能溢出)
 #define MAXLEN_FILENAME 60            // 文件名的最大长度
 #define INVALID_INODE_NUM 0xFFFFFFFF  // 无效inode_num
 

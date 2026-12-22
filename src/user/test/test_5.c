@@ -5,7 +5,7 @@
 	测试五 (Astra自己增加) 错误路径与健壮性
 	1. 非法用户指针: 系统调用应返回错误, 而不是让内核崩溃
 	2. 文件描述符耗尽与重复关闭
-	3. 目录操作的边界: 删除非空目录 / 对目录硬链接 / 重名创建
+	3. 目录操作的边界: 删除非空目录 / 对目录硬链接 / 重名创建 / 已删除的工作目录 / 硬链接数的上限
 	4. exec 不存在的文件 / 非ELF文件
 	5. 用户态访问非法地址只会杀死自己, 不影响父进程
 */
@@ -21,6 +21,29 @@ static void check(int cond, char *what)
 		fprintf(STDOUT, "[FAIL] %s\n", what);
 		fails++;
 	}
+}
+
+/* 给同一个文件不停地建硬链接, 直到失败 */
+static void many_links(void)
+{
+	char p[] = "/links/000";
+	int made = 0;
+	file_stat_t st = {0};
+	uint32 fd = sys_open("/many", OPEN_CREATE | OPEN_WRITE);
+	sys_mkdir("/links");
+	for (int i = 0; i < 2000; i++, made++) {
+		p[7] = 'A' + i / 100, p[8] = '0' + i / 10 % 10, p[9] = '0' + i % 10;
+		if (sys_link("/many", p) != 0)
+			break;
+	}
+	sys_fstat(fd, &st);
+	check(made < 2000 && st.nlink == made + 1, "too many hard links to one file: link fails");
+	sys_close(fd);
+	for (int i = 0; i < made; i++) {
+		p[7] = 'A' + i / 100, p[8] = '0' + i / 10 % 10, p[9] = '0' + i % 10;
+		sys_unlink(p);
+	}
+	check(sys_unlink("/links") == 0 && sys_unlink("/many") == 0, "the file is intact and can be removed");
 }
 
 void main(int argc, char *argv[])
@@ -76,6 +99,29 @@ void main(int argc, char *argv[])
 	check(sys_mkdir("d") == (uint32)-1, "mkdir in the removed directory fails");
 	check(sys_link("/bin/echo", "e") == (uint32)-1, "link into the removed directory fails");
 	check(sys_chdir("/") == 0, "chdir / afterwards");
+
+	/* 工作目录和它的父目录都被删除: 它的".."指向已经释放的inode, 不能再使用 */
+	char cwd[MAXLEN_STR + 1];
+	sys_mkdir("/gone");
+	sys_mkdir("/gone/sub");
+	check(sys_chdir("/gone/sub") == 0 && sys_unlink("/gone/sub") == 0 && sys_unlink("/gone") == 0,
+	      "remove the current directory and its parent");
+	check(sys_getcwd(cwd, sizeof(cwd)) < 0, "getcwd fails there");
+	check(sys_open("..", OPEN_READ) == (uint32)-1, "opening .. fails there");
+	sys_chdir("/");
+
+	/* 写入时用户地址不可读: 什么都没有写进去, 也不能占用数据块 */
+	statfs_t before, after;
+	fd = sys_open("/badwrite", OPEN_CREATE | OPEN_WRITE);
+	sys_statfs(&before);
+	check(sys_write(fd, 10, bad) == 0, "write(unmapped buffer) to a file writes nothing");
+	sys_statfs(&after);
+	check(before.free_blocks == after.free_blocks, "and allocates no block");
+	sys_close(fd);
+	sys_unlink("/badwrite");
+
+	/* 硬链接数在磁盘上是16位: 到上限时失败, 不能溢出成0 */
+	many_links();
 
 	/* 一级名字最长59字节 (目录项的名字字段60字节, 最后一个留给'\0'); 更长的名字拒绝, 而不是截断后使用 */
 	char longname[64];
