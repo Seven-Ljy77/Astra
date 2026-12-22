@@ -36,6 +36,8 @@ jobs:
             cmd: make nettest
           - name: browser editor server test
             cmd: make codetest
+          - name: coding assistant test (mock service)
+            cmd: make agenttest
           - name: demo (all scenes)
             cmd: make demo
           - name: host checks (asm + libm + python + cargo test)
