@@ -22,3 +22,9 @@ nettest:
 	scripts/nettest.sh
 codetest:
 	scripts/codetest.sh
+
+# 演示: 自动输入命令, 依次展示各项功能 (docs/demo.md); 使用单独的 target/demo*, 不影响 make run 的磁盘
+#   make demo [SCENE=4] [SCENE="1 3 7"]
+.PHONY: demo
+demo:
+	@python3 -I scripts/demo.py --scene "$(SCENE)" --rust "$(RUST)"
