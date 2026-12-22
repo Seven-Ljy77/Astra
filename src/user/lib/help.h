@@ -289,9 +289,9 @@ int strcmp(const char *p, const char *q);
 char *strcpy(char *dst, const char *src);
 char *strchr(const char *s, char c);
 int atoi(const char *s);
-uint64 rdtime();
+uint64 rdtime();                                     // 读取时钟计数器 (QEMU virt上频率是10MHz)
 void put_col(uint32 fd, const char *s, int width);   // 输出字符串, 右侧补空格到width列 (左对齐)
-void put_num(uint32 fd, int n, int width);           // 输出整数, 左侧补空格到width列 (右对齐)                 // 读取时钟计数器 (QEMU virt上频率是10MHz)
+void put_num(uint32 fd, int n, int width);           // 输出整数, 左侧补空格到width列 (右对齐)
 void memmove(void *dst, const void *src, uint32 n);
 int strncmp(const char *p, const char *q, uint32 n);
 int strlen(const char *str);
