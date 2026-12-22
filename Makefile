@@ -60,61 +60,60 @@ InitcodeHeader = $(TARGET)/user/initcode.h
 # 收集内核源代码文件（.c和.S汇编文件）
 KernelSourceFile = $(wildcard $(KernelPath)/*.c) $(wildcard $(KernelPath)/*.S)
 KernelSourceFile += $(wildcard $(KernelPath)/*/*.c) $(wildcard $(KernelPath)/*/*.S)
-# 用户程序分为: 启动程序(initcode.c), 通用库(USER_LIB_C), 测试程序(test_*.c)
+# 用户程序的源码目录与磁盘目录对应 (参考Linux的目录标准FHS), 新增程序放对目录即可:
+#   src/user/bin -> /bin          基本命令
+#   src/user/sbin -> /sbin        系统管理
+#   src/user/usr.bin -> /usr/bin  应用程序 (gcc/、python/各由多个文件组成, 单独链接, 也放在/usr/bin)
+#   src/user/test -> /test        测试与实验程序
+# src/user/lib是公共代码, 不单独成为程序: 系统调用与常用函数(USER_LIB_C)链接进每一个程序
 USER_INIT_C = $(UserPath)/initcode.c
-USER_LIB_C  = $(UserPath)/syscall.c $(UserPath)/help.c $(UserPath)/thread.c $(UserPath)/net.c
+USER_LIB_C  = $(addprefix $(UserPath)/lib/, syscall.c help.c thread.c net.c)
 # http.c只供网页服务器httpd和code使用, 不链接进其他程序
-USER_HTTP_C = $(UserPath)/http.c
-USER_HTTP_OBJ = $(TARGET)/user/http.o
-USER_HTTP_ELF = $(TARGET)/user/httpd.elf $(TARGET)/user/code.elf
+USER_HTTP_OBJ = $(TARGET)/user/lib/http.o
+USER_HTTP_ELF = $(TARGET)/user/usr.bin/httpd.elf $(TARGET)/user/usr.bin/code.elf
 # wsterm.c是code的网页终端, 只链接进code
-USER_WSTERM_C = $(UserPath)/wsterm.c
-USER_WSTERM_OBJ = $(TARGET)/user/wsterm.o
-USER_TEST_C = $(filter-out $(USER_INIT_C) $(USER_LIB_C) $(USER_HTTP_C) $(USER_WSTERM_C), $(wildcard $(UserPath)/*.c))
+USER_WSTERM_OBJ = $(TARGET)/user/lib/wsterm.o
+USER_PROG_C = $(foreach d, bin sbin usr.bin test, $(wildcard $(UserPath)/$(d)/*.c))
 
 # 生成目标文件（.o）路径列表
 KernelOBJ = $(patsubst $(KernelPath)/%.S, $(TARGET)/kernel/%.o, $(filter %.S, $(KernelSourceFile)))
 KernelOBJ += $(patsubst $(KernelPath)/%.c, $(TARGET)/kernel/%.o, $(filter %.c, $(KernelSourceFile)))
 UserOBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_INIT_C))
 USER_LIB_OBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_LIB_C))
-USER_TEST_OBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_TEST_C))
-USER_TEST_ELF = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.elf, $(USER_TEST_C))
-# 磁盘布局: 测试程序(test_*)放在/test, 其他程序(sh、ls、vim等工具)放在/bin
-DISK_TEST_ELF = $(filter $(TARGET)/user/test_%.elf, $(USER_TEST_ELF))
-DISK_BIN_ELF  = $(filter-out $(DISK_TEST_ELF), $(USER_TEST_ELF))
+USER_PROG_OBJ = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(USER_PROG_C))
+USER_PROG_ELF = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.elf, $(USER_PROG_C))
 
-# Astra的C编译器gcc (Astra拓展): 源码是src/user/gcc下的多个文件, 链接成一个/bin/gcc
+# Astra的C编译器gcc (Astra拓展): 源码是src/user/gcc下的多个文件, 链接成一个/usr/bin/gcc
 GCCPath  = $(UserPath)/gcc
 # floatcheck.c是宿主机上的测试程序 (make libm-check), 不属于编译器
 GCC_C    = $(filter-out %/floatcheck.c, $(wildcard $(GCCPath)/*.c))
 GCC_OBJ  = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(GCC_C))
 GCC_ELF  = $(TARGET)/user/gcc.elf
-DISK_BIN_ELF += $(GCC_ELF)
-# Astra的Python解释器 (Astra拓展十六): src/user/python下的多个文件, 链接成/bin/python
+# Astra的Python解释器 (Astra拓展十六): src/user/python下的多个文件, 链接成/usr/bin/python
 PYPath   = $(UserPath)/python
 PY_C     = $(wildcard $(PYPath)/*.c)
 PY_OBJ   = $(patsubst $(UserPath)/%.c, $(TARGET)/user/%.o, $(PY_C))
 PY_ELF   = $(TARGET)/user/python.elf
-DISK_BIN_ELF += $(PY_ELF)
 # 宿主机版本的python (同一份源码), 用来与CPython对比输出
 HOST_PY  = $(TARGET)/host/python
-# gcc在Astra里用到的文本文件: 头文件放/include, crt0.s、libc.c和数学库libm.c放/lib;
+# gcc在Astra里用到的文本文件: 头文件放/usr/include, crt0.s、libc.c和数学库libm.c放/usr/lib;
 # /home/demo是示例程序源码, /test/gcctest是编译器测试用例 (test_12、test_13使用)
+# sysroot下的目录结构与磁盘相同
 SYSROOT     = $(UserPath)/sysroot
-DISK_INCLUDE = $(wildcard $(SYSROOT)/include/*.h)
-DISK_LIB     = $(wildcard $(SYSROOT)/lib/*.c $(SYSROOT)/lib/*.s)
+DISK_INCLUDE = $(wildcard $(SYSROOT)/usr/include/*.h)
+DISK_LIB     = $(wildcard $(SYSROOT)/usr/lib/*.c $(SYSROOT)/usr/lib/*.s)
 DISK_HOME    = $(wildcard $(SYSROOT)/home/*.html)   # 展示用的欢迎页, 由httpd提供
 DISK_DEMO    = $(wildcard $(SYSROOT)/home/demo/*)
 DISK_GCCTEST  = $(wildcard $(SYSROOT)/test/gcctest/*)
-# /lib/python是用Python写的标准库模块, /test/pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
-DISK_PYLIB   = $(wildcard $(SYSROOT)/lib/python/*.py)
+# /usr/lib/python是用Python写的标准库模块, /test/pytest是解释器的测试程序与CPython给出的预期输出 (test_23使用)
+DISK_PYLIB   = $(wildcard $(SYSROOT)/usr/lib/python/*.py)
 # 浏览器编辑器code的网页
-DISK_CODE    = $(wildcard $(SYSROOT)/lib/code/*)
+DISK_CODE    = $(wildcard $(SYSROOT)/usr/share/code/*)
 DISK_PYTEST  = $(wildcard $(SYSROOT)/test/pytest/*)
 # 宿主机版本的gcc (同一份源码, 用于开发时快速测试, 产生的ELF与Astra里的gcc相同)
 HOST_GCC = $(TARGET)/host/gcc
 # 对比测试 (test_14): /home/demo下的每个程序再用宿主机上真正的riscv64 gcc编译一份 (同样的libc.c、crt0.s和头文件),
-# 放在磁盘的/test/ref/<名字>.ref (不放进用户的工作区/home); test_14在Astra里用/bin/gcc编译同一份源码, 比较两者的运行结果
+# 放在磁盘的/test/ref/<名字>.ref (不放进用户的工作区/home); test_14在Astra里用/usr/bin/gcc编译同一份源码, 比较两者的运行结果
 DEMO_C   = $(wildcard $(SYSROOT)/home/demo/*.c)
 DEMO_REF = $(patsubst $(SYSROOT)/home/demo/%.c, $(TARGET)/ref/%.ref, $(DEMO_C))
 REF_INC  = $(TARGET)/ref/include
@@ -124,7 +123,7 @@ REF_CFLAGS += -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fn
 REF_CFLAGS += -ffp-contract=off
 # 需要数学库的示例 (在Astra里编译时要加 -lm)
 REF_LIBM = orbit
-REF_CFLAGS += -fno-pie -no-pie -nostdlib -nostdinc -I$(REF_INC) -I$(SYSROOT)/include
+REF_CFLAGS += -fno-pie -no-pie -nostdlib -nostdinc -I$(REF_INC) -I$(SYSROOT)/usr/include
 
 # QEMU模拟器配置
 QEMU     = qemu-system-riscv64  # 指定QEMU程序
@@ -155,7 +154,7 @@ QEMUOPTS += -object filter-dump,id=dump0,netdev=net0,file=target/net.pcap
 endif
 endif
 
-# 默认(TEST=0)是Lab9及拓展后的完整系统: 工具在/bin, 测试程序在/test, initcode通过fork+exec启动其中一个
+# 默认(TEST=0)是Lab9及拓展后的完整系统: 工具在/bin、/sbin、/usr/bin, 测试程序在/test, initcode通过fork+exec启动其中一个
 #   make run                 启动/bin/sh
 #   make run PROG=test_2     启动/test/test_2 (test_1 ~ test_24)
 # Lab7/Lab8的实验测试: make run TEST=<编号>, 1~3由src/user/initcode.c解释, 4~7由src/kernel/fs/selftest.c解释
@@ -164,8 +163,12 @@ endif
 # Lab7的buffer测试(2/3)需要把N_BUFFER缩小到N_BUFFER_TEST
 TEST ?= 0
 PROG ?= sh
-# initcode启动的程序所在目录: test_*在/test, 其他在/bin
-INIT_DIR = $(if $(filter test_%,$(PROG)),test,bin)
+# initcode启动的程序在磁盘上的目录, 由它的源码在哪个目录决定
+PROG_SRC = $(foreach d, bin sbin usr.bin test, $(wildcard $(UserPath)/$(d)/$(PROG).c))
+INIT_DIR = $(if $(filter gcc python,$(PROG)),usr/bin,$(subst usr.bin,usr/bin,$(notdir $(patsubst %/,%,$(dir $(PROG_SRC))))))
+ifeq ($(INIT_DIR),)
+$(error no such program: PROG=$(PROG))
+endif
 CFLAGS += -DTEST_CASE=$(TEST) -DINIT_PROG=$(PROG) -DINIT_DIR=$(INIT_DIR)
 ifeq ($(SCHED),rr)
 CFLAGS += -DSCHED_RR
@@ -186,11 +189,13 @@ ifneq ($(TEST),0)
 CFLAGS += -DLAB_SELFTEST
 MKFS_FILES =
 else
-MKFS_FILES = -d bin $(DISK_BIN_ELF) -d test $(DISK_TEST_ELF)
-MKFS_FILES += -d include $(DISK_INCLUDE) -d lib $(DISK_LIB)
+DISK_ELF = $(filter $(TARGET)/user/$(1)/%, $(USER_PROG_ELF))
+MKFS_FILES = -d bin $(call DISK_ELF,bin) -d sbin $(call DISK_ELF,sbin) -d test $(call DISK_ELF,test)
+MKFS_FILES += -d usr/bin $(call DISK_ELF,usr.bin) $(GCC_ELF) $(PY_ELF)
+MKFS_FILES += -d usr/include $(DISK_INCLUDE) -d usr/lib $(DISK_LIB)
 MKFS_FILES += $(if $(DISK_HOME),-d home $(DISK_HOME)) $(if $(DISK_DEMO),-d home/demo $(DISK_DEMO)) $(if $(DISK_GCCTEST),-d test/gcctest $(DISK_GCCTEST))
 MKFS_FILES += -d test/ref $(DEMO_REF)
-MKFS_FILES += -d lib/python $(DISK_PYLIB) -d lib/code $(DISK_CODE) -d test/pytest $(DISK_PYTEST)
+MKFS_FILES += -d usr/lib/python $(DISK_PYLIB) -d usr/share/code $(DISK_CODE) -d test/pytest $(DISK_PYTEST)
 endif
 ifneq ($(filter 2 3,$(TEST)),)
 CFLAGS += -DFS_TEST_BUFFER
@@ -206,7 +211,7 @@ endif
 ifeq ($(CRASH),1)
 CFLAGS += -DFS_CRASH
 endif
-#   make run PANIC_TEST=1   提供触发内核panic的系统调用 (/bin/panic), 配合scripts/panictest.sh
+#   make run PANIC_TEST=1   提供触发内核panic的系统调用 (/test/panic), 配合scripts/panictest.sh
 ifeq ($(PANIC_TEST),1)
 CFLAGS += -DPANIC_TEST
 endif
@@ -242,7 +247,7 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 # 引入编译器生成的依赖文件(.d)
 # CFLAGS中的-MD会为每个.o生成同名的.d文件, 里面记录了该目标文件依赖的所有头文件
 # 不引入它们的话, 修改头文件(例如timer/type.h中的INTERVAL)不会触发重新编译
--include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_HTTP_OBJ:.o=.d) $(USER_WSTERM_OBJ:.o=.d) $(USER_TEST_OBJ:.o=.d) $(GCC_OBJ:.o=.d) $(PY_OBJ:.o=.d)
+-include $(KernelOBJ:.o=.d) $(UserOBJ:.o=.d) $(USER_LIB_OBJ:.o=.d) $(USER_HTTP_OBJ:.o=.d) $(USER_WSTERM_OBJ:.o=.d) $(USER_PROG_OBJ:.o=.d) $(GCC_OBJ:.o=.d) $(PY_OBJ:.o=.d)
 
 .PHONY: cr
 cr:
@@ -270,7 +275,7 @@ run-keep: build
 	$(QEMU) $(QEMUOPTS)
 
 # 调试目标：启动带GDB调试的QEMU
-debug: $(ELFKernel) $(MKFS) $(USER_TEST_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF) .gdbinit
+debug: $(ELFKernel) $(MKFS) $(USER_PROG_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF) .gdbinit
 	$(MKFS) $(DISKIMG) $(MKFS_FILES)
 	$(QEMU) $(QEMUOPTS) -S $(QEMUGDB)
 else
@@ -280,7 +285,7 @@ run run-keep debug:
 endif
 
 # 构建目标：创建输出目录并编译内核
-build: $(TARGET) $(ELFKernel) $(MKFS) $(FSCK) $(USER_TEST_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF)
+build: $(TARGET) $(ELFKernel) $(MKFS) $(FSCK) $(USER_PROG_ELF) $(GCC_ELF) $(PY_ELF) $(DEMO_REF)
 ifeq ($(PLATFORM),vf2)
 build: $(NakedKernel)
 endif
@@ -299,9 +304,7 @@ $(TARGET):
 	@mkdir -p $(TARGET)/kernel/fs
 	@mkdir -p $(TARGET)/kernel/net
 	@mkdir -p $(TARGET)/kernel/syscall
-	@mkdir -p $(TARGET)/user
-	@mkdir -p $(TARGET)/user/gcc
-	@mkdir -p $(TARGET)/user/python
+	@mkdir -p $(addprefix $(TARGET)/user/, lib bin sbin usr.bin test gcc python)
 	@mkdir -p $(TARGET)/mkfs
 
 # 编译规则：将汇编文件(.S)编译为目标文件(.o)
@@ -312,7 +315,8 @@ $(TARGET)/kernel/%.o: $(KernelPath)/%.S | $(TARGET)
 $(TARGET)/kernel/%.o: $(KernelPath)/%.c | $(TARGET)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-# 编译用户态程序
+# 编译用户态程序 (公共头文件在src/user/lib)
+$(TARGET)/user/%.o: CFLAGS += -I$(UserPath)/lib
 $(TARGET)/user/%.o: $(UserPath)/%.c | $(TARGET)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
@@ -328,13 +332,13 @@ $(NakedUser): $(ELFUser)
 $(InitcodeHeader): $(NakedUser)
 	xxd -i $< | sed 's/target_$(PLATFORM)_user_initcode_bin/target_user_initcode/g' > $@
 
-# 链接测试程序ELF (main位于USER_BASE, 由user_test.ld保证)
+# 链接用户程序ELF (main位于USER_BASE, 由user_test.ld保证)
 $(TARGET)/user/%.elf: $(TARGET)/user/%.o $(USER_LIB_OBJ) $(USER_TEST_LD)
 	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $< $(EXTRA_OBJ) $(USER_LIB_OBJ) -o $@
 $(USER_HTTP_ELF): $(USER_HTTP_OBJ)
 $(USER_HTTP_ELF): EXTRA_OBJ = $(USER_HTTP_OBJ)
-$(TARGET)/user/code.elf: $(USER_WSTERM_OBJ)
-$(TARGET)/user/code.elf: EXTRA_OBJ = $(USER_HTTP_OBJ) $(USER_WSTERM_OBJ)
+$(TARGET)/user/usr.bin/code.elf: $(USER_WSTERM_OBJ)
+$(TARGET)/user/usr.bin/code.elf: EXTRA_OBJ = $(USER_HTTP_OBJ) $(USER_WSTERM_OBJ)
 
 # 链接gcc: 多个目标文件 + 用户库 (同样使用user_test.ld)
 $(GCC_ELF): $(GCC_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
@@ -342,7 +346,7 @@ $(GCC_ELF): $(GCC_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
 
 # 解释器: 用-O2编译 (它的速度直接决定Python程序的速度); 允许把不同类型的指针互相转换
 # -ffp-contract=off: riscv有乘加指令, 合并后的舍入次数不同, 会破坏fmath.c里的误差计算
-$(PY_OBJ): CFLAGS += -O2 -fomit-frame-pointer -fno-strict-aliasing -fwrapv -ffp-contract=off -DPY_LIB='"/lib/python"'
+$(PY_OBJ): CFLAGS += -O2 -fomit-frame-pointer -fno-strict-aliasing -fwrapv -ffp-contract=off -DPY_LIB='"/usr/lib/python"'
 $(PY_ELF): $(PY_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
 	$(LD) $(LDFLAGS) -s -T $(USER_TEST_LD) $(PY_OBJ) $(USER_LIB_OBJ) -o $@
 
@@ -352,7 +356,7 @@ $(PY_ELF): $(PY_OBJ) $(USER_LIB_OBJ) $(USER_TEST_LD)
 python-host: $(HOST_PY)
 $(HOST_PY): $(PY_C) $(wildcard $(PYPath)/*.h)
 	@mkdir -p $(dir $@)
-	gcc -std=gnu11 -Wall -Werror -g -O2 -fno-strict-aliasing -fwrapv -fno-builtin -DPY_HOST -DPY_LIB='"$(abspath $(SYSROOT)/lib/python)"' -o $@ $(PY_C)
+	gcc -std=gnu11 -Wall -Werror -g -O2 -fno-strict-aliasing -fwrapv -fno-builtin -DPY_HOST -DPY_LIB='"$(abspath $(SYSROOT)/usr/lib/python)"' -o $@ $(PY_C)
 python-check: $(HOST_PY)
 	scripts/pycheck.sh $(HOST_PY)
 
@@ -372,7 +376,7 @@ $(REF_SYS_H): $(REF_INC)/sys/%.h:
 
 $(TARGET)/ref/%.ref: $(SYSROOT)/home/demo/%.c $(DISK_LIB) $(DISK_INCLUDE) $(REF_SYS_H) $(USER_TEST_LD)
 	@mkdir -p $(dir $@)
-	$(CC) $(REF_CFLAGS) -T $(USER_TEST_LD) -e _start -s $(SYSROOT)/lib/crt0.s $< $(SYSROOT)/lib/libc.c $(if $(filter $*,$(REF_LIBM)),$(SYSROOT)/lib/libm.c) -o $@
+	$(CC) $(REF_CFLAGS) -T $(USER_TEST_LD) -e _start -s $(SYSROOT)/usr/lib/crt0.s $< $(SYSROOT)/usr/lib/libc.c $(if $(filter $*,$(REF_LIBM)),$(SYSROOT)/usr/lib/libm.c) -o $@
 
 # 汇编器交叉验证: 与GNU as逐字节比较 (需要宿主机的python3和riscv64 binutils)
 .PHONY: gcc-asmcheck
@@ -420,7 +424,7 @@ fsck: $(FSCK)
 	$(FSCK) $(DISKIMG)
 
 # 自动化测试 (日志保存在test-logs/下, 详见docs/testing.md); 它们会反复make clean, 运行时不要同时在这个目录里构建
-#   make test [RUST=0] [FSLOG=0] [TESTS="9 15"]   回归: 依次运行src/user下全部的test_N
+#   make test [RUST=0] [FSLOG=0] [TESTS="9 15"]   回归: 依次运行src/user/test下全部的test_N
 #   make labtest                                 lab7/lab8的测试(TEST=1~7)与scripts/expected下的标准输出比对
 #   make crashtest [ALL=1]                       断电实验 (默认每隔5次写盘取一个断电点, ALL=1时取全部)
 #   make jobtest                                 作业控制的按键测试 (Ctrl-Z、jobs、fg、bg, 拓展十一)

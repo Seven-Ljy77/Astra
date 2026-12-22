@@ -66,7 +66,7 @@ uint64_t os_ticks(void)
 #else /* Astra */
 
 /*
-	Astra用户库(src/user/help.h)中的系统调用, 这里只声明用到的几个:
+	Astra用户库(src/user/lib/help.h)中的系统调用, 这里只声明用到的几个:
 	help.h把bool定义成了枚举, 与<stdbool.h>冲突, 所以不直接包含它
 */
 typedef unsigned int uint32;

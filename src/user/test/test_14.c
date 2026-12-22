@@ -125,7 +125,7 @@ static void compare_lib(char *name, char *lib, char *arg, char *input)
 
 	fprintf(STDOUT, "---- %s\n", src);
 	sys_unlink(OUT);
-	char *cc[] = {"/bin/gcc", src, "-o", OUT, lib, NULL};
+	char *cc[] = {"/usr/bin/gcc", src, "-o", OUT, lib, NULL};
 	uint64 t0 = sys_uptime();
 	int st = run(cc[0], cc, NULL, out, sizeof(out));
 	uint64 t1 = sys_uptime();

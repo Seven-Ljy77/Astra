@@ -362,7 +362,7 @@ static void test_tcp(netinfo_t *info)
 	/* httpd与wget */
 	pid = (int)sys_fork();
 	if (pid == 0) {
-		char *args[] = {"/bin/httpd", "-p", "7200", "/", NULL};
+		char *args[] = {"/usr/bin/httpd", "-p", "7200", "/", NULL};
 		sys_close(STDOUT);
 		sys_exec(args[0], args);
 		sys_exit(127);
@@ -370,8 +370,8 @@ static void test_tcp(netinfo_t *info)
 	for (int i = 0; i < 50 && (fd = tcp_dial(lo, 7200, 10)) < 0; i++)
 		sys_sleep(1);
 	sys_close(fd);
-	check(run("/bin/wget", "-O", "/t22", "http://localhost:7200/bin/test_none") == 1 &&
-	      run("/bin/wget", "-O", "/t22", "http://localhost:7200/bin/sh") == 0 && same_file("/t22", "/bin/sh"),
+	check(run("/usr/bin/wget", "-O", "/t22", "http://localhost:7200/bin/test_none") == 1 &&
+	      run("/usr/bin/wget", "-O", "/t22", "http://localhost:7200/bin/sh") == 0 && same_file("/t22", "/bin/sh"),
 	      "wget downloads a file from httpd");
 	sys_unlink("/t22");
 	sys_kill(pid, SIGTERM);
@@ -473,10 +473,10 @@ void main(int argc, char *argv[])
 		check(found, "the gateway is in the ARP cache");
 		check(echo(fd, info.ip, 1, 10), "our own address is reached through loopback");
 		/* 同一子网中不存在的主机: 没有应答, 不影响之后的通信 */
-		check(run("/bin/tftp", "10.0.2.2", "bench.c", "/t22") == 0 && same_file("/t22", "/home/demo/bench.c"),
+		check(run("/usr/bin/tftp", "10.0.2.2", "bench.c", "/t22") == 0 && same_file("/t22", "/home/demo/bench.c"),
 		      "tftp downloads a file from the host");
 		sys_unlink("/t22");
-		check(run("/bin/tftp", "10.0.2.2", "no-such-file", "/t22") == 1 && sys_open("/t22", OPEN_READ) == (uint32)-1,
+		check(run("/usr/bin/tftp", "10.0.2.2", "no-such-file", "/t22") == 1 && sys_open("/t22", OPEN_READ) == (uint32)-1,
 		      "tftp reports a missing file and leaves nothing behind");
 		to.ip = (info.ip & info.netmask) + 200;
 		len = echo_request(1, 0);

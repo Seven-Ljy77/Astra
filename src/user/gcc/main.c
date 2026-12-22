@@ -12,15 +12,15 @@
  *   -E            只做预处理, 结果输出到标准输出
  *   -I 目录       增加头文件搜索目录
  *   -D 名字[=值]  定义宏;  -U 名字  取消宏
- *   -lm           一起编译数学库 /lib/libm.c (sin、pow等, 声明在math.h)
- *   -nostdlib     不加入 /lib/crt0.s 和 /lib/libc.c (程序自己提供 _start 或 main)
+ *   -lm           一起编译数学库 /usr/lib/libm.c (sin、pow等, 声明在math.h)
+ *   -nostdlib     不加入 /usr/lib/crt0.s 和 /usr/lib/libc.c (程序自己提供 _start 或 main)
  *   -v            显示每个阶段及耗时
- *   --sysroot=D   头文件和库的位置 (默认是根目录: /include、/lib; 宿主机版测试时用)
+ *   --sysroot=D   头文件和库的位置 (默认是根目录: /usr/include、/usr/lib; 宿主机版测试时用)
  *   --version     显示版本
  *   -O* -W* -g -std=* -c 之外的常见选项会被接受并忽略, 方便直接套用习惯的命令行
  *
  * 一次调用完成全部工作: 每个.c文件分别 预处理→语法分析→代码生成 得到汇编文本,
- * 再与 /lib/crt0.s、libc 的汇编文本以及用户的.s文件一起交给汇编器, 生成ELF
+ * 再与 /usr/lib/crt0.s、libc 的汇编文本以及用户的.s文件一起交给汇编器, 生成ELF
  */
 #include "gcc.h"
 
@@ -42,8 +42,8 @@ static void usage(int code)
 		"  -E             preprocess only; write to standard output\n"
 		"  -I <dir>       add a directory to the include search path\n"
 		"  -D <name>[=v]  define a macro;  -U <name>  undefine a macro\n"
-		"  -lm            add the math library /lib/libm.c\n"
-		"  -nostdlib      do not link /lib/crt0.s and /lib/libc.c\n"
+		"  -lm            add the math library /usr/lib/libm.c\n"
+		"  -nostdlib      do not link /usr/lib/crt0.s and /usr/lib/libc.c\n"
 		"  -v             show each stage and its time\n"
 		"  --version      show version\n");
 	os_exit(code);
@@ -146,7 +146,7 @@ static void setup_include_paths(void)
 	include_paths_ready = true;
 	for (int i = 0; i < incdirs.len; i++)
 		cpp_add_include_path(incdirs.data[i]);
-	cpp_add_include_path(format("%s/include", sysroot));
+	cpp_add_include_path(format("%s/usr/include", sysroot));
 }
 
 /* -E: 把token重新拼成源码; 宏展开得到的token按宏调用所在的源码行归行 */
@@ -277,7 +277,7 @@ int main(int argc, char **argv)
 	int nasm = 0;
 
 	if (!opt_nostdlib && !opt_S && !opt_E) {
-		char *crt0 = format("%s/lib/crt0.s", sysroot);
+		char *crt0 = format("%s/usr/lib/crt0.s", sysroot);
 		asm_inputs[nasm++] = (AsmInput){crt0, read_or_die(crt0)};
 	}
 	Chunk **tus = xalloc(sizeof(Chunk *) * (inputs.len + 2));
@@ -309,12 +309,12 @@ int main(int argc, char **argv)
 	if (opt_S || opt_E)
 		os_exit(0);
 	if (!opt_nostdlib) {
-		char *libc = format("%s/lib/libc.c", sysroot);
+		char *libc = format("%s/usr/lib/libc.c", sysroot);
 		tu_names[ntu] = libc;
 		tus[ntu++] = compile_c(libc);
 	}
 	if (opt_libm) {
-		char *libm = format("%s/lib/libm.c", sysroot);
+		char *libm = format("%s/usr/lib/libm.c", sysroot);
 		tu_names[ntu] = libm;
 		tus[ntu++] = compile_c(libm);
 	}

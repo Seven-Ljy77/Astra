@@ -2,7 +2,7 @@
  * 来源: 本项目原创，拓展十六（Python 解释器）。GPL v2。
  */
 /*
-	/bin/python: 运行文件、-c后面的代码, 或者进入交互模式
+	/usr/bin/python: 运行文件、-c后面的代码, 或者进入交互模式
 */
 #include "py.h"
 
@@ -145,7 +145,7 @@ static void start(void)
 	} else if (i < g_argc)
 		file = g_argv[i++];
 
-	/* sys.argv[0]是脚本名; 模块在脚本所在的目录与/lib/python里查找 */
+	/* sys.argv[0]是脚本名; 模块在脚本所在的目录与/usr/lib/python里查找 */
 	G.argv = mk_list(0);
 	G.path = mk_list(0);
 	list_push(AS(List, G.argv), mk_str(code ? "-c" : file ? file : ""));

@@ -88,7 +88,7 @@ const char *rs_elf_strerror(int code);
 | `src/kernel/rust/mod.h` | `elf_seg_t` / `elf_image_t` 与函数声明 |
 | `src/kernel/proc/exec.c` | `parse_elf`（读入文件开头并调用 Rust）、`prepare_heap_rs`（按段表载入）；`load_segment` 读不够时返回错误而不是 panic；C 解析器不再截断偏移；`seg_perm` 由两条路径共用；`#ifdef ASTRA_RUST` 选择实现 |
 | `src/kernel/rust/src/lib.rs` | 测试时启用 std，不编译依赖 C 的部分 |
-| `src/user/test_10.c` | 畸形 ELF 测试 |
+| `src/user/test/test_10.c` | 畸形 ELF 测试 |
 
 ## 6.7 测试
 

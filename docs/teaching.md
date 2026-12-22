@@ -29,8 +29,8 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 | 内存耗尽与错误处理 | [第 10 章](extensions/10-oom.md) | `mem/kvm.c` 的 `vm_mappages`、`mem/pmem.c` 的回收函数 |
 | 进程、调度 | [第 3 章](extensions/03-mlfq.md) | `proc/sched.c`（MLFQ 全部规则在一个文件里）、`proc/proc.c` 的 `proc_scheduler` |
 | 进程间通信 | [第 2 章](extensions/02-pipe-shell.md)、[第 7 章](extensions/07-signal.md) | `fs/pipe.c`、`proc/signal.c` 的 `signal_deliver` |
-| 作业控制、终端 | [第 11 章](extensions/11-job-control.md)、[第 18 章](extensions/18-pty-terminal.md) | `proc/signal.c`、`lib/console.c`、`lib/pty.c`、`user/sh.c` 的 `wait_fg` |
-| 线程、同步、多核 | [第 12 章](extensions/12-threads.md) | `mem/mm.c`、`proc/thread.c`（futex）、`user/thread.c`（互斥锁与条件变量） |
+| 作业控制、终端 | [第 11 章](extensions/11-job-control.md)、[第 18 章](extensions/18-pty-terminal.md) | `proc/signal.c`、`lib/console.c`、`lib/pty.c`、`user/bin/sh.c` 的 `wait_fg` |
+| 线程、同步、多核 | [第 12 章](extensions/12-threads.md) | `mem/mm.c`、`proc/thread.c`（futex）、`user/lib/thread.c`（互斥锁与条件变量） |
 | 文件系统、崩溃一致性 | [第 9 章](extensions/09-fs-log.md)、[第 13 章](extensions/13-fs-semantics.md) | `fs/log.c`（全部日志逻辑约 300 行）、`fs/dentry.c` |
 | 程序加载、ELF | [第 6 章](extensions/06-rust-elf.md) | `rust/src/elf.rs`、`proc/exec.c` |
 | 解释器、垃圾回收 | [第 16 章](extensions/16-python.md) | `user/python/gc.c`、`vm.c` 的 `exec` |
@@ -68,7 +68,7 @@ QEMU 中按 `Ctrl-A X` 退出。切换编译开关之前要先 `make clean`。
 
 | 难度 | 练习 | 从哪里入手 | 怎么验证 |
 | --- | --- | --- | --- |
-| 低 | 给线程栈加保护页：栈溢出时缺页，而不是写坏相邻的 mmap 区域 | `user/thread.c` 的 `thread_create`；`mem/uvm.c` 的 mmap | 在 `test_18` 中加一个递归过深的线程，检查进程被终止 |
+| 低 | 给线程栈加保护页：栈溢出时缺页，而不是写坏相邻的 mmap 区域 | `user/lib/thread.c` 的 `thread_create`；`mem/uvm.c` 的 mmap | 在 `test_18` 中加一个递归过深的线程，检查进程被终止 |
 | 低 | 实现 `thread_detach`：分离的线程结束后立即回收，不再等进程结束 | `proc/thread.c`、`proc/proc.c` 的 `thread_finish` | 创建并分离大量线程，用 `procinfo` 检查进程表没有被占满 |
 | 中 | 让非主线程也能 `exec`：接管组长的 pid 和父子关系 | `proc/proc.c` 的 `thread_exec_prepare` | 父进程用 `waitpid` 等到的应是 exec 之后的程序 |
 | 中 | 每核一组就绪队列，加上负载均衡 | `proc/sched.c` | `test_8` 的数据在两种实现下对比 |

@@ -4,7 +4,7 @@
 
 # 拓展十七：浏览器里的代码编辑器 code
 
-在 Astra 里写程序原来只能用类 vim 的编辑器，复制粘贴、撤销和中文输入都不方便。本章增加一个程序 `/bin/code`：它是一个网页服务器，用宿主机的浏览器打开后，可以编辑 Astra 磁盘上的文件；编译和运行在页面下方的终端里进行（[第 18 章](18-pty-terminal.md)）。
+在 Astra 里写程序原来只能用类 vim 的编辑器，复制粘贴、撤销和中文输入都不方便。本章增加一个程序 `/usr/bin/code`：它是一个网页服务器，用宿主机的浏览器打开后，可以编辑 Astra 磁盘上的文件；编译和运行在页面下方的终端里进行（[第 18 章](18-pty-terminal.md)）。
 
 编辑器的界面由宿主机的浏览器绘制，它不是 Astra 自己的图形界面；文件的读写、编译和运行都在 Astra 里完成。网页和服务端都是自己编写的，没有使用现成的编辑器组件，也不需要联网。
 
@@ -34,10 +34,10 @@ make run
 
 | 文件 | 行数 | 内容 |
 | --- | --- | --- |
-| `src/user/code.c` | 355 | 服务端：读写文件、目录操作，以及权限检查 |
-| `src/user/http.c` `http.h` | 420 + 50 | 网页服务器的公用部分：解析请求、发送回答；从 `httpd` 提取出来，两者共用。其中编译并运行程序的部分现在只有 `httpd` 使用 |
-| `src/user/sysroot/lib/code/index.html` | 1128 | 编辑页面，在磁盘的 `/lib/code` |
-| `src/user/wsterm.c`、`lib/code/term.js` | 316、439 | 网页终端的服务端与页面部分，见[第 18 章](18-pty-terminal.md) |
+| `src/user/usr.bin/code.c` | 355 | 服务端：读写文件、目录操作，以及权限检查 |
+| `src/user/lib/http.c` `http.h` | 420 + 50 | 网页服务器的公用部分：解析请求、发送回答；从 `httpd` 提取出来，两者共用。其中编译并运行程序的部分现在只有 `httpd` 使用 |
+| `src/user/sysroot/usr/share/code/index.html` | 1128 | 编辑页面，在磁盘的 `/usr/share/code` |
+| `src/user/lib/wsterm.c`、`src/user/sysroot/usr/share/code/term.js` | 316、439 | 网页终端的服务端与页面部分，见[第 18 章](18-pty-terminal.md) |
 | `scripts/codetest.sh` | — | 服务端的自动测试 |
 
 `http.c` 只链接进 `httpd` 和 `code`，不增加其他程序的大小。
@@ -73,8 +73,8 @@ make run
 
 **自动补全**。名字来自实际的文件，而不是写死的列表：
 
-- C：本文件里的名字、关键字，以及已经 `#include` 的头文件里的函数、宏和类型。头文件从 `/include` 读取，所以只会列出 Astra 确实有的函数，并显示它的参数。
-- Python：本文件里的名字、内置函数，`import` 的模块里的名字从 `/lib/python` 的源码读取；用 C 实现的 `math`、`time`、`sys` 没有源码可读，名字写在网页里。
+- C：本文件里的名字、关键字，以及已经 `#include` 的头文件里的函数、宏和类型。头文件从 `/usr/include` 读取，所以只会列出 Astra 确实有的函数，并显示它的参数。
+- Python：本文件里的名字、内置函数，`import` 的模块里的名字从 `/usr/lib/python` 的源码读取；用 C 实现的 `math`、`time`、`sys` 没有源码可读，名字写在网页里。
 - `#include <` 之后列出头文件，`import` 之后列出模块；`.` 和 `->` 之后列出本文件中结构体的成员，Python 还有常用类型的方法。
 
 补全不分析变量的类型，所以 `.` 之后会列出所有可能的成员，而不只是这个变量有的。

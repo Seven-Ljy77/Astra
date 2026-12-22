@@ -2,7 +2,7 @@
 
 # 16 Python 解释器
 
-`/bin/python` 在 Astra 里运行 Python 3 程序。它从零写成，不是移植：约 1.28 万行 C，加上 1300 行用 Python 写的标准库模块。语言行为以 CPython 3.10 为准，测试的办法也是与 CPython 逐字节比较输出，包括浮点数的每一位和未捕获异常时的调用栈。
+`/usr/bin/python` 在 Astra 里运行 Python 3 程序。它从零写成，不是移植：约 1.28 万行 C，加上 1300 行用 Python 写的标准库模块。语言行为以 CPython 3.10 为准，测试的办法也是与 CPython 逐字节比较输出，包括浮点数的每一位和未捕获异常时的调用栈。
 
 ```
 / $ python -c "print(2 ** 100, 0.1 + 0.2)"
@@ -34,7 +34,7 @@
 - 函数：默认值、仅限位置与仅限关键字参数、`*args`、`**kw`、闭包、装饰器。
 - 类：多重继承（C3 方法解析顺序）、`super()`、属性、描述符、类方法与静态方法、运算符重载、`__getattr__` 等特殊方法。
 - 类型：`int`（任意精度）、`float`、`bool`、`str`、`list`、`tuple`、`dict`、`set`、`frozenset`、`range`、`slice`、迭代器与生成器、文件、完整的异常层次。
-- 模块：用 C 实现的 `math` `sys` `time` `gc`；用 Python 写的（磁盘上的 `/lib/python`）`os` `random` `json` `collections` `itertools` `functools` `dataclasses` `heapq` `bisect` `contextlib` `copy` `io` `operator` `string` `typing` `abc`。
+- 模块：用 C 实现的 `math` `sys` `time` `gc`；用 Python 写的（磁盘上的 `/usr/lib/python`）`os` `random` `json` `collections` `itertools` `functools` `dataclasses` `heapq` `bisect` `contextlib` `copy` `io` `operator` `string` `typing` `abc`。
 
 **不支持**：`bytes`、复数、`async`、`match`、元类与类定义中的关键字参数、相对导入、`re`、`threading`、`subprocess`、`datetime`。前几种语法会给出明确的 `SyntaxError`。其他差别见 16.8 节。
 

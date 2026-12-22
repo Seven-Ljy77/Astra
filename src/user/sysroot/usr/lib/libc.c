@@ -193,14 +193,14 @@ int execv(const char *path, char *const argv[])
 	return sys_ret(__syscall(SYS_exec, path, argv), ENOENT);
 }
 
-/* 不含'/'的命令名依次在/bin、/test和当前目录中查找 (与sh相同) */
+/* 不含'/'的命令名依次在/bin、/sbin、/usr/bin、/test和当前目录中查找 (与sh相同) */
 int execvp(const char *file, char *const argv[])
 {
 	if (strchr(file, '/'))
 		return execv(file, argv);
-	static const char *dirs[] = {"/bin", "/test"};
+	static const char *dirs[] = {"/bin", "/sbin", "/usr/bin", "/test"};
 	char path[128];
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < (int)(sizeof(dirs) / sizeof(dirs[0])); i++) {
 		if (strlen(dirs[i]) + strlen(file) + 2 > sizeof(path))
 			continue;
 		strcpy(path, dirs[i]);

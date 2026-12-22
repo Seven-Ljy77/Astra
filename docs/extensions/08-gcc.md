@@ -5,7 +5,7 @@
 ## 8.1 目标
 
 拓展二之后，Astra 已经有 shell 和 vim。但用户若想写一个新程序，只能回到宿主机交叉编译，再重新生成磁盘映像。
-本拓展在 Astra 里提供一个自己编写的 C 编译器 `/bin/gcc`，这样完整的开发流程就能在 Astra 内部闭环：
+本拓展在 Astra 里提供一个自己编写的 C 编译器 `/usr/bin/gcc`，这样完整的开发流程就能在 Astra 内部闭环：
 
 ```
 / $ vim hello.c
@@ -16,9 +16,9 @@ hello, world!
 
 设计上的几个决定：
 
-- **一个可执行文件完成全部工作**。没有独立的 `cpp`、`cc1`、`as`、`ld`：`/bin/gcc` 依次做预处理、词法分析、语法分析、代码生成、汇编和 ELF 输出。它是一个普通的 Astra 用户程序。
-- **整程序编译，没有链接器**。一次命令行给出组成程序的全部 `.c` / `.s` 文件，再加上 `/lib/crt0.s` 和 `/lib/libc.c`，所有汇编文本交给同一个汇编器，共用一张符号表。不支持 `-c`（分别编译后再链接）。
-- **头文件和 C 库以源码形式放在磁盘上**：`/include/*.h`、`/lib/libc.c`、`/lib/crt0.s`。每次编译程序时都把 libc 一起编译。用户可以直接用 vim 阅读和修改它们。
+- **一个可执行文件完成全部工作**。没有独立的 `cpp`、`cc1`、`as`、`ld`：`/usr/bin/gcc` 依次做预处理、词法分析、语法分析、代码生成、汇编和 ELF 输出。它是一个普通的 Astra 用户程序。
+- **整程序编译，没有链接器**。一次命令行给出组成程序的全部 `.c` / `.s` 文件，再加上 `/usr/lib/crt0.s` 和 `/usr/lib/libc.c`，所有汇编文本交给同一个汇编器，共用一张符号表。不支持 `-c`（分别编译后再链接）。
+- **头文件和 C 库以源码形式放在磁盘上**：`/usr/include/*.h`、`/usr/lib/libc.c`、`/usr/lib/crt0.s`。每次编译程序时都把 libc 一起编译。用户可以直接用 vim 阅读和修改它们。
 - **语言范围**：C99 的大部分。`char` 8 位（无符号，与 RISC-V 的约定一致），`short` 16 位，`int` 32 位，`long`、`long long` 和指针 64 位。`float` 和 `double` 是 IEEE 754 单精度和双精度（后来增加，见 8.10）。支持结构体、联合、枚举、typedef、函数指针、可变参数、完整的预处理器等；不支持的见 8.11。
 - **不移植 tcc 等现成编译器**，全部自行编写（参考资料见[第 14 章](14-references.md)）。
 
@@ -46,10 +46,10 @@ crt0.s、用户的 .s ───────────────────�
 | `src/user/gcc/asm.c` | 1653 | 两遍汇编器：RV64IMFD + Zicsr、伪指令、数据伪指令、数字局部标签 |
 | `src/user/gcc/elf.c` | 138 | 写出 ELF 可执行文件（程序头、节头、符号表） |
 | `src/user/gcc/util.c` `sys.c` `gcc.h` | 474 + 169 + 426 | 内存分配（arena）、字符串、Buf/Vec/HashMap；Astra 与宿主机两套系统接口 |
-| `src/user/sysroot/lib/libc.c` | 2213 | C 标准库 |
-| `src/user/sysroot/lib/libm.c` | 968 | 数学库，命令行有 `-lm` 时才编译 |
-| `src/user/sysroot/lib/crt0.s` | 41 | 程序入口 `_start`、`__syscall`、开方指令 `__fsqrt_d`、信号返回跳板 `__sigreturn` |
-| `src/user/sysroot/include/` | 20 个文件，573 行 | `stdio.h` `stdlib.h` `string.h` `ctype.h` `stdarg.h` `stddef.h` `stdint.h` `stdbool.h` `limits.h` `float.h` `math.h` `assert.h` `errno.h` `unistd.h` `fcntl.h` `signal.h` `time.h` `sys/stat.h` `sys/wait.h` `astra.h` |
+| `src/user/sysroot/usr/lib/libc.c` | 2213 | C 标准库 |
+| `src/user/sysroot/usr/lib/libm.c` | 968 | 数学库，命令行有 `-lm` 时才编译 |
+| `src/user/sysroot/usr/lib/crt0.s` | 41 | 程序入口 `_start`、`__syscall`、开方指令 `__fsqrt_d`、信号返回跳板 `__sigreturn` |
+| `src/user/sysroot/usr/include/` | 20 个文件，573 行 | `stdio.h` `stdlib.h` `string.h` `ctype.h` `stdarg.h` `stddef.h` `stdint.h` `stdbool.h` `limits.h` `float.h` `math.h` `assert.h` `errno.h` `unistd.h` `fcntl.h` `signal.h` `time.h` `sys/stat.h` `sys/wait.h` `astra.h` |
 
 编译器本身只依赖很少的系统接口（读文件、写文件、`brk`、退出、时钟），集中在 `sys.c` 里。
 同一份源码也能在宿主机上编译（`make gcc-host`，定义 `GCC_HOST`），开发时用它快速试验。两边编译同一个程序，得到的文件大小相同（例如 hello 都是 38816 字节）。
@@ -59,7 +59,7 @@ crt0.s、用户的 .s ───────────────────�
 - **词法**（`lex.c`）：先把文件切成"预处理 token"，预处理结束后才把数字转换成整数常量，并按 C 标准确定类型（`2147483648` 是 `long`，`0x80000000` 是 `unsigned int`）。
   没有结尾引号的 `'` 或 `"` 先作为单独的符号保留，只有在预处理之后仍然存在才报错。这样 `#if 0` 里写 `don't` 不会出错（与 GCC 一致）。
 - **预处理**（`cpp.c`）：宏展开使用 Prosser 算法的 hideset（每个 token 记录"已经由哪些宏展开过"），以此保证 `#define SELF SELF + 1` 这样的自引用宏不会无限展开。
-  `#if` 有自己的常量表达式求值器（支持 `defined`）。`#include <sys/stat.h>` 这样带目录的名字，在磁盘上对应 `/include/sys_stat.h`（编写这一章时 `mkfs` 只支持一级子目录）。
+  `#if` 有自己的常量表达式求值器（支持 `defined`）。`#include <sys/stat.h>` 这样带目录的名字，在磁盘上对应 `/usr/include/sys_stat.h`（编写这一章时 `mkfs` 只支持一级子目录）。
   `gcc -E` 输出预处理结果：宏展开得到的 token 按宏调用所在的源码行归行。
 - **语法与类型**（`parse.c`、`type.c`）：手写的递归下降分析器，生成带类型的 AST。
   `type.c` 负责整数提升和通常算术转换，例如 `unsigned char + unsigned char` 是 `int`，`-1 < 0u` 为假，`-1L < 0u` 为真。
@@ -134,7 +134,7 @@ asmcheck: identical (3540 bytes of .text, 917 source lines)
 
 ## 8.7 C 库
 
-`/lib/libc.c` 只用编译器支持的 C 子集写成，宿主机上真正的 GCC 也能编译它（8.9 的对比测试依赖这一点）。
+`/usr/lib/libc.c` 只用编译器支持的 C 子集写成，宿主机上真正的 GCC 也能编译它（8.9 的对比测试依赖这一点）。
 
 | 部分 | 内容 |
 | --- | --- |
@@ -151,29 +151,37 @@ asmcheck: identical (3540 bytes of .text, 917 source lines)
 
 ```
 /
-├── bin/     sh ls cat vim ... gcc
-├── test/    test_1 ~ test_24
+├── bin/     基本命令: sh ls cat cp mv rm mkdir touch echo head grep wc clear ps kill sleep df free uname uptime
+├── sbin/    系统管理: ifconfig update
+├── usr/
+│   ├── bin/      应用程序: gcc python vim code ping nslookup wget tftp httpd nc
+│   ├── include/  stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
+│   ├── lib/      crt0.s libc.c libm.c
+│   │   └── python/   用 Python 写的标准库模块 (第 16 章)
+│   └── share/
+│       └── code/     浏览器编辑器的网页 (第 17 章)
+├── test/    test_1 ~ test_24, 实验程序 fsbench crash panic
 │   ├── gcctest/  编译器测试用例 (c_*.c、err_*.c、multi_*.c、asm_*.s、check.h)
 │   ├── pytest/   Python 解释器的测试程序与预期输出 (第 16 章)
 │   └── ref/      示例 C 程序的参照版本 *.ref (宿主机 GCC 编译, test_14 使用)
-├── include/ stdio.h stdlib.h ... sys_stat.h sys_wait.h astra.h
-├── lib/     crt0.s libc.c libm.c
-│   └── python/   用 Python 写的标准库模块 (第 16 章)
 ├── home/    用户的工作区, shell 从这里启动
 │   └── demo/     示例程序 (*.c、*.py)
 └── dev/     stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
+目录的划分参考 Linux 的目录标准 FHS。现在许多发行版把 `/bin` 合并进 `/usr/bin`，只留一个符号链接；Astra 没有符号链接，所以采用合并之前的分法：离开它系统就不好用的基本命令在 `/bin`，其他应用程序在 `/usr/bin`。没有对应功能的目录（`/etc`、`/proc` 等）不创建。
+源码目录与磁盘目录对应：`src/user/{bin,sbin,usr.bin,test}` 分别装到 `/bin`、`/sbin`、`/usr/bin`、`/test`，`src/user/sysroot` 下的文件按原来的目录结构复制。增加一个程序只要把源文件放进相应的目录。
+
 - `mkfs` 原来只使用 10 个直接映射块，单个文件不能超过 40KB；而 `gcc` 本身（当时约 100KB）和 `libc.c` 都超过这个限制。在 Astra 上第一次运行 gcc 时，内核拒绝执行它：`exec /bin/gcc: rejected: segment data outside the file`（文件被截断了，拓展六的 ELF 校验拦下了它）。
   现在 `mkfs` 按照与内核 `inode.c` 相同的布局支持一级间接映射，单个文件最大 8MB。
 - `mkfs` 原来会去掉文件的扩展名，现在只去掉 `.elf`，所以 `.c`、`.h`、`.s` 文件保留原名；节点数上限从 128 提高到 256。
-- `mkfs` 的 `-d` 后来支持多级目录（如 `-d test/gcctest`），编译器与 Python 解释器的测试文件因此都放在 `/test` 下；它们最初是根目录下的 `/cctest` 和 `/pytest`。Python 的标准库也从 `/pylib` 移到 `/lib/python`，与 Linux 把它放在 `/usr/lib/python3.x` 的做法一致。示例程序最初在 `/demo`，后来增加了用户的工作区 `/home`，示例移到 `/home/demo`。
+- `mkfs` 的 `-d` 后来支持多级目录（如 `-d test/gcctest`），编译器与 Python 解释器的测试文件因此都放在 `/test` 下；它们最初是根目录下的 `/cctest` 和 `/pytest`。Python 的标准库也从 `/pylib` 移到 `/lib/python` 再移到 `/usr/lib/python`，与 Linux 把它放在 `/usr/lib/python3.x` 的做法一致。示例程序最初在 `/demo`，后来增加了用户的工作区 `/home`，示例移到 `/home/demo`。头文件与 C 库最初在 `/include`、`/lib`，全部程序都在 `/bin`；程序增加到 35 个以后才分成现在的目录。
 
 ## 8.9 测试
 
 **test_12：汇编器**（前一阶段完成）。汇编 `/test/gcctest/asm_*.s` 并运行，覆盖函数调用、递归、乘除法、各种数据宽度、`.equ`、64 位 `li`；另外验证向只读段写入时进程被内核终止，以及汇编错误时报告行号且不生成输出文件。
 
-**test_13：C 语言**。在 Astra 里用 `/bin/gcc` 编译 `/test/gcctest` 下的自检程序并运行。每个程序用 `CHECK(表达式, 预期值)` 逐项比较，预期值事先在宿主机上用原生 GCC（`-funsigned-char`，同为 LP64）运行同一份源码验证过：
+**test_13：C 语言**。在 Astra 里用 `/usr/bin/gcc` 编译 `/test/gcctest` 下的自检程序并运行。每个程序用 `CHECK(表达式, 预期值)` 逐项比较，预期值事先在宿主机上用原生 GCC（`-funsigned-char`，同为 LP64）运行同一份源码验证过：
 
 | 程序 | 检查项 | 内容 |
 | --- | --- | --- |
@@ -205,7 +213,7 @@ QEMU 中的实测结果：14 个程序全部输出 `PASS`（共 694 项检查）
 - 超过 8 个参数并且有局部变量的函数，第 9 个以后参数的偏移算错（局部变量在链表中排在形参前面）。
 
 **test_14：与真正的 GCC 对比**。`/home/demo` 下的每个示例程序都由 `Makefile` 在宿主机上用 `riscv64-linux-gnu-gcc -O1` 编译一份参照版本 `/test/ref/<名字>.ref`，使用同样的 `libc.c`、`crt0.s` 和头文件。
-test_14 在 Astra 里用 `/bin/gcc` 编译同一份源码，用相同的参数和标准输入运行两个版本，要求退出码和全部输出完全相同（`bench` 输出的耗时除外）。QEMU 中的实测结果（大小是增加浮点数之后测得的）：
+test_14 在 Astra 里用 `/usr/bin/gcc` 编译同一份源码，用相同的参数和标准输入运行两个版本，要求退出码和全部输出完全相同（`bench` 输出的耗时除外）。QEMU 中的实测结果（大小是增加浮点数之后测得的）：
 
 | 示例 | 内容 | Astra gcc 大小 | GCC -O1 大小 | 输出 |
 | --- | --- | --- | --- | --- |
@@ -235,7 +243,7 @@ gcc: assemble 3 file(s): text 31637 bytes, data 96 bytes, bss 1300 bytes (45 ms)
 gcc: wrote hello (38816 bytes)
 ```
 
-一次编译大约 0.2 秒（加上 `-lm` 约 0.3 秒），大部分时间花在每次都要重新编译的 libc 上。`/bin/gcc` 本身是 120960 字节。
+一次编译大约 0.2 秒（加上 `-lm` 约 0.3 秒），大部分时间花在每次都要重新编译的 libc 上。`/usr/bin/gcc` 本身是 120960 字节。
 
 **完整回归**（本章完成时的记录，最新的见 [testing.md](../testing.md)）：两种构建各跑一轮，每一项之前都先 `make clean`。`test_1`、`test_4` 通过管道提供键盘输入。
 
@@ -261,7 +269,7 @@ gcc: wrote hello (38816 bytes)
 
 **输入输出**。`printf` 把一个 `double` 写成准确的十进制展开（最多 767 位有效数字，用以 10⁹ 为基数的大整数计算），再按要求的位数舍入，所以 `%.21f` 输出的每一位都是对的。`strtod` 与编译器处理常量的方法相同。
 
-**数学库** `/lib/libm.c`。与 Linux 一样，要写 `-lm` 才会编译它；没有写时报告 `undefined reference to 'sin'`。函数分三步计算：用恒等式把参数缩小到很小的范围；缩小后的参数用两个 `double` 之和表示（约 106 位）；级数只用来求比它小得多的修正量。`sin(1e22)` 这样的大参数用 2/π 的前 1280 位做整数乘法来缩小，不会损失精度。
+**数学库** `/usr/lib/libm.c`。与 Linux 一样，要写 `-lm` 才会编译它；没有写时报告 `undefined reference to 'sin'`。函数分三步计算：用恒等式把参数缩小到很小的范围；缩小后的参数用两个 `double` 之和表示（约 106 位）；级数只用来求比它小得多的修正量。`sin(1e22)` 这样的大参数用 2/π 的前 1280 位做整数乘法来缩小，不会损失精度。
 
 **验证**：
 

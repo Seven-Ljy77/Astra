@@ -83,7 +83,7 @@ xv6 在最后一个进行中的操作结束时立即提交。Astra 在 `end_op` 
 
 于是连续的小操作（例如以 4KB 为单位写文件、在一个目录里创建很多文件）会合并进同一个事务，同一个 inode 块、位图块、目录块只写一次。
 
-只靠 `end_op` 还不够：如果最后一个操作之后系统一直空闲，事务就一直留在内存里。所以 1 号进程启动时先创建 `/bin/update`，它每 0.5 秒调用一次 `sync`（事务为空时 `sync` 不写盘）。这与早期 Unix 的 `/etc/update` 每隔一段时间调用 `sync` 的做法相同。
+只靠 `end_op` 还不够：如果最后一个操作之后系统一直空闲，事务就一直留在内存里。所以 1 号进程启动时先创建 `/sbin/update`，它每 0.5 秒调用一次 `sync`（事务为空时 `sync` 不写盘）。这与早期 Unix 的 `/etc/update` 每隔一段时间调用 `sync` 的做法相同。
 
 ### (d) 可重入的操作
 
@@ -138,7 +138,7 @@ recover():                                    (启动时, 在读位图和创建 
 
 ## 9.7 性能：写盘次数
 
-`/bin/fsbench` 在 shell 中运行，每项开始和结束时调用 `sync`，统计磁盘读写请求数（`sys_fsstat`，在驱动中计数）和耗时（`rdtime` 读 10MHz 的 time 寄存器）。
+`/test/fsbench` 在 shell 中运行，每项开始和结束时调用 `sync`，统计磁盘读写请求数（`sys_fsstat`，在驱动中计数）和耗时（`rdtime` 读 10MHz 的 time 寄存器）。
 分别用 `make run`（FSLOG=1）与 `make run FSLOG=0`（与基础版本相同的直接写盘）构建，实测输出（第二轮；两轮的写盘次数完全相同，耗时相差不超过 12%）：
 
 | 工作负载 | FSLOG=0 写盘 | FSLOG=1 写盘 | FSLOG=0 耗时 | FSLOG=1 耗时 |
@@ -164,7 +164,7 @@ recover():                                    (启动时, 在读位图和创建 
 | 工具 | 作用 |
 | --- | --- |
 | `make run CRASH=1` | 内核提供 `sys_crash(n)`：再允许 n 次写盘，之后所有写请求都停住不再发给磁盘，相当于在这一刻断电（`src/kernel/fs/virtio.c`） |
-| `/bin/crash N` | 设置断电点后执行 6 组固定的文件系统操作（其中一组是改名替换已有文件，见[第 13 章](13-fs-semantics.md)），组与组之间 `sync`（见源码注释）。`crash check` 在重启后判断磁盘处于哪个完整状态，或者报告"一半生效" |
+| `/test/crash N` | 设置断电点后执行 6 组固定的文件系统操作（其中一组是改名替换已有文件，见[第 13 章](13-fs-semantics.md)），组与组之间 `sync`（见源码注释）。`crash check` 在重启后判断磁盘处于哪个完整状态，或者报告"一半生效" |
 | `make run-keep` | 不重新生成磁盘映像，用上一次的磁盘启动，即"断电后重启" |
 | `make fsck` | 宿主机上检查磁盘映像（`src/mkfs/fsck.c`）：从根目录遍历，检查位图与引用是否一致、链接数、块是否被重复引用、泄漏的 inode 和块；日志里有已提交的事务时，按重放后的状态检查 |
 | `scripts/crashtest.sh` | 对每个 N 自动完成：新磁盘 → 启动并运行 `crash N` → 断电后 `fsck` → 重启（内核重放日志）并 `crash check` → 再 `fsck`。第一次启动没有执行到断电点，或者已经 `sync` 过的组在重启后丢失，也判为失败 |
@@ -202,8 +202,8 @@ recover():                                    (启动时, 在读位图和创建 
 | `src/kernel/syscall/syscall.c` | 需要在操作中执行的系统调用表；lab7 的测试调用只在 `TEST≠0` 时提供 |
 | `src/kernel/syscall/sysfunc.c` | 53 `sync`、54 `fsstat`、55 `crash` |
 | `src/kernel/proc/proc.c` | `proc_exit` 与启动时的操作边界、`fs_op_depth` |
-| `src/user/initcode.c`、`src/user/update.c` | 启动 `update`，每 0.5 秒 `sync` |
-| `src/user/fsbench.c`、`src/user/crash.c`、`src/user/test_15.c` | 性能对比、断电实验的工作负载、功能测试 |
+| `src/user/initcode.c`、`src/user/sbin/update.c` | 启动 `update`，每 0.5 秒 `sync` |
+| `src/user/test/fsbench.c`、`src/user/test/crash.c`、`src/user/test/test_15.c` | 性能对比、断电实验的工作负载、功能测试 |
 | `src/mkfs/mkfs.c`、`src/mkfs/fsck.c` | 日志区；一致性检查工具（新增） |
 | `scripts/crashtest.sh`、`Makefile` | 断电实验脚本；`FSLOG`、`CRASH` 开关，`run-keep`、`disk`、`fsck` 目标 |
 

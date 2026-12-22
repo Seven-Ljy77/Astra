@@ -79,7 +79,7 @@ make run
 
 加锁顺序是终端的锁 → 进程锁、时钟锁；发信号一律在放开终端的锁之后。
 
-## 18.4 服务端（`src/user/wsterm.c`）
+## 18.4 服务端（`src/user/lib/wsterm.c`）
 
 ### 传输方式
 
@@ -127,13 +127,13 @@ code (监听)
 | `src/kernel/lib/pty.c` | 伪终端的分配、主端读写、挂断、`ttyctl` |
 | `src/kernel/proc/signal.c` | `SIGWINCH`；设置控制终端、给一个终端里的进程发信号 |
 | `src/kernel/syscall/sysfunc.c` | `sys_openpty`、`sys_ttyctl` |
-| `src/user/wsterm.c` | WebSocket 与会话管理 |
-| `src/user/sysroot/lib/code/term.js` | 终端模拟器 |
-| `src/user/vim.c` | 按终端窗口大小显示 |
+| `src/user/lib/wsterm.c` | WebSocket 与会话管理 |
+| `src/user/sysroot/usr/share/code/term.js` | 终端模拟器 |
+| `src/user/usr.bin/vim.c` | 按终端窗口大小显示 |
 
 ## 18.7 测试
 
-**内核**：`src/user/test_24.c`，33 项。行编辑与回显、原始模式、Ctrl-C / Ctrl-Z 只影响自己的终端、两个终端各自保存没敲完的行、`SIGTTIN`、主端关闭时的 `SIGHUP`、挂断后的读写、强制结束忽略 `SIGHUP` 的进程、首进程退出时后台子进程仍占着从端、窗口大小与 `SIGWINCH`、10 万字节输出和 5000 字节原始输入不丢、缓冲区满时 Ctrl-C 仍有效、打开关闭 200 次、8 个用完后返回错误、非法参数与非法地址。
+**内核**：`src/user/test/test_24.c`，33 项。行编辑与回显、原始模式、Ctrl-C / Ctrl-Z 只影响自己的终端、两个终端各自保存没敲完的行、`SIGTTIN`、主端关闭时的 `SIGHUP`、挂断后的读写、强制结束忽略 `SIGHUP` 的进程、首进程退出时后台子进程仍占着从端、窗口大小与 `SIGWINCH`、10 万字节输出和 5000 字节原始输入不丢、缓冲区满时 Ctrl-C 仍有效、打开关闭 200 次、8 个用完后返回错误、非法参数与非法地址。
 
 **串口行为不变**：`test_17`、`make jobtest` 在改动 `console.c` 之后照常通过。
 

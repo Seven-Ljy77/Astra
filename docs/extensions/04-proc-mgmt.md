@@ -234,8 +234,8 @@ ERROR: sh: syntax error         ← & 只能在行尾
 | 进程信息、`waitpid` | `src/kernel/proc/proc.c` |
 | 页数统计 | `src/kernel/mem/pmem.c` 的 `pmem_total` |
 | 空闲块、inode 计数 | `src/kernel/fs/bitmap.c` |
-| 命令 | `src/user/{uname,free,df,ps,kill,uptime,sleep}.c`、`src/user/sh.c`、`src/user/initcode.c` |
-| 测试 | `src/user/test_9.c` |
+| 命令 | `src/user/bin/{uname,free,df,ps,kill,uptime,sleep}.c`、`src/user/bin/sh.c`、`src/user/initcode.c` |
+| 测试 | `src/user/test/test_9.c` |
 
 ---
 

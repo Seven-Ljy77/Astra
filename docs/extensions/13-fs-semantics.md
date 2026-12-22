@@ -99,7 +99,7 @@ sys_rename                    一个文件系统操作 (begin_op ... end_op)
 | `rename`、名字空间锁 | `src/kernel/fs/dentry.c` 的 `path_rename` |
 | 清空与追加 | `src/kernel/fs/fs.c`（`file_open`、`file_truncate`、`file_write`）、`src/kernel/fs/inode.c`（`inode_truncate`） |
 | 映像生成与检查 | `src/mkfs/mkfs.c`、`src/mkfs/fsck.c` |
-| 用户程序 | `src/user/mv.c`、`sh.c`、`cp.c`、`ls.c`、`vim.c`、`sysroot/lib/libc.c` |
+| 用户程序 | `src/user/bin/{mv,sh,cp,ls}.c`、`src/user/usr.bin/vim.c`、`src/user/sysroot/usr/lib/libc.c` |
 
 ## 13.6 测试
 

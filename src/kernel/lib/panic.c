@@ -120,7 +120,7 @@ void assert(bool condition, const char *warning)
 }
 
 /*
-    panic的测试 (只在PANIC_TEST=1时编译, 由/bin/panic通过sys_panictest触发, 见scripts/panictest.sh)
+    panic的测试 (只在PANIC_TEST=1时编译, 由/test/panic通过sys_panictest触发, 见scripts/panictest.sh)
     1: 普通的panic   2: 内核访问没有映射的地址   3: 持有printf的锁时panic   4: 两个核同时等一把锁, 持有者panic
 */
 int panic_test(int n)

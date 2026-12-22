@@ -381,13 +381,13 @@ void http_run_source(char *src, char **args, char *lib, char *input, uint32 tick
 	http_flush();
 	uint32 t0 = now_ms(), t1 = t0;
 	if (python) {
-		char *py[ELF_MAXARGS + 1] = {"/bin/python", src};
+		char *py[ELF_MAXARGS + 1] = {"/usr/bin/python", src};
 		for (int i = 1; args[i] != NULL && i + 1 < ELF_MAXARGS; i++)
 			py[i + 1] = args[i];
 		code = run(py[0], py, input, ticks, output);
 	} else {
 		http_temp_name(out, "");
-		char *cc[] = {"/bin/gcc", src, "-o", out, lib, NULL};
+		char *cc[] = {"/usr/bin/gcc", src, "-o", out, lib, NULL};
 		code = run(cc[0], cc, NULL, ticks, output);
 		t1 = now_ms();
 		if (code == 0)

@@ -91,7 +91,7 @@ void main(int argc, char *argv[])
 	int pid = sys_fork();
 	if (pid == 0) {
 		char *args[] = {"gcc", "/home/demo/sort.c", "-o", "/bench_sort", 0};
-		sys_exec("/bin/gcc", args);
+		sys_exec("/usr/bin/gcc", args);
 		sys_exit(1);
 	}
 	uint32 status = 1;

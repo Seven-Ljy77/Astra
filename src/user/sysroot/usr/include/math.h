@@ -1,6 +1,6 @@
 /*
  * math.h: 数学函数 (Astra libc)
- * 函数的实现在 /lib/libm.c, 与Linux上一样要在命令行末尾加 -lm 才会一起编译: gcc prog.c -lm
+ * 函数的实现在 /usr/lib/libm.c, 与Linux上一样要在命令行末尾加 -lm 才会一起编译: gcc prog.c -lm
  * (宏 isnan、fpclassify 等在libc里, 不需要 -lm)
  * 不设置errno: 参数超出定义域时返回NaN, 结果太大时返回无穷大
  */

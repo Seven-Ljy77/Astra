@@ -2,7 +2,7 @@
  * 来源: 本项目原创，拓展十六（Python 解释器）。GPL v2。
  */
 /*
-	Astra的Python解释器 /bin/python —— 各模块共用的声明
+	Astra的Python解释器 /usr/bin/python —— 各模块共用的声明
 
 	源代码 --parse.c--> 记号与语法树 --compile.c--> 字节码 --vm.c--> 执行
 

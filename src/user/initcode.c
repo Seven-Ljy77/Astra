@@ -7,7 +7,7 @@
     proczero: 系统中第一个用户进程, 整个程序必须能放进一个页面 (见user.ld)
 
     make run                  默认(TEST=0): initcode -> fork + exec + wait -> /bin/sh
-    make run PROG=test_2      启动/test/test_2 (test_1 ~ test_9, 来自src/user/test_*.c)
+    make run PROG=test_2      启动/test/test_2 (test_1 ~ test_9, 来自src/user/test/test_*.c)
     make run TEST=<编号>      lab7/lab8的测试 (切换编号后请先 make clean):
         1: 读入superblock, 检验磁盘和缓冲系统的基本能力
         2: bitmap中资源申请和释放的正确性
@@ -39,7 +39,7 @@ static void print(const char *s)
 __attribute__((section(".text.main")))
 int main()
 {
-    char path[] = "/" STR(INIT_DIR) "/" STR(INIT_PROG);  // 工具在/bin, 测试程序在/test
+    char path[] = "/" STR(INIT_DIR) "/" STR(INIT_PROG);  // 例如 /bin/sh、/test/test_1
     char arg0[] = STR(INIT_PROG);
     char arg1[] = "111";
     char arg2[] = "222";
@@ -47,11 +47,11 @@ int main()
     char *argv[] = {arg0, arg1, arg2, arg3, 0};
 
     /*
-        先启动/bin/update: 定期提交文件系统日志中的事务 (Astra拓展九)。
+        先启动/sbin/update: 定期提交文件系统日志中的事务 (Astra拓展九)。
         它不会退出; 找不到这个程序时子进程直接退出, 不影响下面的程序
     */
     if (syscall(SYS_fork) == 0) {
-        char upath[] = "/bin/update";
+        char upath[] = "/sbin/update";
         char uarg0[] = "update";
         char *uargv[] = {uarg0, 0};
         syscall(SYS_exec, upath, uargv);

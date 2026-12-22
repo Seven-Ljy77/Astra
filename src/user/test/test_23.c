@@ -10,7 +10,7 @@
 */
 #include "help.h"
 
-#define PYTHON "/bin/python"
+#define PYTHON "/usr/bin/python"
 #define MAX_TESTS 64
 
 static int fails = 0;

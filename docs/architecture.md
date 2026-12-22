@@ -60,9 +60,9 @@ flowchart TB
 | `src/kernel/fs` | 磁盘驱动、块缓冲、日志、位图、inode、目录、文件表、设备、管道 | `virtio.c` `buffer.c` `log.c` `bitmap.c` `inode.c` `dentry.c` `fs.c` `device.c` `pipe.c` | lab7~9、拓展二/九/十/十三 |
 | `src/kernel/net` | 网卡驱动、套接字与内核其他部分的连接 | `virtio_net.c` `net.c` | 拓展十五 |
 | `src/kernel/rust` | Rust 部分：ELF 解析、网络协议栈、输出与 panic 桥接 | `src/elf.rs` `src/net/` `src/console.rs` | 拓展五/六/十五 |
-| `src/user` | initcode、系统调用封装、shell 与工具、测试程序 | `initcode.c` `syscall.c` `sh.c` `vim.c` `thread.c` `test_*.c` | lab4 起、拓展二/四/七/九/十一/十二 |
+| `src/user` | initcode、公共代码（`lib/`）、装到磁盘 `/bin` `/sbin` `/usr/bin` `/test` 的程序（`bin/` `sbin/` `usr.bin/` `test/`） | `initcode.c` `lib/syscall.c` `lib/thread.c` `bin/sh.c` `usr.bin/vim.c` `test/test_*.c` | lab4 起、拓展二/四/七/九/十一/十二 |
 | `src/user/gcc` | C 编译器：预处理、词法、语法、代码生成、汇编器、ELF 输出 | `cpp.c` `lex.c` `parse.c` `codegen.c` `float.c` `asm.c` `elf.c` | 拓展八 |
-| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、编译器与解释器的测试 | `include/` `lib/libc.c` `lib/libm.c` `lib/python/` `home/demo/` `test/gcctest/` `test/pytest/` | 拓展八 |
+| `src/user/sysroot` | 磁盘上的头文件、C 库、示例、Python 标准库、编译器与解释器的测试 | `usr/include/` `usr/lib/libc.c` `usr/lib/libm.c` `usr/lib/python/` `usr/share/code/` `home/demo/` `test/gcctest/` `test/pytest/` | 拓展八 |
 | `src/mkfs` | 在宿主机上生成磁盘映像；检查磁盘一致性 | `mkfs.c` `fsck.c` | lab7 起、拓展二/八/九 |
 
 ## 2 启动流程
@@ -82,7 +82,7 @@ OpenSBI (M-mode)
 ```
 
 第一个进程（proczero）第一次返回用户态之前，在 `proc_return()` 里调用 `fs_init()`：读超级块、初始化各级缓存、重放日志中已提交的事务、确保 `/dev` 下的设备文件存在，再为自己打开 fd 0/1/2 并把根目录设为工作目录。文件系统初始化要读磁盘、会睡眠，所以只能放在进程上下文中做。
-之后它运行 `initcode`：先 `fork` 出 `/bin/update`（每 0.5 秒提交一次文件系统日志，[拓展九](extensions/09-fs-log.md)），再 `fork` 出子进程 `exec` 启动 shell（或 `make run PROG=...` 指定的程序），自己循环调用 `wait`：回收到这个程序时打印 `test sucess / test fail`，回收到过继给它的孤儿进程时直接丢弃，没有子进程时睡眠（[拓展四 4.7 节](extensions/04-proc-mgmt.md)）。
+之后它运行 `initcode`：先 `fork` 出 `/sbin/update`（每 0.5 秒提交一次文件系统日志，[拓展九](extensions/09-fs-log.md)），再 `fork` 出子进程 `exec` 启动 shell（或 `make run PROG=...` 指定的程序），自己循环调用 `wait`：回收到这个程序时打印 `test sucess / test fail`，回收到过继给它的孤儿进程时直接丢弃，没有子进程时睡眠（[拓展四 4.7 节](extensions/04-proc-mgmt.md)）。
 
 ## 3 地址空间
 
@@ -143,7 +143,7 @@ fork 时数据页不复制，父子共享并标记为 `PTE_COW`；堆、mmap、�
 ```
 
 内核读写用户内存一律通过 `uvm_copyin / uvm_copyout / uvm_copyin_str`：它们逐页检查用户页表的权限，遇到懒分配页或 COW 页时先调用 `uvm_fault()`，地址非法时返回 -1，而不是让内核出错。
-系统调用号的完整列表见 `src/user/syscall_num.h`（1~61；其中 23~34 是 lab7 测试用的块/缓冲区接口，只在 `make run TEST=1~7` 时提供）。
+系统调用号的完整列表见 `src/user/lib/syscall_num.h`（1~61；其中 23~34 是 lab7 测试用的块/缓冲区接口，只在 `make run TEST=1~7` 时提供）。
 会修改磁盘的系统调用在分发处包在一个文件系统操作（`begin_op / end_op`）里，见[拓展九 9.5 节](extensions/09-fs-log.md)。
 
 ## 5 进程与调度
@@ -213,7 +213,7 @@ inode 层   inode_t 缓存 (N_INODE = 256), 块映射, 读写数据     fs/inode
 
 ### 6.3 磁盘映像的内容
 
-`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell、工具、gcc、python）、`/test`（test_1 ~ test_24，子目录 `gcctest` 与 `pytest` 分别是编译器和 Python 解释器的测试文件）、`/include` `/lib`（头文件与 C 库，子目录 `/lib/python` 是用 Python 写的标准库，`/lib/code` 是浏览器编辑器的网页）、`/home`（用户的工作区，shell 从这里启动；示例程序在 `/home/demo`，欢迎页 `Astra.html` 由 `httpd` 提供），`/dev` 由内核启动时创建。
+`make run` 由宿主机上的 `mkfs` 生成磁盘映像，最终布局见 [8.8 节](extensions/08-gcc.md)：`/bin`（shell 与基本命令）、`/sbin`（系统管理）、`/usr/bin`（gcc、python、vim、网络工具等应用程序）、`/test`（test_1 ~ test_24 与 `crash` 等实验程序，子目录 `gcctest` 与 `pytest` 分别是编译器和 Python 解释器的测试文件）、`/usr/include` `/usr/lib`（头文件与 C 库，子目录 `/usr/lib/python` 是用 Python 写的标准库）、`/usr/share/code`（浏览器编辑器的网页）、`/home`（用户的工作区，shell 从这里启动；示例程序在 `/home/demo`，欢迎页 `Astra.html` 由 `httpd` 提供），`/dev` 由内核启动时创建。
 
 ## 7 出错时：panic 与调用栈
 

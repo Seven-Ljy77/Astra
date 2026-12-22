@@ -202,9 +202,9 @@ ERROR: There are stopped jobs.
 | `src/kernel/syscall/syscall.c` | 记录 `a0`、设置 `sys_restart` |
 | `src/kernel/lib/console.c` | Ctrl-Z；`cons_read` 的 `SIGTTIN` |
 | `src/kernel/fs/pipe.c`、`src/kernel/trap/timer.c` | 可中断等待处调用 `proc_mark_interrupted` |
-| `src/user/sh.c` | 任务表、`wait_fg`、`fg` `bg` `jobs`、`exit` 提醒 |
-| `src/user/ps.c`、`kill.c`、`help.h` | 状态 `T`；新信号名；`WAIT_UNTRACED`、`WIFSTOPPED`、`WSTOPSIG` |
-| `src/user/test_17.c`、`scripts/jobctl.sh` | 测试 |
+| `src/user/bin/sh.c` | 任务表、`wait_fg`、`fg` `bg` `jobs`、`exit` 提醒 |
+| `src/user/bin/ps.c`、`src/user/bin/kill.c`、`src/user/lib/help.h` | 状态 `T`；新信号名；`WAIT_UNTRACED`、`WIFSTOPPED`、`WSTOPSIG` |
+| `src/user/test/test_17.c`、`scripts/jobctl.sh` | 测试 |
 
 ## 11.9 限制
 

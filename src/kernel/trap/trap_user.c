@@ -4,7 +4,7 @@
  * 之后的修改与拓展由本项目完成，拓展部分在代码中以「Astra拓展」标出。
  */
 #include "mod.h"
-#include "../../user/syscall_num.h"
+#include "../../user/lib/syscall_num.h"
 
 // in trampoline.S
 extern char trampoline[];  // 内核和用户切换的代码

@@ -162,7 +162,7 @@ MMAP_END ── mmap 区域 (线程栈由用户库在这里分配)
 
 等待者的标识是（地址空间，用户虚拟地址），记在 `proc_t.futex_addr`。实现很简单：一把全局锁，唤醒时扫描进程表。
 
-用户库（`src/user/thread.c`）在它之上实现：
+用户库（`src/user/lib/thread.c`）在它之上实现：
 
 - **互斥锁** `mutex_t`（Drepper 的 mutex2）：值 0 表示没有上锁，1 表示上锁，2 表示上锁且可能有人在等。没有竞争时加锁、解锁各一条原子指令；只有值为 2 时，解锁才调用 `futex` 唤醒一个等待者。
 - **条件变量** `cond_t`：一个计数器 `seq`。等待者记下 `seq`，释放锁后在 `seq` 上 `FUTEX_WAIT`；如果在释放锁和睡下之间有人 signal，`seq` 已经变了，`FUTEX_WAIT` 立即返回，不会漏掉唤醒。
@@ -273,8 +273,8 @@ all checks passed
 | `src/kernel/proc/exec.c` | 新建并换上 `mm_t` |
 | `src/kernel/syscall/` | 系统调用 56~60；`getpid` 返回组长的 pid；`brk` 加锁；`exec` 之前结束其他线程；fd 表的修改加锁；`arg_fd` 取文件时加引用、系统调用结束后放开 |
 | `src/kernel/trap/trap_user.c` | 把线程自己的 `tf_va` 交给 trampoline |
-| `src/user/thread.c` | `thread_create/join/self`、`mutex_t`、`cond_t` |
-| `src/user/test_18.c` | 测试 |
+| `src/user/lib/thread.c` | `thread_create/join/self`、`mutex_t`、`cond_t` |
+| `src/user/test/test_18.c` | 测试 |
 | `Makefile` | 用户库加入 `thread.c`；对照开关 `NO_SHOOTDOWN=1` |
 
 ## 12.11 限制

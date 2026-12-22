@@ -42,8 +42,8 @@ Astra 从课程实验的基础版本（tag `base-lab9`，见 [labs.md](labs.md)�
 | 进程 | 线程：把进程拆成引用计数的 `mm_t`/`files_t` 与执行流；trapframe 按槽位映射，trampoline 一行未改；拷贝用户数据时钉住页面；撤销映射后通过 SBI 刷新其他核的 TLB；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | [第 12 章](extensions/12-threads.md) |
 | 语言 | Rust 与 C 链接进同一个内核：`no_std` 静态库、双向 FFI、输出与 panic 桥接；exec 的 ELF 解析用 Rust 重写，边界与溢出全部检查 | [第 5 章](extensions/05-rust-build.md)、[第 6 章](extensions/06-rust-elf.md) |
 | 网络 | virtio 网卡驱动与用 Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP）：协议部分不接触硬件，同一份代码可以在宿主机上做单元测试，TCP 在会丢失、重复、打乱报文的模拟网线上反复验证；发送不睡眠，收包在中断里直接处理完 | [第 15 章](extensions/15-network.md) |
-| 用户态 | 自己编写的 C 编译器 `/bin/gcc`（预处理、语法分析、代码生成、与 GNU as 逐字节一致的汇编器、ELF 输出）和磁盘上的 C 库；支持 `float`、`double`，按 psABI 传参，数学函数误差小于 1 ulp：在 Astra 里用类 vim 编辑器写程序、编译并运行 | [第 8 章](extensions/08-gcc.md) |
-| 用户态 | 从零编写的 Python 解释器 `/bin/python`：字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数；11 个测试程序的输出与 CPython 3.10 逐字节相同 | [第 16 章](extensions/16-python.md) |
+| 用户态 | 自己编写的 C 编译器 `/usr/bin/gcc`（预处理、语法分析、代码生成、与 GNU as 逐字节一致的汇编器、ELF 输出）和磁盘上的 C 库；支持 `float`、`double`，按 psABI 传参，数学函数误差小于 1 ulp：在 Astra 里用类 vim 编辑器写程序、编译并运行 | [第 8 章](extensions/08-gcc.md) |
+| 用户态 | 从零编写的 Python 解释器 `/usr/bin/python`：字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数；11 个测试程序的输出与 CPython 3.10 逐字节相同 | [第 16 章](extensions/16-python.md) |
 | 用户态 | 浏览器里的代码编辑器 `code`：语法高亮、自动补全、自动缩进，保存到 Astra 的磁盘，在页面下方的终端里编译运行；页面与服务端都是自己编写的。保存使用原子改名，用校验和发现冲突，并拒绝其他网站发来的请求 | [第 17 章](extensions/17-code.md) |
 | 终端 | 伪终端：每个终端一份行编辑与前台进程组，进程记录控制终端，挂断时发 `SIGHUP`；浏览器里的终端可以运行 `sh`、`vim`、Python，WebSocket 服务端与终端模拟器都是自己编写的 | [第 18 章](extensions/18-pty-terminal.md) |
 | 用户态 | 管道、重定向、带行编辑与 Tab 补全的 shell、`ps` `kill` `free` `df` 等工具 | [第 2 章](extensions/02-pipe-shell.md)、[第 4 章](extensions/04-proc-mgmt.md) |

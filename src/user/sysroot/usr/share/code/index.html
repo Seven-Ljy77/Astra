@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' fill='%23d2452d'/%3E%3C/svg%3E">
 <!--
 来源: 本项目原创，拓展十七（浏览器编辑器）。GPL v2。没有使用现成的编辑器组件。
-由 /bin/code 提供 (在Astra里运行 code &); 不依赖任何外部文件, 与服务端的约定见 src/user/code.c
+由 /usr/bin/code 提供 (在Astra里运行 code &); 不依赖任何外部文件, 与服务端的约定见 src/user/usr.bin/code.c
 
 编辑区的做法: 输入由一个文字透明的<textarea>处理, 所以撤销、剪贴板、输入法都是浏览器原有的;
 它下面叠着一层按语法着色的文字, 两者的字体和行高相同, 滚动时一起移动。只画看得见的行, 文件大也不慢。
@@ -778,10 +778,10 @@ function module(text) {
 	for (const m of text.matchAll(/^([A-Za-z][\w, ]*?) = /gm)) for (const name of m[1].split(", ")) out.push({name, note: ""});
 	return out;
 }
-const headerFile = name => "/include/" + name.replace("/", "_");
+const headerFile = name => "/usr/include/" + name.replace("/", "_");
 async function members(name) {
 	if (PYTHON.modules[name]) return PYTHON.modules[name].split(" ").map(n => ({name: n, kind: /^(e|pi|tau|inf|nan|argv|maxsize|modules|path|platform|std\w+|version\w*)$/.test(n) ? "" : "call", note: name}));
-	return library(`/lib/python/${name}.py`, module);
+	return library(`/usr/lib/python/${name}.py`, module);
 }
 async function listing(dir, strip) {
 	return library(dir, text => JSON.parse(text).filter(f => !f.dir && strip.test(f.name)).map(f => ({name: f.name.replace(strip, ""), note: ""})));
@@ -797,14 +797,14 @@ async function suggest(force) {
 	const inside = classAt(line, col);
 	if (d.lang === C && (m = before.match(/^\s*#\s*include\s*<([\w/.]*)$/))) {
 		word = m[1];
-		list = (await listing("/include", /\.h$/)).map(h => ({name: h.name.replace("_", "/") + ".h", kind: "include", note: "头文件"}));
+		list = (await listing("/usr/include", /\.h$/)).map(h => ({name: h.name.replace("_", "/") + ".h", kind: "include", note: "头文件"}));
 		force = true;
 	} else if (inside === "c" || inside === "s") return hidePop();
 	else if (d.lang === PY && (m = before.match(/^\s*from\s+(\w+)\s+import\s+(?:[\w, ]*,\s*)?(\w*)$/))) {
 		list = (await members(m[1])).map(x => ({...x, kind: ""}));
 		force = true;
 	} else if (d.lang === PY && /^\s*(import|from)\s+(?:[\w, ]*,\s*)?\w*$/.test(before)) {
-		list = [...Object.keys(PYTHON.modules).map(name => ({name, note: ""})), ...await listing("/lib/python", /\.py$/)].map(x => ({...x, note: "模块"}));
+		list = [...Object.keys(PYTHON.modules).map(name => ({name, note: ""})), ...await listing("/usr/lib/python", /\.py$/)].map(x => ({...x, note: "模块"}));
 		force = true;
 	} else if ((m = before.match(/([\w)\]"']+)\s*(\.|->)\s*(\w*)$/)) && !/^\d+$/.test(m[1])) {
 		/* 成员: Python的模块读它的内容; 其他的不知道类型, 给出常用方法和本文件里用过的成员 */

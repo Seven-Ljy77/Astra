@@ -64,7 +64,7 @@ static int build(char *name)
 	char path[64];
 	strcpy(path, "/test/gcctest/");
 	strcpy(path + strlen(path), name);
-	char *argv[] = {"/bin/gcc", "-nostdlib", path, "-o", OUT, NULL};
+	char *argv[] = {"/usr/bin/gcc", "-nostdlib", path, "-o", OUT, NULL};
 	sys_unlink(OUT);
 	int st = run(argv);
 	if (st != 0)
@@ -80,7 +80,7 @@ static int run_out(void)
 
 void main(int argc, char *argv[])
 {
-	char *ver[] = {"/bin/gcc", "--version", NULL};
+	char *ver[] = {"/usr/bin/gcc", "--version", NULL};
 	check(run(ver) == 0 && contains(out, "gcc (Astra)"), "gcc --version");
 
 	check(build("asm_hello.s"), "assemble asm_hello.s");
@@ -100,7 +100,7 @@ void main(int argc, char *argv[])
 	check(run_out() == -1, "writing to .rodata kills the process (read-only text segment)");
 
 	sys_unlink(OUT);
-	char *bad[] = {"/bin/gcc", "-nostdlib", "/test/gcctest/asm_bad.s", "-o", OUT, NULL};
+	char *bad[] = {"/usr/bin/gcc", "-nostdlib", "/test/gcctest/asm_bad.s", "-o", OUT, NULL};
 	st = run(bad);
 	fprintf(STDOUT, "%s", out);
 	check(st == 1, "asm_bad.s: gcc fails with exit status 1");

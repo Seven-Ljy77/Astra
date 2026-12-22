@@ -78,7 +78,7 @@ cons_wait(ticks):
 
 安全措施：记录是哪个进程打开了原始模式，它退出时（包括被杀死）`proc_exit` 调用 `cons_proc_exit` 自动恢复行模式，终端不会卡在原始模式。切换模式不丢弃已经敲下但还没被读走的字符。
 
-## 2.5 shell（`src/user/sh.c`）
+## 2.5 shell（`src/user/bin/sh.c`）
 
 `make run` 默认启动 `sh`。整体结构：
 
@@ -96,7 +96,7 @@ main 循环:
 
 执行一个管道 `a | b | c` 的过程：对第 i 个阶段，如果后面还有阶段就先 `pipe()`；`fork` 出子进程，子进程把上一阶段管道的读端 `dup2` 到标准输入，把本阶段管道的写端 `dup2` 到标准输出，再处理 `<`、`>`、`>>`，最后 `exec`。父进程必须及时关闭自己手里的写端，否则下游读者永远等不到 EOF。
 
-命令查找：命令名含 `/` 时按路径执行；否则依次尝试 `/bin/命令`、`/test/命令`（相当于 `PATH=/bin:/test`，`exec` 成功就不会返回），都失败时输出 `command not found`。因此测试程序既可以写 `test_7`，也可以写 `/test/test_7`。
+命令查找：命令名含 `/` 时按路径执行；否则依次尝试 `/bin`、`/sbin`、`/usr/bin`、`/test` 中的同名程序（相当于 `PATH=/bin:/sbin:/usr/bin:/test`，`exec` 成功就不会返回），都失败时输出 `command not found`。因此测试程序既可以写 `test_7`，也可以写 `/test/test_7`。
 
 **语法**
 
@@ -143,13 +143,13 @@ main 循环:
 | Ctrl-D | 空行时退出 shell；否则删除光标处字符 |
 | Enter | 执行 |
 
-Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|` 后面时，视为命令名，在 `/bin` 和 `/test` 中查找（重名只列一次，不列出子目录，唯一候选补全后加空格）；否则视为文件名，在当前目录查找，单词里有 `/` 时在对应目录查找。只有一个候选时补全，目录后加 `/`，文件后加空格；多个候选时补全公共前缀；无法继续补全时列出全部候选。
+Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|` 后面时，视为命令名，在 `/bin`、`/sbin`、`/usr/bin`、`/test` 中查找（重名只列一次，不列出子目录，唯一候选补全后加空格）；否则视为文件名，在当前目录查找，单词里有 `/` 时在对应目录查找。只有一个候选时补全，目录后加 `/`，文件后加空格；多个候选时补全公共前缀；无法继续补全时列出全部候选。
 
 实现方式：每次按键后整行重绘，即 `\r` + 提示符 + 内容 + `ESC[K`（清到行尾）+ `ESC[nD`（光标左移到编辑位置）。行编辑期间控制台处于原始模式，回车后恢复行模式再运行命令，所以 `cat`、`wc` 等程序读标准输入的方式和以前一样。
 
 ## 2.6 用户工具
 
-所有 `src/user/*.c` 会被自动编译并写入磁盘：`test_*` 放在 `/test`，其余程序放在 `/bin`（见 2.9）。
+用户程序会被自动编译并写入磁盘，源码目录决定磁盘目录：`src/user/{bin,sbin,usr.bin,test}` 分别对应 `/bin`、`/sbin`、`/usr/bin`、`/test`（见 [8.8 节](08-gcc.md)）。
 
 | 命令 | 用法 | 说明 |
 | --- | --- | --- |
@@ -171,7 +171,7 @@ Tab 补全规则：光标所在单词前面没有其他单词或者紧跟在 `|`
 
 用户库 `help.c` 也做了相应改动：新增 `strcmp/strcpy/strchr/atoi/rdtime`；`fprintf` 改为先写入缓冲区、每次调用只 `write` 一次（否则一条消息会拆成很多次 `write`，写到 `/dev/stderr` 时每次都会带上 `ERROR: ` 前缀）。
 
-## 2.7 文本编辑器 `vim`（`src/user/vim.c`）
+## 2.7 文本编辑器 `vim`（`src/user/usr.bin/vim.c`）
 
 **模式切换**
 
@@ -266,9 +266,9 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 └── dev/    stdin stdout stderr zero null gpt0   (内核启动时创建)
 ```
 
-（这是本章完成时的布局；之后各章加入了新的工具和测试，[第 8 章](08-gcc.md)又加入 `/include` `/lib` `/home` 等目录，`-d` 也改为支持多级目录，最终的布局见 [8.8](08-gcc.md)。）
+（这是本章完成时的布局；之后各章加入了新的工具和测试，[第 8 章](08-gcc.md)又加入头文件、C 库与 `/home` 等目录，`-d` 也改为支持多级目录；程序多了之后 `/bin` 再分为 `/bin`、`/sbin`、`/usr/bin`，最终的布局见 [8.8](08-gcc.md)。）
 
-`initcode` 启动的程序也随之改变：`PROG` 以 `test_` 开头时启动 `/test/$(PROG)`，否则启动 `/bin/$(PROG)`（`Makefile` 计算出 `INIT_DIR` 传给 `initcode.c`）。默认 `make run` 启动 `/bin/sh`。
+`initcode` 启动的程序也随之改变：`Makefile` 根据 `$(PROG)` 的源码在哪个目录算出磁盘目录 `INIT_DIR`，传给 `initcode.c`（本章完成时只区分 `/test` 与 `/bin`）。默认 `make run` 启动 `/bin/sh`。
 本章完成时的验证：`ls /` 只显示 `bin`、`test`、`dev`；`ls /bin` 列出当时的 12 个工具（之后又加入 `head`、`touch`）；`ls /test | wc` 输出 8 行；shell 中直接输入 `test_7 | grep passed` 输出 `all checks passed`；`/bin/echo full path` 正常执行；`vi`+Tab 补全为 `vim `；`make run PROG=test_1` ~ `test_8` 启动 `/test/test_N` 并全部通过。
 
 ## 2.10 限制
@@ -284,10 +284,10 @@ mkfs disk.img [文件 ...] [-d 目录 文件 ...] ...
 | 管道 | `src/kernel/fs/pipe.c`；`file_t` 的管道类型在 `src/kernel/fs/fs.c` |
 | 控制台原始模式、`cons_wait` | `src/kernel/lib/console.c` |
 | 系统调用 35~39、42 | `src/kernel/syscall/sysfunc.c` |
-| shell | `src/user/sh.c` |
-| 用户工具与编辑器 | `src/user/{ls,cat,echo,grep,wc,head,touch,mkdir,rm,cp,mv,clear,vim}.c`；公共函数在 `src/user/help.c` |
+| shell | `src/user/bin/sh.c` |
+| 用户工具与编辑器 | `src/user/bin/{ls,cat,echo,grep,wc,head,touch,mkdir,rm,cp,mv,clear}.c`、`src/user/usr.bin/vim.c`；公共函数在 `src/user/lib/help.c` |
 | 磁盘布局 | `src/mkfs/mkfs.c`、`Makefile` |
-| 测试 | `src/user/test_7.c` |
+| 测试 | `src/user/test/test_7.c` |
 
 ---
 

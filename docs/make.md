@@ -27,7 +27,7 @@ make clean && make run PROG=test_8 SCHED=rr
 
 | 参数 | 默认值 | 可以取的值 | 作用 |
 | --- | --- | --- | --- |
-| `PROG` | `sh` | `/bin` 或 `/test` 中的程序名 | 启动后运行的程序。`test_` 开头的在 `/test` 里找，其他的在 `/bin` 里找，例如 `PROG=test_2` |
+| `PROG` | `sh` | 磁盘上的程序名 | 启动后运行的程序。所在的目录由 `Makefile` 根据源码位置决定，例如 `PROG=test_2` 启动 `/test/test_2`；没有这个程序时 `make` 报错 |
 | `TEST` | `0` | `0` ~ `7` | `0` 是完整的系统。`1` ~ `7` 是 lab7/lab8 的自测：磁盘里没有 `/bin`，不使用日志，`PROG` 不起作用。见 [labs.md](labs.md) |
 
 ### 功能开关与对照实验

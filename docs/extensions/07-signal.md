@@ -186,9 +186,9 @@ wc   (pid 6)     4  ┘
 | `src/kernel/trap/trap_user.c` | 返回用户态之前调用 `signal_deliver`（替代原来的 `killed` 检查） |
 | `src/kernel/lib/console.c` | 行模式下的 Ctrl-C、`fg_pgid`、`cons_set_fg` |
 | `src/kernel/fs/pipe.c` `src/kernel/trap/timer.c` | 可中断等待的检查改为 `proc_signal_pending` |
-| `src/kernel/syscall/*` `src/user/syscall_num.h` `src/user/help.h` `src/user/syscall.c` | 系统调用 46、49～52；用户库 `signal()` 与汇编桩代码 `__sigreturn` |
-| `src/user/sh.c` `src/user/kill.c` `src/user/ps.c` | shell 的进程组与前台切换、`kill` 的信号参数、`ps` 的 PGID 列 |
-| `src/user/test_11.c` | 信号测试 |
+| `src/kernel/syscall/*` `src/user/lib/syscall_num.h` `src/user/lib/help.h` `src/user/lib/syscall.c` | 系统调用 46、49～52；用户库 `signal()` 与汇编桩代码 `__sigreturn` |
+| `src/user/bin/sh.c` `src/user/bin/kill.c` `src/user/bin/ps.c` | shell 的进程组与前台切换、`kill` 的信号参数、`ps` 的 PGID 列 |
+| `src/user/test/test_11.c` | 信号测试 |
 
 ## 7.10 测试
 

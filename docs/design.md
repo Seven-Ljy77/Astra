@@ -76,15 +76,15 @@
 | [五 Rust 模块接入](extensions/05-rust-build.md) | Rust `no_std` 静态库与 C 链接进同一个内核；双向调用、输出与 panic 桥接；`RUST=0` 可退回纯 C | 启动与完整回归 |
 | [六 Rust ELF 解析](extensions/06-rust-elf.md) | exec 的 ELF 校验与解析用 Rust 重写：边界检查、溢出检查、不截断。Rust 版能正确拒绝基础版本处理不当的 7 类畸形文件；C 侧同时修复了"截断的可执行文件让内核 panic"与偏移被截断成 32 位的问题 | `test_10`（18 个畸形 ELF 用例） |
 | [七 信号机制与 Ctrl-C](extensions/07-signal.md) | 信号的发送与投递、用户处理函数与 sigreturn；进程组与控制台前台进程组，Ctrl-C 只中断前台任务 | `test_11`、按键脚本 |
-| [八 C 编译器 gcc](extensions/08-gcc.md) | 自行编写的 `/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；支持 `float`、`double`，按 psABI 传参；磁盘上的头文件、约 2200 行的 C 库和数学库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 11 个示例程序与宿主机 GCC 编译的版本对比输出） |
+| [八 C 编译器 gcc](extensions/08-gcc.md) | 自行编写的 `/usr/bin/gcc`：预处理器、递归下降语法分析、栈式代码生成、与 GNU as 逐字节一致的两遍汇编器、ELF 输出、去掉没用到的代码；支持 `float`、`double`，按 psABI 传参；磁盘上的头文件、约 2200 行的 C 库和数学库；`mkfs` 支持一级间接映射。用户可以在 Astra 里用 vim 编写、用 gcc 编译并运行 C 程序 | `test_12` ~ `test_14`（`test_14` 把 11 个示例程序与宿主机 GCC 编译的版本对比输出） |
 | [九 文件系统日志](extensions/09-fs-log.md) | 事务与日志：提交记录带校验和（4KB 的块写入不是原子的）、位图块在日志里单独预留（删除大文件不会撑爆日志）、延迟提交与 `update` 进程（写回）；`CRASH=1` 断电注入、宿主机 `fsck`、自动化断电实验脚本。顺带把 lab7 的测试系统调用限制在 `TEST≠0` 的构建中 | `test_15`、`scripts/crashtest.sh`、`fsbench` |
 | [十 内存紧张时：不 panic 与缓冲区借页](extensions/10-oom.md) | 原来页表页（内核页）耗尽时内核 panic，普通用户程序就能触发。现在 `vm_mappages` 可以失败并撤销，错误逐层传回 fork/exec/brk/缺页；内核页或用户页耗尽时磁盘缓冲区交还不活跃的页面（回收函数由 fs 注册给 mem），内核页不够时缓冲区向用户区借页；顺带修复栈增长中途失败后的重复映射 | `test_16` |
 | [十一 作业控制](extensions/11-job-control.md) | 进程新增 STOPPED 状态与停止/继续信号；`waitpid(WAIT_UNTRACED)` 报告停止；进程在等待中被 Ctrl-Z 停止时，继续之后重新执行系统调用（把 pc 退回到 `ecall`），而不是返回"读到 0 字节"；后台进程读控制台收到 `SIGTTIN`；停止的孤儿进程收到 `SIGHUP`。shell 支持 Ctrl-Z、`fg`、`bg`、`jobs` | `test_17`、`make jobtest` |
 | [十二 线程](extensions/12-threads.md) | 把进程拆成共享资源（引用计数的 `mm_t`、`files_t`）与执行流；每个线程一个 trapframe 槽位，trampoline 不变；`clone/thread_exit/thread_join/gettid`，exit 与致命信号结束整个进程；地址空间加锁、拷贝用户数据时钉住页面、撤销映射后通过 SBI 刷新其他核的 TLB（有对照实验）；futex 与用户态互斥锁、条件变量；信号、停止、fork、exec 的多线程语义 | `test_18` |
 | [十三 文件系统语义补全](extensions/13-fs-semantics.md) | 目录可以占多个块；`O_TRUNC`、`O_APPEND`；原子的 `rename`（一个日志事务内完成，名字空间锁避免死锁） | `test_19` ~ `test_21`、断电实验 |
 | [十五 网络](extensions/15-network.md) | virtio 网卡驱动；Rust 编写的协议栈（ARP、IPv4、ICMP、UDP、TCP），不依赖硬件、可以在宿主机上测试；套接字以打开文件的形式提供；域名查询；`make run` 默认把宿主机 127.0.0.1 的 8000~8079 端口同号转发给 Astra；`ping` `nslookup` `tftp` `wget` `httpd` `nc` `ifconfig` | `test_22`、`make nettest`、`cargo test` |
-| [十六 Python 解释器](extensions/16-python.md) | 从零编写的 `/bin/python`：语法分析、字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数、用 Python 写的标准库；同一份源码可以在宿主机上与 CPython 对比 | `test_23`、`make python-check` |
-| [十七 浏览器编辑器](extensions/17-code.md) | `/bin/code` 和它的编辑页面：在浏览器里编辑 Astra 的文件，启动时可以指定工作目录，只能修改目录内的内容；活动栏、深浅主题、可调宽度的布局与图标都是自己编写的；保存使用原子改名与校验和；与 `httpd` 共用 `http.c` | `make codetest` |
+| [十六 Python 解释器](extensions/16-python.md) | 从零编写的 `/usr/bin/python`：语法分析、字节码虚拟机、保守式垃圾回收、任意精度整数、正确舍入的浮点数与数学函数、用 Python 写的标准库；同一份源码可以在宿主机上与 CPython 对比 | `test_23`、`make python-check` |
+| [十七 浏览器编辑器](extensions/17-code.md) | `/usr/bin/code` 和它的编辑页面：在浏览器里编辑 Astra 的文件，启动时可以指定工作目录，只能修改目录内的内容；活动栏、深浅主题、可调宽度的布局与图标都是自己编写的；保存使用原子改名与校验和；与 `httpd` 共用 `http.c` | `make codetest` |
 | [十八 伪终端与网页终端](extensions/18-pty-terminal.md) | 终端状态改为每个终端一份，增加伪终端与控制终端，挂断时发 `SIGHUP`；`code` 增加 WebSocket 终端，页面里的终端模拟器自己编写；`vim` 按窗口大小显示 | `test_24`、`make codetest` |
 | [自动化测试与 CI](testing.md) | `make test / labtest / crashtest / jobtest` 一条命令完成回归、lab 测试的标准输出比对、断电实验与按键测试；GitHub Actions 在每次推送时运行；借此发现并修复了 virtio 中断处理丢失完成通知的竞争 | GitHub Actions |
 
@@ -179,9 +179,9 @@
 | `src/kernel/trap/trampoline.S` | lab4 | 112 | 100% |
 | `src/kernel/trap/trap_user.c` | lab4 | 112 | 14% |
 | `src/user/initcode.c` | lab4 | 171 | 10% |
-| `src/user/sys.h` | lab4 | 24 | 100% |
-| `src/user/syscall_arch.h` | lab4 | 56 | 100% |
-| `src/user/syscall_num.h` | lab4 | 73 | 30% |
+| `src/user/lib/sys.h` | lab4 | 24 | 100% |
+| `src/user/lib/syscall_arch.h` | lab4 | 56 | 100% |
+| `src/user/lib/syscall_num.h` | lab4 | 73 | 30% |
 | `user.ld` | lab4 | 28 | 100% |
 | `src/kernel/mem/mmap.c` | lab5 | 44 | 61% |
 | `src/kernel/mem/uvm.c` | lab5 | 561 | 11% |
@@ -206,13 +206,13 @@
 | `src/kernel/fs/device.c` | lab9 | 123 | 47% |
 | `src/kernel/lib/console.c` | lab9 | 253 | 20% |
 | `src/kernel/proc/exec.c` | lab9 | 237 | 34% |
-| `src/user/help.c` | lab9 | 177 | 60% |
-| `src/user/help.h` | lab9 | 266 | 31% |
-| `src/user/syscall.c` | lab9 | 203 | 45% |
-| `src/user/test_1.c` | lab9 | 19 | 100% |
-| `src/user/test_2.c` | lab9 | 45 | 100% |
-| `src/user/test_3.c` | lab9 | 54 | 100% |
-| `src/user/test_4.c` | lab9 | 48 | 100% |
+| `src/user/lib/help.c` | lab9 | 177 | 60% |
+| `src/user/lib/help.h` | lab9 | 266 | 31% |
+| `src/user/lib/syscall.c` | lab9 | 203 | 45% |
+| `src/user/test/test_1.c` | lab9 | 19 | 100% |
+| `src/user/test/test_2.c` | lab9 | 45 | 100% |
+| `src/user/test/test_3.c` | lab9 | 54 | 100% |
+| `src/user/test/test_4.c` | lab9 | 48 | 100% |
 | `user_test.ld` | lab9 | 22 | 100% |
 
 

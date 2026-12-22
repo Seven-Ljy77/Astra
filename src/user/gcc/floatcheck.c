@@ -2,7 +2,7 @@
  * 来源: 本项目原创，拓展八（C 编译器 gcc）的测试。GPL v2。
  */
 /*
-	在宿主机上把 /lib/libc.c 的浮点输入输出和 /lib/libm.c 与glibc比较 (make libm-check)
+	在宿主机上把 /usr/lib/libc.c 的浮点输入输出和 /usr/lib/libm.c 与glibc比较 (make libm-check)
 	被测函数的名字都加了前缀 as_ (见floatcheck.sh), 所以能与glibc的同名函数链接在一起
 	  - snprintf: 随机的格式和数值, 要求输出完全相同
 	  - strtod、strtof、sscanf: 随机的字符串, 包括恰好在两个浮点数正中间的, 要求结果完全相同

@@ -72,7 +72,7 @@ static char *path_of(char *buf, char *name)
 static void self_check(char *name, char *name2)
 {
 	char p1[64], p2[64], what[128];
-	char *argv[] = {"/bin/gcc", path_of(p1, name), "-o", OUT, NULL, NULL, NULL};
+	char *argv[] = {"/usr/bin/gcc", path_of(p1, name), "-o", OUT, NULL, NULL, NULL};
 	if (name2) {
 		argv[2] = name2[0] == '-' ? name2 : path_of(p2, name2);
 		argv[3] = "-o";
@@ -100,7 +100,7 @@ static void self_check(char *name, char *name2)
 static void expect_error(char *name, char *where, char *msg)
 {
 	char p[64], what[160];
-	char *argv[] = {"/bin/gcc", path_of(p, name), "-o", OUT, NULL};
+	char *argv[] = {"/usr/bin/gcc", path_of(p, name), "-o", OUT, NULL};
 	sys_unlink(OUT);
 	int st = run(argv);
 	fprintf(STDOUT, "%s", out);
@@ -137,7 +137,7 @@ void main(int argc, char *argv[])
 
 	/* -S: 只生成汇编文件; -E: 预处理结果输出到标准输出 */
 	sys_unlink("/c_pp.s");
-	char *s_argv[] = {"/bin/gcc", "-S", "/test/gcctest/c_pp.c", "-o", "/c_pp.s", NULL};
+	char *s_argv[] = {"/usr/bin/gcc", "-S", "/test/gcctest/c_pp.c", "-o", "/c_pp.s", NULL};
 	int st = run(s_argv);
 	uint32 fd = sys_open("/c_pp.s", OPEN_READ);
 	int n = 0;
@@ -148,7 +148,7 @@ void main(int argc, char *argv[])
 	}
 	check(st == 0 && fd != (uint32)-1 && contains(out, "main:") && contains(out, "call check_"), "gcc -S writes assembly (main: ... call check_)");
 	sys_unlink("/c_pp.s");
-	char *e_argv[] = {"/bin/gcc", "-E", "/test/gcctest/c_pp.c", NULL};
+	char *e_argv[] = {"/usr/bin/gcc", "-E", "/test/gcctest/c_pp.c", NULL};
 	st = run(e_argv);
 	check(st == 0 && contains(out, "check_((long)(((3 + 1) * (3 + 1)))"), "gcc -E expands macros");
 

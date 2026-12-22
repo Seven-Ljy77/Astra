@@ -5,7 +5,7 @@
 /*
  * sh: Astra的简易shell (拓展)
  * 支持:
- *   - 命令 + 参数; 不含'/'的命令名依次在 /bin、/test 中查找 (相当于PATH=/bin:/test)
+ *   - 命令 + 参数; 不含'/'的命令名依次在 /bin、/sbin、/usr/bin、/test 中查找 (相当于PATH)
  *   - 引号: '...' 里的字符全部照原样; "..." 里和引号外 \ 取消下一个字符的特殊含义; 没有变量, 不做其他替换
  *   - 管道 a | b | c
  *   - 条件执行 a && b: 前一条(可以是管道)退出码为0才执行后一条; 不能和 & 写在同一行
@@ -134,8 +134,8 @@ static void history_add(void)
 static char matches[32][MAXLEN_FILENAME];
 static int nmatch;
 
-/* 命令搜索路径 (相当于PATH=/bin:/test): 工具在/bin, 测试程序在/test */
-static char *path_dirs[] = {"/bin", "/test"};
+/* 命令搜索路径 (相当于PATH=/bin:/sbin:/usr/bin:/test): 基本命令、系统管理、应用程序、测试程序 */
+static char *path_dirs[] = {"/bin", "/sbin", "/usr/bin", "/test"};
 #define NPATH ((int)(sizeof(path_dirs) / sizeof(path_dirs[0])))
 
 /* dir目录下的name是不是目录 */
@@ -500,7 +500,7 @@ static void run_child(cmd_t *c)
 	if (strchr(name, '/') != NULL) {
 		sys_exec(name, c->argv);
 	} else {
-		/* 依次尝试 /bin/name、/test/name; exec成功就不会返回 */
+		/* 依次尝试 /bin/name、/sbin/name ……; exec成功就不会返回 */
 		for (int i = 0; i < NPATH; i++) {
 			int dl = strlen(path_dirs[i]);
 			if (dl + 1 + strlen(name) > MAXLEN_STR)

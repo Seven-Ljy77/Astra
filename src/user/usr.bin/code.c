@@ -6,7 +6,7 @@
  *   code [-p 端口] [目录]      默认目录/home, 默认端口8001; 用 & 放到后台运行
  * 用 make run 启动时, 宿主机的浏览器打开 http://localhost:8001/
  *
- * 编辑页面是 /lib/code/index.html, 它通过下面的请求操作文件; "路径"是从根目录开始的完整路径:
+ * 编辑页面是 /usr/share/code/index.html, 它通过下面的请求操作文件; "路径"是从根目录开始的完整路径:
  *   GET    /fs路径       目录: 用JSON返回内容; 文件: 返回内容, ETag头是内容的校验和
  *   PUT    /fs路径       保存文件; If-Match: 只有现在的内容还是这个校验和时才保存; If-None-Match: * 只新建
  *   DELETE /fs路径       删除文件或空目录
@@ -22,7 +22,7 @@
 #include "wsterm.h"
 
 #define FILE_MAX (4 * 1024 * 1024)  // 能保存的最大文件
-#define PAGE "/lib/code/index.html"
+#define PAGE "/usr/share/code/index.html"
 
 static char new_path[MAXLEN_STR + 1];
 static int server_pid;
@@ -295,7 +295,7 @@ static void serve(netaddr_t *from)
 			http_finish();
 		}
 		if (strcmp(http_url, "/term.js") == 0)
-			show_page("/lib/code/term.js", "text/javascript; charset=utf-8", head);
+			show_page("/usr/share/code/term.js", "text/javascript; charset=utf-8", head);
 		if (!head && strcmp(http_url, "/term") == 0)
 			term_serve(server_pid, from);
 		if ((p = under("/fs")) != NULL)

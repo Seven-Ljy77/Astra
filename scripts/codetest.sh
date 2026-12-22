@@ -32,8 +32,8 @@ code() { req -o /dev/null -w '%{http_code}' --path-as-is "$@"; }     # 返回状
 etag() { req -I "$url/fs$1" | tr -d '\r' | sed -n 's/^ETag: //p'; }
 save() { printf '%s' "$1" > "$tmp/body"; code -X PUT --data-binary "@$tmp/body" "$url/fs$2" "${@:3}"; }
 
-check "the editor page" "$(req "$url/" | cmp - src/user/sysroot/lib/code/index.html && echo same)" same
-check "the terminal script of the page" "$(req "$url/term.js" | cmp - src/user/sysroot/lib/code/term.js && echo same)" same
+check "the editor page" "$(req "$url/" | cmp - src/user/sysroot/usr/share/code/index.html && echo same)" same
+check "the terminal script of the page" "$(req "$url/term.js" | cmp - src/user/sysroot/usr/share/code/term.js && echo same)" same
 check "default workspace" "$(req "$url/workspace")" /home
 check "list a directory" "$(req "$url/fs/home" | python3 -I -c 'import json,sys; print([e["dir"] for e in json.load(sys.stdin) if e["name"] == "demo"])')" "[True]"
 check "read a file" "$(req "$url/fs/home/demo/sort.c" | cmp - src/user/sysroot/home/demo/sort.c && echo same)" same
@@ -67,7 +67,7 @@ check "a directory with files cannot be deleted" "$(code -X DELETE "$url/fs/home
 check "delete" "$(code -X DELETE "$url/fs/home/d/b.txt") $(code -X DELETE "$url/fs/home/d") $(code "$url/fs/home/d")" "204 204 404"
 
 # 应当拒绝的请求
-check "files outside /home cannot be changed" "$(save x /lib/libc.c) $(code -X DELETE "$url/fs/bin/ls") $(code -d /bin/x "$url/rename/home/big")" "403 403 403"
+check "files outside /home cannot be changed" "$(save x /usr/lib/libc.c) $(code -X DELETE "$url/fs/bin/ls") $(code -d /bin/x "$url/rename/home/big")" "403 403 403"
 check ".. is refused" "$(save x /home/../x) $(save x /home/%2e%2e/x) $(code "$url/fs/home/../bin")" "400 400 400"
 check "a name that is too long is refused" "$(save x "/home/$(printf 'x%.0s' $(seq 60))")" 400
 check "changes without the X-Astra header are refused" \

@@ -1,6 +1,6 @@
 /*
  * astra.h: Astra特有的接口 (Astra libc)
- * __syscall 直接发起系统调用: 调用号放a7, 参数放a0~a5 (见/lib/crt0.s), 编号见下表
+ * __syscall 直接发起系统调用: 调用号放a7, 参数放a0~a5 (见/usr/lib/crt0.s), 编号见下表
  */
 #ifndef _ASTRA_H
 #define _ASTRA_H

@@ -14,7 +14,7 @@ Rust 工具链（rustup 安装，需要 `riscv64gc-unknown-none-elf` 目标：`r
 没有 Rust 工具链时可以用 `make run RUST=0` 构建纯 C 的内核。
 
 ```bash
-make run                  # 默认进入 /bin/sh, 可用 ls cat cp mv vim 等工具 (都在 /bin)
+make run                  # 默认进入 /bin/sh, 可用 ls cat cp mv vim gcc 等命令
 make run PROG=test_2      # 启动测试程序 /test/test_2 (test_1 ~ test_24)
 make run SCHED=rr         # 使用基础版本的轮转调度器 (默认是 MLFQ)
 make run RUST=0           # 不编译 Rust 模块 (src/kernel/rust)
@@ -29,7 +29,7 @@ make clean                # 切换 TEST / PROG 之前必须先 clean
 
 全部命令、参数与默认值见 [docs/make.md](docs/make.md)。
 
-Astra 里自带 C 编译器 `/bin/gcc`（拓展八），可以在 shell 中直接编写、编译、运行 C 程序：
+Astra 里自带 C 编译器 `/usr/bin/gcc`（拓展八），可以在 shell 中直接编写、编译、运行 C 程序：
 
 ```
 /home $ vim hello.c                  # 或者直接编译自带的示例: gcc demo/hello.c -o hello
@@ -37,7 +37,7 @@ Astra 里自带 C 编译器 `/bin/gcc`（拓展八），可以在 shell 中直�
 /home $ ./hello
 ```
 
-头文件在 `/include`，C 库源码在 `/lib/libc.c`，数学库在 `/lib/libm.c`（编译时加 `-lm`），shell 启动后位于用户的工作区 `/home`，`/home/demo` 下有排序、文件、管道、信号、计算器、生命游戏、行星轨道（`gcc demo/orbit.c -o orbit -lm`）等示例。
+头文件在 `/usr/include`，C 库源码在 `/usr/lib/libc.c`，数学库在 `/usr/lib/libm.c`（编译时加 `-lm`），shell 启动后位于用户的工作区 `/home`，`/home/demo` 下有排序、文件、管道、信号、计算器、生命游戏、行星轨道（`gcc demo/orbit.c -o orbit -lm`）等示例。
 也可以用浏览器编辑：`make run` 启动，在 Astra 里运行 `code &`（默认打开 `/home`，也可用 `code / &` 打开根目录），打开 `http://localhost:8001/`（拓展十七）；页面下方是一个真正的终端，可以运行 `sh`、`vim`、`python`（拓展十八）。
 `make gcc-host` 生成宿主机版本的编译器（`target/qemu/host/gcc --sysroot=src/user/sysroot ...`），`make gcc-asmcheck` 把汇编器与 GNU as 逐字节对比，`make libm-check` 把浮点输入输出和数学函数与 glibc 对比。
 
@@ -49,9 +49,11 @@ Astra 里自带 C 编译器 `/bin/gcc`（拓展八），可以在 shell 中直�
 ```
 src/kernel/{arch,boot,lock,lib,mem,trap,proc,syscall,fs}   内核 (C 与汇编)
 src/kernel/rust                                            内核的 Rust 部分 (no_std 静态库, 与 C 链接进同一个内核)
-src/user                                                   用户态: initcode、系统调用封装、测试程序、shell 与工具
-src/user/gcc                                               C 编译器 gcc (预处理、语法分析、代码生成、汇编器、ELF 输出)
-src/user/sysroot                                           磁盘上的 /include /lib (头文件、libc.c、libm.c、crt0.s) 与 /lib/python /home/demo /test/gcctest /test/pytest
+src/user/initcode.c                                        用户态的第一个程序, 启动 shell 或 PROG 指定的程序
+src/user/{bin,sbin,usr.bin,test}                           用户程序, 分别装到磁盘的 /bin /sbin /usr/bin /test
+src/user/lib                                               用户程序的公共代码: 系统调用封装、线程库、域名查询、HTTP
+src/user/{gcc,python}                                      C 编译器与 Python 解释器 (装到 /usr/bin)
+src/user/sysroot                                           直接复制到磁盘的文件, 目录结构与磁盘相同: /usr/include /usr/lib /usr/share /home /test
 src/mkfs                                                   磁盘映像生成工具与一致性检查工具 fsck (运行在宿主机上)
 scripts/                                                   自动化测试脚本 (回归、lab 测试比对、断电实验、按键)
 kernel.ld / user.ld / user_test.ld                          链接脚本

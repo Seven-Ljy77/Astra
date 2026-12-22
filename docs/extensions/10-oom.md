@@ -163,7 +163,7 @@ all checks passed
 | `src/kernel/trap/trap_user.c` | 内存不足时打印原因并终止进程 |
 | `src/kernel/fs/buffer.c` | 借页、按区域交还页面的回收函数 |
 | `src/kernel/syscall/sysfunc.c`、`src/kernel/fs/device.c` | exec 参数缓冲区、`/dev/zero` 读缓冲区可以失败 |
-| `src/user/test_16.c` | 测试 |
+| `src/user/test/test_16.c` | 测试 |
 
 ## 10.8 限制
 
