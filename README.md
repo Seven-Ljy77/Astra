@@ -13,6 +13,7 @@
 | 项目名称 | Astra：面向 RISC-V 的教学操作系统内核 |
 | 学校 | 华东师范大学 |
 | 队伍 | Seven（T2026102699912794） |
+| 解说视频 | [百度网盘](https://pan.baidu.com/s/1HQXR2Tc_3l6LPuSt5ynJ_w?pwd=5kig)，提取码 `5kig` |
 
 ## 项目简介
 

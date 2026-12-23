@@ -8,6 +8,7 @@
 | --- | --- |
 | 整体思路、重点与创新点、测试与性能数据汇总 | [highlights.md](highlights.md)：一页总览，各项都链接到详细章节 |
 | Astra 能做什么，实际运行起来是什么样 | [demo.md](demo.md)：按场景的功能演示，`make demo` 可以自动重现 |
+| 作品解说视频 | [百度网盘](https://pan.baidu.com/s/1HQXR2Tc_3l6LPuSt5ynJ_w?pwd=5kig)，提取码 `5kig` |
 | 内核由哪些模块组成、它们怎么配合 | [architecture.md](architecture.md)：分层结构、启动流程、地址空间、系统调用路径、文件系统格式、测试一览 |
 | 课程实验（基础版本）各阶段做了什么 | [labs.md](labs.md)：lab1 ~ lab9 的功能、源码与验证结果 |
 | 在基础版本之上做了哪些拓展 | 下面的[拓展改造](#拓展改造)表，每一章一个文件 |
